@@ -23,12 +23,6 @@ allow tqftpserv firmware_file:file r_file_perms;
 allow tqftpserv mnt_vendor_file:dir r_dir_perms;
 allow tqftpserv mnt_vendor_file:file r_file_perms;
 
-type qrtr_ns, domain;
-type qrtr_ns_exec, exec_type, vendor_file_type, file_type;
-init_daemon_domain(qrtr_ns)
-allow qrtr_ns self:qipcrtr_socket create_socket_perms_no_ioctl;
-allow qrtr_ns self:capability net_admin;
-
 type pd_mapper, domain;
 type pd_mapper_exec, exec_type, vendor_file_type, file_type;
 init_daemon_domain(pd_mapper)

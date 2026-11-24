@@ -13,6 +13,8 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 $(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
 
 PRODUCT_SHIPPING_API_LEVEL := 19
+# Mainline kernel lacks ACK-only configs (ASHMEM, QUOTA2, UID_SYS_STATS, ...)
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 PRODUCT_CHARACTERISTICS := nosdcard
 PRODUCT_AAPT_CONFIG := normal
 PRODUCT_AAPT_PREF_CONFIG := xxhdpi
@@ -47,9 +49,9 @@ PRODUCT_COPY_FILES += \
 # ---- Graphics: DRM/MSM + Mesa freedreno (a3xx) + minigbm + drm_hwcomposer ----
 PRODUCT_PACKAGES += \
     android.hardware.composer.hwc3-service.drm \
-    android.hardware.graphics.allocator-service.minigbm_msm \
-    mapper.minigbm_msm \
-    libgbm_mesa_wrapper \
+    android.hardware.graphics.allocator@4.0-service.minigbm_msm \
+    android.hardware.graphics.mapper@4.0-impl.minigbm_msm \
+    gralloc.minigbm_msm \
     libEGL_mesa \
     libGLESv1_CM_mesa \
     libGLESv2_mesa \
@@ -81,7 +83,7 @@ PRODUCT_PACKAGES += \
 # ---- Security: software KeyMint / Gatekeeper (no TrustZone apps on mainline) ----
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service.nonsecure \
-    android.hardware.gatekeeper-service.software
+    android.hardware.gatekeeper@1.0-service.software
 
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----
 PRODUCT_PACKAGES += \
@@ -96,9 +98,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     hostapd \
     libwpa_client \
-    wpa_supplicant \
-    wpa_supplicant.conf
+    wpa_supplicant
 PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
     $(LOCAL_PATH)/configs/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf \
     $(LOCAL_PATH)/configs/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
 PRODUCT_VENDOR_PROPERTIES += \
@@ -106,7 +108,8 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # ---- Modem support daemons (mainline remoteproc/QRTR) ----
 PRODUCT_PACKAGES += \
-    qrtr-ns \
+    qrtr-cfg \
+    qrtr-lookup \
     rmtfs \
     tqftpserv \
     pd-mapper
@@ -158,8 +161,7 @@ PRODUCT_ENFORCE_RRO_TARGETS := *
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
-    $(LOCAL_PATH) \
-    external/mesa3d
+    $(LOCAL_PATH)
 
 # Firmware (modem/wcnss/adsp/a330 microcode) from the stock firmware partitions / vendor_pantech
 $(call inherit-product-if-exists, vendor/pantech/ef60-mainline/ef60-mainline-vendor.mk)

@@ -39,7 +39,7 @@ BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage
-BOARD_PREBUILT_DTIMAGE := $(DEVICE_PATH)-kernel/dt.img
+BOARD_KERNEL_PREBUILT_DT := $(DEVICE_PATH)-kernel/dt.img
 TARGET_FORCE_PREBUILT_KERNEL := true
 
 # Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
@@ -74,10 +74,8 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
 # VINTF: mainline kernel lacks ACK-only configs (ASHMEM, QUOTA2, ...)
 DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
-PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 # Wi-Fi (wcn36xx, nl80211, no vendor HAL)
-BOARD_WLAN_DEVICE := wcn36xx
 BOARD_HOSTAPD_DRIVER := NL80211
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
 WPA_SUPPLICANT_VERSION := VER_0_8_X
