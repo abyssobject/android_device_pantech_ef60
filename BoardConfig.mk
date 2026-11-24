@@ -1,0 +1,95 @@
+#
+# Copyright (C) 2026 The LineageOS Project
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pantech VEGA Secret UP (IM-A900S/K/L, ef60) — LineageOS 23.2 on mainline Linux 7.x
+#
+
+DEVICE_PATH := device/pantech/ef60
+
+# Architecture (MSM8974, Krait, 32-bit only)
+TARGET_ARCH := arm
+TARGET_ARCH_VARIANT := armv7-a-neon
+TARGET_CPU_ABI := armeabi-v7a
+TARGET_CPU_ABI2 := armeabi
+TARGET_CPU_VARIANT := krait
+TARGET_CPU_VARIANT_RUNTIME := krait
+
+TARGET_BOARD_PLATFORM := msm8974
+TARGET_BOOTLOADER_BOARD_NAME := MSM8974
+TARGET_NO_BOOTLOADER := true
+
+BUILD_BROKEN_DUP_RULES := true
+BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
+
+# Kernel: mainline Linux 7.x built from kernel/pantech/ef60-mainline
+# (= ~/android/lineage23-ef60-linux7/kernel/linux, branch ef60-l7)
+BOARD_KERNEL_BASE := 0x00000000
+BOARD_KERNEL_PAGESIZE := 2048
+BOARD_KERNEL_IMAGE_NAME := zImage
+BOARD_KERNEL_SEPARATED_DT := true
+BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
+BOARD_KERNEL_CMDLINE := androidboot.hardware=ef60 console=ttyMSM0,115200n8
+BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
+BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
+BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
+BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
+BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
+# Bring-up: permissive until the mainline sepolicy is complete (see docs/PROJECT_STATUS.md)
+BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
+
+TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage
+BOARD_PREBUILT_DTIMAGE := $(DEVICE_PATH)-kernel/dt.img
+TARGET_FORCE_PREBUILT_KERNEL := true
+
+# Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
+BOARD_GPU_DRIVERS := freedreno
+BOARD_MESA3D_USES_MESON_BUILD := true
+BOARD_MESA3D_GALLIUM_DRIVERS := freedreno
+BOARD_MESA3D_BUILD_LIBGBM := true
+TARGET_SCREEN_DENSITY := 480
+
+# Partitions (stock layout — NOT modified)
+BOARD_FLASH_BLOCK_SIZE := 131072
+BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 33554432
+BOARD_CACHEIMAGE_PARTITION_SIZE := 209715200
+BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
+BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
+BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+BOARD_USERDATAIMAGE_PARTITION_SIZE := 26534215680
+TARGET_COPY_OUT_VENDOR := system/vendor
+TARGET_USERIMAGES_USE_EXT4 := true
+TARGET_USERIMAGES_USE_F2FS := true
+
+# Recovery
+TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.ef60
+TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+
+# Properties
+TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop
+TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
+
+# VINTF: mainline kernel lacks ACK-only configs (ASHMEM, QUOTA2, ...)
+DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
+DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
+
+# Wi-Fi (wcn36xx, nl80211, no vendor HAL)
+BOARD_WLAN_DEVICE := wcn36xx
+BOARD_HOSTAPD_DRIVER := NL80211
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+WPA_SUPPLICANT_VERSION := VER_0_8_X
+
+# SELinux
+BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
+ifneq ($(TARGET_BUILD_VARIANT),user)
+SELINUX_IGNORE_NEVERALLOWS := true
+endif
+
+# OTA
+TARGET_OTA_ASSERT_DEVICE := ef60,ef60s,ef61k,ef62l,IM-A900S,IM-A900K,IM-A900L
+
+# Security patch (vendor = this build)
+VENDOR_SECURITY_PATCH := $(PLATFORM_SECURITY_PATCH)

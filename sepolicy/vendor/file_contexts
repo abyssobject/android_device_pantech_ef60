@@ -1,0 +1,22 @@
+# Pantech ef60 (mainline Linux 7.x)
+/dev/block/platform/soc/f9824900\.mmc/by-name/system      u:object_r:system_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/userdata    u:object_r:userdata_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/cache       u:object_r:cache_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/boot        u:object_r:boot_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/recovery    u:object_r:recovery_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/emmclog     u:object_r:misc_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/persist     u:object_r:persist_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/modem       u:object_r:modem_block_device:s0
+/dev/block/zram0                                           u:object_r:swap_block_device:s0
+
+/dev/qcom_rmtfs_mem[0-9]*                                  u:object_r:rmtfs_mem_device:s0
+/dev/dri(/.*)?                                             u:object_r:gpu_device:s0
+
+/vendor/bin/rmtfs                                          u:object_r:rmtfs_exec:s0
+/vendor/bin/tqftpserv                                      u:object_r:tqftpserv_exec:s0
+/vendor/bin/qrtr-ns                                        u:object_r:qrtr_ns_exec:s0
+/vendor/bin/pd-mapper                                      u:object_r:pd_mapper_exec:s0
+
+/mnt/vendor/persist(/.*)?                                  u:object_r:mnt_vendor_file:s0
+/data/vendor/rmtfs(/.*)?                                   u:object_r:rmtfs_data_file:s0
+/vendor/firmware_mnt(/.*)?                                 u:object_r:firmware_file:s0

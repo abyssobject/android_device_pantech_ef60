@@ -1,0 +1,17 @@
+# Pantech VEGA Secret UP (ef60) — mainline Linux 7.x (sdhc_1 = f9824900.mmc)
+# <src>                                 <mnt_point>            <type> <mnt_flags and options>                                   <fs_mgr_flags>
+/dev/block/by-name/system               /system                ext4   ro,barrier=1                                              wait,first_stage_mount
+/dev/block/by-name/boot                 /boot                  emmc   defaults                                                  defaults
+/dev/block/by-name/recovery             /recovery              emmc   defaults                                                  defaults
+/dev/block/by-name/emmclog              /misc                  emmc   defaults                                                  defaults
+/dev/block/by-name/cache                /cache                 ext4   noatime,nosuid,nodev,barrier=1                            wait,check,formattable
+/dev/block/by-name/cache                /cache                 f2fs   noatime,nosuid,nodev,inline_xattr                         wait,check,formattable
+/dev/block/by-name/userdata             /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum
+/dev/block/by-name/userdata             /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum
+/dev/block/by-name/persist              /mnt/vendor/persist    ext4   noatime,nosuid,nodev,barrier=1                            wait,check
+/dev/block/by-name/modem                /vendor/firmware_mnt   vfat   ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 wait
+
+/devices/platform/soc/f9a55000.usb/ci_hdrc.0/usb*   auto       auto   defaults                                                  voldmanaged=usb:auto
+
+# zRAM: 2048 MB logical size (compressed swap, lz4 — kernel default CONFIG_ZRAM_DEF_COMP="lz4")
+/dev/block/zram0                        none                   swap   defaults                                                  zramsize=2147483648,max_comp_streams=4,swapprio=10,notrim

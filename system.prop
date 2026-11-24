@@ -1,0 +1,19 @@
+# Pantech ef60 — system properties
+
+# Display
+ro.sf.lcd_density=480
+
+# Dalvik (2 GB RAM)
+dalvik.vm.dex2oat-threads=4
+dalvik.vm.image-dex2oat-threads=4
+dalvik.vm.systemuicompilerfilter=speed
+
+# SystemUI / Material 3 Expressive on Adreno 330: keep the expressive motion,
+# but skip the window/notification-shade blur (expensive full-screen passes on a3xx)
+ro.surface_flinger.supports_background_blur=0
+persist.sysui.disableBlur=1
+ro.launcher.blur.appLaunch=0
+
+# Memory
+ro.config.low_ram=false
+persist.sys.purgeable_assets=1

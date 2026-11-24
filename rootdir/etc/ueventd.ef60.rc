@@ -1,0 +1,32 @@
+firmware_directories /vendor/firmware/ /vendor/firmware_mnt/image/
+
+# DRM / GPU (Adreno 330, freedreno)
+/dev/dri/card0            0666   system     graphics
+/dev/dri/renderD128       0666   system     graphics
+
+# DMA-BUF heaps (minigbm, Codec2)
+/dev/dma_heap/system      0444   system     system
+/dev/dma_heap/linux,cma   0444   system     system
+/dev/dma_heap/reserved    0444   system     system
+
+# Remote processors / QRTR / RMTFS
+/dev/qcom_rmtfs_mem1      0660   system     system
+/dev/rpmsg_ctrl*          0660   system     system
+/dev/rpmsg*               0660   system     system
+
+# Bluetooth (HCI over SMD)
+/dev/rfkill               0660   bluetooth  bluetooth
+
+# Input
+/dev/uinput               0660   uhid       uhid
+
+# zRAM
+/dev/block/zram0          0660   root       system
+/sys/block/zram0          disksize                0660 root system
+/sys/block/zram0          comp_algorithm          0660 root system
+/sys/block/zram0          max_comp_streams        0660 root system
+
+# Backlight / LEDs
+/sys/class/backlight/*    brightness              0664 system system
+/sys/class/leds/*         brightness              0664 system system
+/sys/class/leds/*         trigger                 0664 system system

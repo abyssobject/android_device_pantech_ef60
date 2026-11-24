@@ -1,0 +1,17 @@
+# Pantech ef60 — vendor properties (mainline Linux 7.x)
+
+# Graphics
+ro.hardware.vulkan=
+debug.sf.latch_unsignaled=0
+ro.surface_flinger.vsync_event_phase_offset_ns=2000000
+ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000
+
+# Bluetooth over the Linux HCI socket (btqcomsmd)
+bluetooth.core.le.vendor_capabilities.enabled=false
+persist.bluetooth.a2dp_offload.disabled=true
+
+# Wi-Fi
+wifi.direct.interface=p2p-dev-wlan0
+
+# USB
+vendor.usb.controller=ci_hdrc.0

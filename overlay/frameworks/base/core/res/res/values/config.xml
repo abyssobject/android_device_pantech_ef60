@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pantech ef60 framework overlay (mainline Linux 7.x) -->
+<resources>
+    <!-- Display: 5.0" 1080x1920, DCS backlight 0..255 -->
+    <integer name="config_screenBrightnessSettingMinimum">5</integer>
+    <integer name="config_screenBrightnessSettingMaximum">255</integer>
+    <integer name="config_screenBrightnessSettingDefault">110</integer>
+    <bool name="config_automatic_brightness_available">false</bool>
+
+    <!-- Navigation: 3-button by default; gesture nav stays selectable in Settings -->
+    <integer name="config_navBarInteractionMode">0</integer>
+    <bool name="config_showNavigationBar">true</bool>
+
+    <!-- 2 GB RAM: keep fewer cached processes, rely on zRAM (2048 MB) + PSI lmkd -->
+    <integer name="config_lowMemoryKillerMinFreeKbytesAdjust">-1</integer>
+    <bool name="config_enableBackgroundBlurs">false</bool>
+
+    <!-- Doze / suspend -->
+    <bool name="config_enableAutoPowerModes">true</bool>
+    <bool name="config_suspendWhenScreenOffDueToProximity">true</bool>
+
+    <!-- USB / MTP -->
+    <bool name="config_usbChargingMessage">true</bool>
+
+    <!-- Wi-Fi (wcn36xx) -->
+    <bool name="config_wifi_dual_band_support">true</bool>
+    <bool name="config_wifi_background_scan_support">false</bool>
+
+    <!-- Vibrator: ISA1200 through the input force-feedback vibrator HAL -->
+    <bool name="config_hapticFeedbackEnabled">true</bool>
+</resources>

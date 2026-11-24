@@ -1,0 +1,91 @@
+# Pantech VEGA Secret UP (ef60) — mainline Linux 7.x
+import /vendor/etc/init/hw/init.ef60.usb.rc
+
+on early-init
+    # Mesa/freedreno and SurfaceFlinger render through the DRM render node
+    setprop ro.hardware.egl mesa
+    mount debugfs debugfs /sys/kernel/debug mode=0755
+
+on init
+    # Remote processor firmware lives in /vendor/firmware (+ the stock modem partition)
+    symlink /vendor/firmware_mnt /firmware
+    write /sys/module/firmware_class/parameters/path /vendor/firmware
+
+    # zRAM: lz4 (fast on Krait); disksize comes from fstab zramsize=2147483648 (2048 MB)
+    write /sys/block/zram0/comp_algorithm lz4
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/swappiness 100
+
+on fs
+    mount_all /vendor/etc/fstab.ef60 --early
+    restorecon_recursive /mnt/vendor/persist
+
+on late-fs
+    mount_all /vendor/etc/fstab.ef60 --late
+
+on post-fs-data
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    mkdir /data/vendor/rmtfs 0770 system system
+
+on boot
+    # Turn on zRAM swap (2048 MB) once userdata is available
+    swapon_all /vendor/etc/fstab.ef60
+
+    # Touch/LED/backlight permissions
+    chown system system /sys/class/backlight/f9922800.dsi.0/brightness
+    chmod 0664 /sys/class/backlight/f9922800.dsi.0/brightness
+
+    # Remote processors (ADSP, modem, WCNSS) start after /vendor/firmware is mounted
+    write /sys/class/remoteproc/remoteproc0/state start
+    write /sys/class/remoteproc/remoteproc1/state start
+    write /sys/class/remoteproc/remoteproc2/state start
+
+on property:sys.boot_completed=1
+    # schedutil tuning for the 4x Krait 400 cluster
+    write /sys/devices/system/cpu/cpufreq/policy0/schedutil/rate_limit_us 2000
+    write /sys/block/mmcblk0/queue/scheduler mq-deadline
+    write /sys/block/mmcblk0/queue/read_ahead_kb 512
+
+# ---- Modem helper daemons for the mainline q6v5-mss driver ----
+service qrtr-ns /vendor/bin/qrtr-ns -f 1
+    class core
+    user root
+    group system
+    disabled
+    oneshot
+
+service rmtfs /vendor/bin/rmtfs -r -P -s
+    class core
+    user root
+    group system
+    disabled
+
+service tqftpserv /vendor/bin/tqftpserv
+    class core
+    user root
+    group system
+    disabled
+
+service pd-mapper /vendor/bin/pd-mapper
+    class core
+    user root
+    group system
+    disabled
+
+on post-fs
+    start qrtr-ns
+    start pd-mapper
+    start rmtfs
+    start tqftpserv
+
+# ---- Wi-Fi ----
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+        -O/data/vendor/wifi/wpa/sockets -puse_p2p_group_interface=1 \
+        -g@android:wpa_wlan0
+    interface aidl android.hardware.wifi.supplicant.ISupplicant/default
+    class main
+    socket wpa_wlan0 dgram 660 wifi wifi
+    disabled
+    oneshot

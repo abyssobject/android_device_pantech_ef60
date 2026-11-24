@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Pantech ef60: software Codec2 only (msm8974 Venus is not supported by mainline Linux) -->
+<MediaCodecs>
+    <Include href="media_codecs_google_c2.xml" />
+</MediaCodecs>

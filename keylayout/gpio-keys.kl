@@ -1,0 +1,4 @@
+# Pantech ef60 gpio-keys (PM8941 GPIO 2/5/7)
+key 114   VOLUME_DOWN
+key 115   VOLUME_UP
+key 102   HOME
