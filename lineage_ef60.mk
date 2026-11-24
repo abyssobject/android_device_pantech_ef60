@@ -19,6 +19,5 @@ PRODUCT_MANUFACTURER := PANTECH
 PRODUCT_GMS_CLIENTID_BASE := android-pantech
 
 PRODUCT_BUILD_PROP_OVERRIDES += \
-    TARGET_DEVICE=ef60 \
-    PRODUCT_NAME=ef60 \
-    DeviceName=ef60
+    DeviceName=ef60 \
+    DeviceProduct=ef60
