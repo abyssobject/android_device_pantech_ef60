@@ -14,7 +14,6 @@
 
 /vendor/bin/rmtfs                                          u:object_r:rmtfs_exec:s0
 /vendor/bin/tqftpserv                                      u:object_r:tqftpserv_exec:s0
-/vendor/bin/pd-mapper                                      u:object_r:pd_mapper_exec:s0
 
 /mnt/vendor/persist(/.*)?                                  u:object_r:mnt_vendor_file:s0
 /data/vendor/rmtfs(/.*)?                                   u:object_r:rmtfs_data_file:s0

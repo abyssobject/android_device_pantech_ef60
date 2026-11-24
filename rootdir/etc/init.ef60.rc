@@ -61,14 +61,7 @@ service tqftpserv /vendor/bin/tqftpserv
     group system
     disabled
 
-service pd-mapper /vendor/bin/pd-mapper
-    class core
-    user root
-    group system
-    disabled
-
 on post-fs
-    start pd-mapper
     start rmtfs
     start tqftpserv
 

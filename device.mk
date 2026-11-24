@@ -111,8 +111,7 @@ PRODUCT_PACKAGES += \
     qrtr-cfg \
     qrtr-lookup \
     rmtfs \
-    tqftpserv \
-    pd-mapper
+    tqftpserv
 
 # ---- Audio: AOSP default HAL (r_submix / USB / BT). Primary output needs a WCD9320 driver (TODO) ----
 PRODUCT_PACKAGES += \
