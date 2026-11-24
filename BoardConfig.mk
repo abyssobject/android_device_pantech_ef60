@@ -27,7 +27,6 @@ BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_KERNEL_IMAGE_NAME := zImage
-BOARD_KERNEL_SEPARATED_DT := true
 BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
 BOARD_KERNEL_CMDLINE := androidboot.hardware=ef60 console=ttyMSM0,115200n8
 BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
@@ -38,8 +37,11 @@ BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # Bring-up: permissive until the mainline sepolicy is complete (see docs/PROJECT_STATUS.md)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
-TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage
-BOARD_KERNEL_PREBUILT_DT := $(DEVICE_PATH)-kernel/dt.img
+# Pantech LK (CAF): with dt_size == 0 it searches for a DTB appended to the zImage
+# (dev_tree_appended, matched by qcom,msm-id). LineageOS 23.2 / AOSP mkbootimg can no
+# longer embed a QCDT dt.img, so the DTB is appended here; a stock-style QCDT variant
+# is produced separately by scripts/mkqcdtboot.py (release/boot-qcdt.img).
+TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage-dtb
 TARGET_FORCE_PREBUILT_KERNEL := true
 
 # Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
