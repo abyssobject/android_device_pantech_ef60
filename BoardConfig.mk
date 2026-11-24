@@ -86,7 +86,8 @@ ifneq ($(TARGET_BUILD_VARIANT),user)
 SELINUX_IGNORE_NEVERALLOWS := true
 endif
 
-# OTA
+# OTA (non-A/B device; Android 16 defaults AB_OTA_UPDATER to true)
+AB_OTA_UPDATER := false
 TARGET_OTA_ASSERT_DEVICE := ef60,ef60s,ef61k,ef62l,IM-A900S,IM-A900K,IM-A900L
 
 # Security patch (vendor = this build)
