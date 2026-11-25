@@ -59,6 +59,10 @@ BOARD_MESA3D_FORCE_SOFTPIPE := true
 BOARD_MESA3D_BUILD_LIBGBM := true
 TARGET_SCREEN_DENSITY := 480
 
+# /metadata mount point (aconfigd flag storage, apexd, odsign, PackageWatchdog). There is no metadata
+# partition in the stock layout, so init.ef60.rc bind-mounts /cache/metadata there.
+BOARD_USES_METADATA_PARTITION := true
+
 # Partitions (stock layout — NOT modified)
 BOARD_FLASH_BLOCK_SIZE := 131072
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
