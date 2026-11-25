@@ -88,12 +88,9 @@ PRODUCT_VENDOR_PROPERTIES += \
     debug.renderengine.backend=skiaglthreaded \
     debug.hwui.renderer=skiagl
 
-# CPU (softpipe) composition of a 1080x1920 frame kept SurfaceFlinger's RenderEngine at ~95% of a
-# core and the system_server watchdog fired on blocked SurfaceControl transactions. Until the GPU
-# works, let SurfaceFlinger and apps draw at half resolution; the MDP pipe scales it to the panel.
-PRODUCT_VENDOR_PROPERTIES += \
-    ro.surface_flinger.max_graphics_width=540 \
-    ro.surface_flinger.max_graphics_height=960
+# (max_graphics 540x960 was tried and reverted: the boot animation layer then covered only the
+# top-left quarter of the panel and drm_hwcomposer rejected planes. The real CPU hog was the
+# shader-cache priming below.)
 
 # RenderEngine::primeCache() draws every shader variant once at boot; on softpipe that kept the
 # RenderEngine thread at 100% for many minutes and SurfaceFlinger composed nothing (black panel,
