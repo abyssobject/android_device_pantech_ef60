@@ -52,7 +52,10 @@ TARGET_FORCE_PREBUILT_KERNEL := true
 # Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
 BOARD_GPU_DRIVERS := freedreno
 BOARD_MESA3D_USES_MESON_BUILD := true
-BOARD_MESA3D_GALLIUM_DRIVERS := freedreno
+# softpipe: CPU fallback while the Adreno 330 has no IOMMU on Linux 7 (no msm8974 GPU SMMU support
+# upstream); selected with vendor.mesa.android.no.kms.swrast=true (device.mk). No LLVM on Android.
+BOARD_MESA3D_GALLIUM_DRIVERS := freedreno softpipe
+BOARD_MESA3D_FORCE_SOFTPIPE := true
 BOARD_MESA3D_BUILD_LIBGBM := true
 TARGET_SCREEN_DENSITY := 480
 

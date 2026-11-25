@@ -26,6 +26,11 @@ TARGET_SCREEN_WIDTH := 1080
 PRODUCT_VENDOR_PROPERTIES += \
     ro.ef60.bpf_allow_arm32=true
 
+# No GPU yet (Adreno 330 needs an IOMMU that Linux 7 cannot drive on msm8974): Mesa pure swrast
+# (softpipe, CPU) for EGL/GLES. Remove once freedreno works.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.mesa.android.no.kms.swrast=true
+
 PRODUCT_VENDOR_PROPERTIES += \
     ro.config.avoid_gfx_accel=false \
     ro.lmk.use_minfree_levels=false \
