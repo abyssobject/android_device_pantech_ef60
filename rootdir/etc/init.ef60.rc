@@ -47,8 +47,8 @@ on boot
     swapon_all /vendor/etc/fstab.ef60
 
     # Touch/LED/backlight permissions
-    chown system system /sys/class/backlight/f9922800.dsi.0/brightness
-    chmod 0664 /sys/class/backlight/f9922800.dsi.0/brightness
+    chown system system /sys/class/backlight/fd922800.dsi.0/brightness
+    chmod 0664 /sys/class/backlight/fd922800.dsi.0/brightness
 
     # Remote processors (ADSP, modem, WCNSS) start after /vendor/firmware is mounted
     write /sys/class/remoteproc/remoteproc0/state start
