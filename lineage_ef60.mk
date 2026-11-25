@@ -13,7 +13,8 @@ $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 # Bring-up: vendor/lineage/config/common.mk makes userdebug non-debuggable, which forces
 # SELinux enforcing (ALLOW_PERMISSIVE_SELINUX=0) and disables adb root. Set here (top-level
 # product) so it wins over the inherited value. Revert once the mainline sepolicy is complete.
-PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG := false
+# Must be empty: soong_extra_config's add_json_bool treats any non-empty value (even "false") as true.
+PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG :=
 
 PRODUCT_DEVICE := ef60
 PRODUCT_NAME := lineage_ef60
