@@ -14,6 +14,7 @@ on init
     write /sys/module/firmware_class/parameters/path /vendor/firmware
 
     # zRAM: lz4 (fast on Krait); disksize comes from fstab zramsize=2147483648 (2048 MB)
+    # (no max_comp_streams on Linux 7: zram is always multi-stream, fs_mgr fails on that option)
     write /sys/block/zram0/comp_algorithm lz4
     write /proc/sys/vm/page-cluster 0
     write /proc/sys/vm/swappiness 100
@@ -60,6 +61,15 @@ service rmtfs /vendor/bin/rmtfs -r -P -s
 service tqftpserv /vendor/bin/tqftpserv
     class core
     user root
+    group system
+    disabled
+
+# base_vendor.mk adds the deprecated configstore HAL for shipping API <= 29, but it is not in the
+# FCM 6 manifest, so it aborts ("Could not register ISurfaceFlingerConfigs") in a loop.
+# This file is parsed first; the stock definition is then ignored as a duplicate.
+service vendor.configstore-hal /vendor/bin/hw/android.hardware.configstore@1.1-service
+    class hal
+    user system
     group system
     disabled
 
