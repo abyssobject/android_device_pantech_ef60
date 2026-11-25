@@ -20,6 +20,9 @@ PRODUCT_AAPT_CONFIG := normal
 PRODUCT_AAPT_PREF_CONFIG := xxhdpi
 TARGET_SCREEN_HEIGHT := 1920
 TARGET_SCREEN_WIDTH := 1080
+# Half-size boot animation frames: drawn by softpipe (no GPU yet), the full-size LineageOS
+# animation kept bootanimation at 100% CPU for 8+ minutes and covered the setup wizard.
+TARGET_BOOTANIMATION_HALF_RES := true
 
 # Low-RAM friendly runtime defaults (2 GB) — not Go: keep the full SystemUI / M3 Expressive
 # MSM8974 is ARMv7-only: let NetBpfLoad run on the pure arm32 Linux 7 kernel (see NetBpfLoad.cpp patch)
