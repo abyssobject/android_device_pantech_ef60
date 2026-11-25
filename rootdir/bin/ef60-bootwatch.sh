@@ -18,26 +18,42 @@ sleep $((T - 15))
 
 waited=$T
 idle=0
+loop=0
+lastz=""
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
 	busy=""
 	for p in system_server zygote odsign odrefresh dex2oat32 dex2oat apexd; do
 		[ -n "$(pidof $p)" ] && busy="$busy $p"
 	done
+	# crash loop: zygote pid changes between checks while system_server never stays up
+	z="$(pidof zygote)"
+	if [ -n "$lastz" ] && [ "$z" != "$lastz" ] && [ -z "$(pidof odrefresh dex2oat32 dex2oat)" ]; then
+		loop=$((loop + 1))
+	else
+		loop=0
+	fi
+	lastz="$z"
 	if [ -n "$busy" ]; then
 		idle=0
-		k "boot in progress (${waited}s):$busy"
+		k "boot in progress (${waited}s):$busy zygote=$z loop=$loop"
 	else
 		idle=$((idle + 1))
 		k "no boot activity (${waited}s), idle checks=$idle"
 	fi
 	[ $idle -ge 2 ] && break
+	[ $loop -ge 3 ] && { k "zygote restart loop detected"; break; }
 	[ $waited -ge 1800 ] && break
 	sleep 60
 	waited=$((waited + 60))
 done
 [ "$(getprop sys.boot_completed)" = "1" ] && { k "boot completed after ~${waited}s"; exit 0; }
+# ADB is up: leave the device running so the host can collect logs itself
+[ "$(getprop init.svc.adbd)" = "running" ] && [ "$(getprop sys.usb.state)" = "adb" ] && \
+	{ k "boot not completed but adb is up - not crashing"; exit 0; }
 
 k "boot not completed after ${waited}s - dumping state"
+logcat -d -b crash 2>/dev/null | tail -n 150 | while read -r l; do k "crash $l"; done
+logcat -d -b main,system -v brief '*:W' 2>/dev/null | tail -n 250 | while read -r l; do k "lc $l"; done
 k "init.svc: $(getprop | grep -E 'init.svc\.' | tr '\n' ' ' | cut -c1-900)"
 getprop | while read -r l; do k "prop $l"; done
 ps -A -o PID,PPID,S,WCHAN:24,NAME 2>/dev/null | while read -r l; do k "ps $l"; done

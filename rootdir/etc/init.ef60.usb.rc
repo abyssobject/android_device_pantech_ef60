@@ -28,6 +28,22 @@ on early-boot
     mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
     mount functionfs ptp /dev/usb-ffs/ptp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
     setprop sys.usb.mtp.device_type 3
-    setprop sys.usb.configfs 2
+    # configfs=1: init (init.usb.configfs.rc) binds the functions itself, so ADB works before
+    # system_server is up (bring-up; the gadget HAL path is configfs=2)
+    setprop sys.usb.configfs 1
     setprop sys.usb.controller ci_hdrc.0
     setprop vendor.usb.controller ci_hdrc.0
+
+# bring-up: ADB as early as possible on debuggable builds (runs after init.usb.rc's boot action)
+on boot && property:ro.debuggable=1
+    setprop persist.sys.usb.config adb
+    setprop sys.usb.config adb
+
+on property:sys.usb.config=adb && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/idProduct 0x4ee7
+
+on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/idProduct 0x4ee2
+
+on property:sys.usb.config=mtp && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/idProduct 0x4ee1
