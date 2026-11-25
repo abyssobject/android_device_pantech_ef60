@@ -42,6 +42,12 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.mesa.libgl.always.software=true
 
+# Adreno 330 (freedreno) is used when persist.vendor.ef60.gpu=1: ef60-gpu-gate.sh flips the
+# property above to false before SurfaceFlinger starts, and falls back to softpipe for good if a
+# GPU boot ever fails to complete (set persist.vendor.ef60.gpu=1 again to retry).
+PRODUCT_VENDOR_PROPERTIES += \
+    persist.vendor.ef60.gpu=1
+
 # Boot animation: enabled again so boot progress is visible on the panel. It was disabled while
 # softpipe drew it at 1080x1920; with max_graphics 540x960 and no shader-cache priming the cost is
 # about a quarter of that.
@@ -181,6 +187,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-sediag:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-sediag \
     $(LOCAL_PATH)/rootdir/bin/ef60-rproc.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-rproc.sh \
+    $(LOCAL_PATH)/rootdir/bin/ef60-gpu-gate.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-gpu-gate.sh \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_RAMDISK)/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/init.ef60.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.ef60.rc \
