@@ -96,6 +96,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.surface_flinger.max_graphics_width=540 \
     ro.surface_flinger.max_graphics_height=960
 
+# RenderEngine::primeCache() draws every shader variant once at boot; on softpipe that kept the
+# RenderEngine thread at 100% for many minutes and SurfaceFlinger composed nothing (black panel,
+# empty screencap). Skip the priming; shaders compile lazily on first use.
+PRODUCT_VENDOR_PROPERTIES += \
+    service.sf.prime_shader_cache=0
+
 # OpenGL ES 3.0 (Adreno 330 / freedreno a3xx) — no Vulkan (turnip does not support a3xx)
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
