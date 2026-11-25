@@ -58,10 +58,10 @@ on boot
     chmod 0664 /sys/class/backlight/fd922800.dsi.0/brightness
 
     # Remote processors (ADSP, modem, WCNSS) start after /vendor/firmware is mounted
-    # remoteproc0 (modem, q6v5-mss) is NOT started: it needs a combined mba.mbn while the stock
+    # The modem (q6v5-mss) is NOT started: it needs a combined mba.mbn while the stock
     # partition only has split mba.mdt/b00, and every attempt crash-loops ("recovering ...").
-    write /sys/class/remoteproc/remoteproc1/state start
-    write /sys/class/remoteproc/remoteproc2/state start
+    # Indices follow probe order, so select ADSP/WCNSS by device address (ef60-rproc.sh).
+    exec u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-rproc.sh
     # WCNSS Bluetooth stays "unconfigured" without a public address (see tools/btaddr)
     exec_background u:r:su:s0 root root -- /vendor/bin/ef60-btaddr
 

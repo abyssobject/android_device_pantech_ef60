@@ -89,6 +89,13 @@ PRODUCT_VENDOR_PROPERTIES += \
     debug.renderengine.backend=skiaglthreaded \
     debug.hwui.renderer=skiagl
 
+# CPU (softpipe) composition of a 1080x1920 frame kept SurfaceFlinger's RenderEngine at ~95% of a
+# core and the system_server watchdog fired on blocked SurfaceControl transactions. Until the GPU
+# works, let SurfaceFlinger and apps draw at half resolution; the MDP pipe scales it to the panel.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.max_graphics_width=540 \
+    ro.surface_flinger.max_graphics_height=960
+
 # OpenGL ES 3.0 (Adreno 330 / freedreno a3xx) — no Vulkan (turnip does not support a3xx)
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
@@ -166,6 +173,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-sediag:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-sediag \
+    $(LOCAL_PATH)/rootdir/bin/ef60-rproc.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-rproc.sh \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_RAMDISK)/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/init.ef60.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.ef60.rc \
