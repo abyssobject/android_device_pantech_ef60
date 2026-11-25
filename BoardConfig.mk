@@ -63,6 +63,10 @@ TARGET_SCREEN_DENSITY := 480
 # partition in the stock layout, so init.ef60.rc bind-mounts /cache/metadata there.
 BOARD_USES_METADATA_PARTITION := true
 
+# /firmware: mount point for the stock modem (vfat) partition holding the ADSP/WCNSS/modem
+# images; /vendor/firmware/* symlinks point into it (firmware/Android.bp)
+BOARD_ROOT_EXTRA_FOLDERS := firmware
+
 # Partitions (stock layout — NOT modified)
 BOARD_FLASH_BLOCK_SIZE := 131072
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432

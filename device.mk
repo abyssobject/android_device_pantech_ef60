@@ -26,6 +26,10 @@ TARGET_SCREEN_WIDTH := 1080
 PRODUCT_VENDOR_PROPERTIES += \
     ro.ef60.bpf_allow_arm32=true
 
+# bring-up: larger log buffers so early boot logs survive until adb collects them
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.logd.size=4M
+
 # No GPU yet (Adreno 330 needs an IOMMU that Linux 7 cannot drive on msm8974): Mesa kms_swrast
 # (softpipe, CPU) on the msm primary node, which can import gralloc dma-bufs as EGLImages
 # (pure swrast cannot: SurfaceFlinger aborts "Failed to create a valid texture").
@@ -180,3 +184,6 @@ PRODUCT_SOONG_NAMESPACES += \
 
 # Firmware (modem/wcnss/adsp/a330 microcode) from the stock firmware partitions / vendor_pantech
 $(call inherit-product-if-exists, vendor/pantech/ef60-mainline/ef60-mainline-vendor.mk)
+
+# /vendor/firmware/{adsp,wcnss,modem,mba}.* -> /firmware/image/* (stock modem partition)
+include device/pantech/ef60/firmware/firmware.mk

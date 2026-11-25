@@ -9,8 +9,8 @@ on early-init
     mount debugfs debugfs /sys/kernel/debug mode=0755
 
 on init
-    # Remote processor firmware lives in /vendor/firmware (+ the stock modem partition)
-    symlink /vendor/firmware_mnt /firmware
+    # Remote processor firmware: /vendor/firmware (symlinks into the stock modem partition,
+    # mounted read-only at /firmware by fstab)
     write /sys/module/firmware_class/parameters/path /vendor/firmware
 
     # zRAM: lz4 (fast on Krait); disksize comes from fstab zramsize=2147483648 (2048 MB)
@@ -30,6 +30,11 @@ on fs
 
 on late-fs
     mount_all /vendor/etc/fstab.ef60 --late
+
+on post-fs-data && property:ro.debuggable=1
+    # bring-up: allow `adb root` (LineageOS adbroot_service reads /data/adbroot/enabled)
+    mkdir /data/adbroot 0700 root root
+    write /data/adbroot/enabled 1
 
 on post-fs-data
     mkdir /data/vendor/wifi 0770 wifi wifi

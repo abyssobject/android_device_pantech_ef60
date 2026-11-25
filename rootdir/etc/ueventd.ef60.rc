@@ -1,4 +1,4 @@
-firmware_directories /vendor/firmware/ /vendor/firmware_mnt/image/
+firmware_directories /vendor/firmware/ /firmware/image/
 
 # DRM / GPU (Adreno 330, freedreno)
 /dev/dri/card0            0666   system     graphics
