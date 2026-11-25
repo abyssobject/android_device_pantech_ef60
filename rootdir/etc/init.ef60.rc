@@ -12,6 +12,10 @@ on init
     # Remote processor firmware: /vendor/firmware (symlinks into the stock modem partition,
     # mounted read-only at /firmware by fstab)
     write /sys/module/firmware_class/parameters/path /vendor/firmware
+    # Linux 7 resolves direct firmware loads from init_task's root (nullfs/rootfs), which does
+    # not see the switched Android root, so every load fails with ENOENT. Always fall back to
+    # the sysfs loader: ueventd serves the files from firmware_directories (ueventd.ef60.rc).
+    write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
 
     # zRAM: lz4 (fast on Krait); disksize comes from fstab zramsize=2147483648 (2048 MB)
     # (no max_comp_streams on Linux 7: zram is always multi-stream, fs_mgr fails on that option)
