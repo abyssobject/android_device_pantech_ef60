@@ -11,6 +11,10 @@ k() { echo "<3>ef60-bootwatch: $*" > /dev/kmsg; }
 
 sleep 15
 /vendor/bin/ef60-sediag
+/vendor/bin/ef60-secheck
+k "setprop test: $(setprop debug.ef60.bw 1 2>&1; echo rc=$?) value=[$(getprop debug.ef60.bw)]"
+k "init mounts: $(grep -E 'selinuxfs|proc |sysfs' /proc/1/mounts | tr '\n' ';')"
+k "init ctx: $(cat /proc/1/attr/current) ueventd ctx: $(cat /proc/$(pidof ueventd)/attr/current 2>&1)"
 sleep $((T - 15))
 
 waited=$T

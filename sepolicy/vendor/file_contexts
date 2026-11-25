@@ -20,3 +20,4 @@
 /vendor/firmware_mnt(/.*)?                                 u:object_r:firmware_file:s0
 /vendor/bin/ef60-bootwatch\.sh                            u:object_r:vendor_file:s0
 /vendor/bin/ef60-sediag                                    u:object_r:vendor_file:s0
+/vendor/bin/ef60-secheck                                   u:object_r:vendor_file:s0

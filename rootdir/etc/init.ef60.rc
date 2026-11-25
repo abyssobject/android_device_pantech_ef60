@@ -67,3 +67,14 @@ on post-fs
     start rmtfs
     start tqftpserv
 
+
+# 32-bit only device: init.boringssl.zygote32.rc and boringssl_self_test.zygote32.rc are symlinks
+# that init refuses to open (O_NOFOLLOW -> ELOOP), so run the 32-bit BoringSSL self tests here.
+on early-init && property:ro.product.cpu.abilist32=*
+    exec_start boringssl_self_test32_vendor
+
+on init && property:ro.product.cpu.abilist32=*
+    exec_start boringssl_self_test32
+
+on property:apexd.status=ready && property:ro.product.cpu.abilist32=*
+    exec_start boringssl_self_test_apex32

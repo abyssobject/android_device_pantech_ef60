@@ -1,0 +1,8 @@
+// ef60 bring-up diagnostic: exercises libselinux the same way init's property service does
+cc_binary {
+    name: "ef60-secheck",
+    vendor: true,
+    srcs: ["secheck.cpp"],
+    shared_libs: ["libselinux"],
+    cflags: ["-Wall", "-Werror", "-Wno-unused-result"],
+}
