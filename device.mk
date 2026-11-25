@@ -117,8 +117,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default
 
-# ---- Wi-Fi (wcn36xx, nl80211, no vendor HAL) ----
+# ---- Wi-Fi (wcn36xx, nl80211; AOSP Wi-Fi HAL with the generic nl80211 legacy HAL) ----
 PRODUCT_PACKAGES += \
+    android.hardware.wifi-service \
     hostapd \
     libwpa_client \
     wpa_supplicant
