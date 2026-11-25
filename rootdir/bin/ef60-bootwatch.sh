@@ -5,7 +5,10 @@
 # (kept in pstore/ramoops), then crash the kernel on purpose. With panic=10 the
 # phone restarts into the bootloader so the log can be collected unattended.
 T=${1:-420}
-sleep "$T"
+# early SELinux diagnostics (once, after ueventd/property service are up)
+sleep 15
+/vendor/bin/ef60-sediag
+sleep $((T - 15))
 [ "$(getprop sys.boot_completed)" = "1" ] && exit 0
 
 k() { echo "<3>ef60-bootwatch: $*" > /dev/kmsg; }
