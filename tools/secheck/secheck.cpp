@@ -51,8 +51,8 @@ int main() {
     union selinux_callback cb;
     cb.func_log = log_cb;
     selinux_set_callback(SELINUX_CB_LOG, cb);
-    k("is_selinux_enabled=%d getenforce=%d deny_unknown=%d mnt=%s", is_selinux_enabled(),
-      security_getenforce(), security_deny_unknown(), selinux_mnt ? selinux_mnt : "(null)");
+    k("is_selinux_enabled=%d getenforce=%d deny_unknown=%d", is_selinux_enabled(),
+      security_getenforce(), security_deny_unknown());
     check("u:r:ueventd:s0", "u:object_r:cold_boot_done_prop:s0");
     check("u:r:init:s0", "u:object_r:init_service_status_private_prop:s0");
     check("u:r:shell:s0", "u:object_r:cold_boot_done_prop:s0");
