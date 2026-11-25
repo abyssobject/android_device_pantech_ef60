@@ -140,6 +140,7 @@ PRODUCT_COPY_FILES += \
 
 # ---- Init / fstab / ueventd ----
 PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_RAMDISK)/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/init.ef60.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.ef60.rc \
