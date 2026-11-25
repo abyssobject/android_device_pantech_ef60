@@ -37,10 +37,9 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.mesa.libgl.always.software=true
 
-# With CPU rendering the boot animation keeps one core at ~100% (1080x1920 softpipe) for the
-# whole boot and starves SurfaceFlinger/system_server. Skip it until the GPU works.
-PRODUCT_VENDOR_PROPERTIES += \
-    debug.sf.nobootanimation=1
+# Boot animation: enabled again so boot progress is visible on the panel. It was disabled while
+# softpipe drew it at 1080x1920; with max_graphics 540x960 and no shader-cache priming the cost is
+# about a quarter of that.
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.config.avoid_gfx_accel=false \
