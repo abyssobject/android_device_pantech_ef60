@@ -47,9 +47,12 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
 	waited=$((waited + 60))
 done
 [ "$(getprop sys.boot_completed)" = "1" ] && { k "boot completed after ~${waited}s"; exit 0; }
-# ADB is up: leave the device running so the host can collect logs itself
-[ "$(getprop init.svc.adbd)" = "running" ] && [ "$(getprop sys.usb.state)" = "adb" ] && \
-	{ k "boot not completed but adb is up - not crashing"; exit 0; }
+# ADB really attached to a host (UDC configured): leave the device running so the host can
+# collect logs itself. sys.usb.state alone is set even when no host ever enumerated us.
+udc="$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)"
+k "usb: adbd=$(getprop init.svc.adbd) sys.usb.state=$(getprop sys.usb.state) udc=$udc"
+[ "$(getprop init.svc.adbd)" = "running" ] && [ "$udc" = "configured" ] && \
+	{ k "boot not completed but adb is attached - not crashing"; exit 0; }
 
 k "boot not completed after ${waited}s - dumping state"
 logcat -d -b crash 2>/dev/null | tail -n 150 | while read -r l; do k "crash $l"; done
