@@ -27,7 +27,12 @@ BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_KERNEL_IMAGE_NAME := zImage
-BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
+# The mainline kernel decompresses to 0x8000..~0x020a0000 (stock 3.4 was ~6 MB) and the 13.5 MB
+# zImage relocates itself right after that (~0x02100000..0x02f00000) before decompressing, so both
+# the stock tags/ramdisk addresses and anything just above the kernel get overwritten -> silent hang
+# after LK. Place them above 256 MB (past the Pantech modem holes at 0x07b00000..0x0ff00000), as
+# Documentation/arch/arm/booting.rst recommends (DTB/initrd above the 128 MiB boundary).
+BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x10200000 --tags_offset 0x10000000
 BOARD_KERNEL_CMDLINE := androidboot.hardware=ef60 console=ttyMSM0,115200n8
 BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0

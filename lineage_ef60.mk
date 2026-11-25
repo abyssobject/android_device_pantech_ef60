@@ -10,6 +10,11 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 $(call inherit-product, device/pantech/ef60/device.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
+# Bring-up: vendor/lineage/config/common.mk makes userdebug non-debuggable, which forces
+# SELinux enforcing (ALLOW_PERMISSIVE_SELINUX=0) and disables adb root. Set here (top-level
+# product) so it wins over the inherited value. Revert once the mainline sepolicy is complete.
+PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG := false
+
 PRODUCT_DEVICE := ef60
 PRODUCT_NAME := lineage_ef60
 PRODUCT_BRAND := VEGA
