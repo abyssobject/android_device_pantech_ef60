@@ -26,10 +26,12 @@ TARGET_SCREEN_WIDTH := 1080
 PRODUCT_VENDOR_PROPERTIES += \
     ro.ef60.bpf_allow_arm32=true
 
-# No GPU yet (Adreno 330 needs an IOMMU that Linux 7 cannot drive on msm8974): Mesa pure swrast
-# (softpipe, CPU) for EGL/GLES. Remove once freedreno works.
+# No GPU yet (Adreno 330 needs an IOMMU that Linux 7 cannot drive on msm8974): Mesa kms_swrast
+# (softpipe, CPU) on the msm primary node, which can import gralloc dma-bufs as EGLImages
+# (pure swrast cannot: SurfaceFlinger aborts "Failed to create a valid texture").
+# = LIBGL_ALWAYS_SOFTWARE; needs the external/mesa platform_android.c msm patch. Remove once freedreno works.
 PRODUCT_VENDOR_PROPERTIES += \
-    vendor.mesa.android.no.kms.swrast=true
+    vendor.mesa.libgl.always.software=true
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.config.avoid_gfx_accel=false \
