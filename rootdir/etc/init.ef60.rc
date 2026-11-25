@@ -58,6 +58,8 @@ on boot
     write /sys/class/remoteproc/remoteproc0/state start
     write /sys/class/remoteproc/remoteproc1/state start
     write /sys/class/remoteproc/remoteproc2/state start
+    # WCNSS Bluetooth stays "unconfigured" without a public address (see tools/btaddr)
+    exec_background u:r:su:s0 root root -- /vendor/bin/ef60-btaddr
 
 on property:sys.boot_completed=1
     # schedutil tuning for the 4x Krait 400 cluster

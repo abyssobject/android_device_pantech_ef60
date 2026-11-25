@@ -94,7 +94,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
 
 # ---- Bring-up diagnostics ----
-PRODUCT_PACKAGES += ef60-secheck
+PRODUCT_PACKAGES += ef60-secheck ef60-btaddr
 
 # ---- Health / power / lights / vibrator ----
 PRODUCT_PACKAGES += \
