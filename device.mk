@@ -22,6 +22,10 @@ TARGET_SCREEN_HEIGHT := 1920
 TARGET_SCREEN_WIDTH := 1080
 
 # Low-RAM friendly runtime defaults (2 GB) — not Go: keep the full SystemUI / M3 Expressive
+# MSM8974 is ARMv7-only: let NetBpfLoad run on the pure arm32 Linux 7 kernel (see NetBpfLoad.cpp patch)
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.ef60.bpf_allow_arm32=true
+
 PRODUCT_VENDOR_PROPERTIES += \
     ro.config.avoid_gfx_accel=false \
     ro.lmk.use_minfree_levels=false \

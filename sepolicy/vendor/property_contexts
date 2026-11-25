@@ -1,0 +1,1 @@
+ro.ef60.bpf_allow_arm32    u:object_r:vendor_ef60_bpf_prop:s0 exact bool
