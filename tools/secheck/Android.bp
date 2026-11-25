@@ -1,7 +1,7 @@
-// ef60 bring-up diagnostic: exercises libselinux the same way init's property service does
+// ef60 bring-up diagnostic: exercises the *system* libselinux (the one init uses) the same way
+// init's property service does. Installed to /system/bin.
 cc_binary {
     name: "ef60-secheck",
-    vendor: true,
     srcs: ["secheck.cpp"],
     shared_libs: ["libselinux"],
     cflags: ["-Wall", "-Werror", "-Wno-unused-result"],
