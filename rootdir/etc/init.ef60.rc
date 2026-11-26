@@ -105,9 +105,9 @@ service vendor.configstore-hal /vendor/bin/hw/android.hardware.configstore@1.1-s
     group system
     disabled
 
-on post-fs
-    start rmtfs
-    start tqftpserv
+# rmtfs/tqftpserv serve the modem only. The q6v5-mss remoteproc is disabled in the kernel DT
+# for now, so rmtfs exited with status 1 and init restarted it every ~5 s; the GPU lockups seen
+# on 11-26 came about 1 s after each of these restarts. Start them again with the modem.
 
 
 # 32-bit only device: init.boringssl.zygote32.rc and boringssl_self_test.zygote32.rc are symlinks
