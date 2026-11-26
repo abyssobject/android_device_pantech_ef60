@@ -71,6 +71,7 @@ on boot
 on property:sys.boot_completed=1
     # GPU boot gate: this boot completed
     rm /data/vendor/ef60_gpu_booting
+    rm /data/vendor/ef60_gpu_fail
     # schedutil tuning for the 4x Krait 400 cluster
     write /sys/devices/system/cpu/cpufreq/policy0/schedutil/rate_limit_us 2000
     write /sys/block/mmcblk0/queue/scheduler mq-deadline
