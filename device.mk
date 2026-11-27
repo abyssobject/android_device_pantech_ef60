@@ -199,6 +199,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_RAMDISK)/fstab.ef60 \
     $(LOCAL_PATH)/rootdir/etc/init.ef60.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.ef60.rc \
     $(LOCAL_PATH)/rootdir/etc/init.ef60.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.ef60.usb.rc \
+    $(LOCAL_PATH)/rootdir/etc/init.recovery.ef60.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.ef60.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.ef60.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
     system/core/libprocessgroup/profiles/cgroups.json:$(TARGET_COPY_OUT_VENDOR)/etc/cgroups.json \
     system/core/libprocessgroup/profiles/task_profiles.json:$(TARGET_COPY_OUT_VENDOR)/etc/task_profiles.json

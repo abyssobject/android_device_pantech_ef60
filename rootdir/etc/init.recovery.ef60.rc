@@ -1,0 +1,5 @@
+# Recovery on the mainline kernel: there is no android_usb gadget driver, the USB device
+# controller (ci_hdrc.0) is driven through configfs. bootable/recovery/etc/init.rc defaults
+# sys.usb.configfs to 0 in early-init; without this ADB and sideload never come up.
+on init
+    setprop sys.usb.configfs 1
