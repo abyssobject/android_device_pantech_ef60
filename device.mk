@@ -120,8 +120,11 @@ PRODUCT_PACKAGES += ef60-secheck ef60-btaddr
 PRODUCT_PACKAGES += \
     android.hardware.health-service.example \
     android.hardware.health-service.example_recovery \
-    android.hardware.power-service.example \
-    android.hardware.vibrator-service.example
+    android.hardware.power-service.example
+
+# ---- Vibrator (ISA1200 input FF rumble device "isa1200-haptic") ----
+PRODUCT_PACKAGES += \
+    android.hardware.vibrator-service.ef60
 
 # ---- Security: software KeyMint / Gatekeeper (no TrustZone apps on mainline) ----
 PRODUCT_PACKAGES += \
