@@ -72,6 +72,50 @@ static void derive_from_serial(uint8_t addr[6]) {
     addr[5] = (uint8_t)((h2 >> 8) & 0xfc) | 0x02;
 }
 
+/* One SET_PUBLIC_ADDRESS attempt; 0 = accepted. msg gets the outcome. */
+static int set_address(const uint8_t addr[6], char *msg, size_t len) {
+    int fd = socket(PF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
+    if (fd < 0) {
+        snprintf(msg, len, "socket failed: %s", strerror(errno));
+        return -1;
+    }
+    struct sockaddr_hci sa = { .hci_family = AF_BLUETOOTH, .hci_dev = 0xffff,
+                               .hci_channel = HCI_CHANNEL_CONTROL };
+    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+        snprintf(msg, len, "bind failed: %s", strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    uint8_t cmd[6 + 6] = { MGMT_OP_SET_PUBLIC_ADDRESS & 0xff, MGMT_OP_SET_PUBLIC_ADDRESS >> 8,
+                           0x00, 0x00, /* index 0 */ 6, 0 };
+    memcpy(cmd + 6, addr, 6);
+    if (write(fd, cmd, sizeof(cmd)) != (ssize_t)sizeof(cmd)) {
+        snprintf(msg, len, "write failed: %s", strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    for (int tries = 0; tries < 5 && poll(&p, 1, 1000) > 0; tries++) {
+        uint8_t ev[64];
+        ssize_t n = read(fd, ev, sizeof(ev));
+        if (n < 9) continue;
+        uint16_t code = ev[0] | ev[1] << 8;
+        uint16_t op = ev[6] | ev[7] << 8;
+        if ((code == MGMT_EV_CMD_COMPLETE || code == MGMT_EV_CMD_STATUS) &&
+            op == MGMT_OP_SET_PUBLIC_ADDRESS) {
+            snprintf(msg, len, "set %02X:%02X:%02X:%02X:%02X:%02X status %u",
+                     addr[5], addr[4], addr[3], addr[2], addr[1], addr[0], ev[8]);
+            close(fd);
+            return ev[8] == 0 ? 0 : -1;
+        }
+    }
+    snprintf(msg, len, "no reply to SET_PUBLIC_ADDRESS");
+    close(fd);
+    return -1;
+}
+
 int main(void) {
     uint8_t addr[6];
     char msg[128];
@@ -89,41 +133,19 @@ int main(void) {
         klog("no persist address, derived one from ro.serialno");
     }
 
-    int fd = socket(PF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
-    if (fd < 0) { klog("socket failed"); return 1; }
-    struct sockaddr_hci sa = { .hci_family = AF_BLUETOOTH, .hci_dev = 0xffff,
-                               .hci_channel = HCI_CHANNEL_CONTROL };
-    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-        snprintf(msg, sizeof(msg), "bind failed: %s", strerror(errno));
-        klog(msg);
-        return 1;
+    /*
+     * hci0 shows up in sysfs before the controller has finished its setup;
+     * until then the command is refused (write error or a non-zero status).
+     * Giving up at that point left hci0 unconfigured for the whole boot: the
+     * Bluetooth HAL then blocks in waitHciDev() and the Bluetooth app aborts
+     * over and over (seen 11-28, "write failed"). Retry for up to a minute.
+     */
+    for (int attempt = 1; attempt <= 60; attempt++) {
+        int r = set_address(addr, msg, sizeof(msg));
+        if (r == 0 || attempt == 1 || attempt % 10 == 0 || attempt == 60) klog(msg);
+        if (r == 0) return 0;
+        sleep(1);
     }
-
-    uint8_t cmd[6 + 6] = { MGMT_OP_SET_PUBLIC_ADDRESS & 0xff, MGMT_OP_SET_PUBLIC_ADDRESS >> 8,
-                           0x00, 0x00, /* index 0 */ 6, 0 };
-    memcpy(cmd + 6, addr, 6);
-    if (write(fd, cmd, sizeof(cmd)) != (ssize_t)sizeof(cmd)) {
-        klog("write failed");
-        return 1;
-    }
-
-    struct pollfd p = { .fd = fd, .events = POLLIN };
-    for (int tries = 0; tries < 20 && poll(&p, 1, 1000) > 0; tries++) {
-        uint8_t ev[64];
-        ssize_t n = read(fd, ev, sizeof(ev));
-        if (n < 9) continue;
-        uint16_t code = ev[0] | ev[1] << 8;
-        uint16_t op = ev[6] | ev[7] << 8;
-        if ((code == MGMT_EV_CMD_COMPLETE || code == MGMT_EV_CMD_STATUS) &&
-            op == MGMT_OP_SET_PUBLIC_ADDRESS) {
-            snprintf(msg, sizeof(msg), "set %02X:%02X:%02X:%02X:%02X:%02X status %u",
-                     addr[5], addr[4], addr[3], addr[2], addr[1], addr[0], ev[8]);
-            klog(msg);
-            close(fd);
-            return ev[8] == 0 ? 0 : 1;
-        }
-    }
-    klog("no reply to SET_PUBLIC_ADDRESS");
-    close(fd);
+    klog("giving up: the controller stays unconfigured");
     return 1;
 }
