@@ -1,0 +1,18 @@
+// Backlight-only Lights HAL for ef60 (mainline kernel, /sys/class/backlight).
+cc_binary {
+    name: "android.hardware.light-service.ef60",
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.light-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.light-service.ef60.xml"],
+    vendor: true,
+    srcs: [
+        "Lights.cpp",
+        "service.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+        "android.hardware.light-V2-ndk",
+    ],
+}

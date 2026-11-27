@@ -137,9 +137,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default
 
-# ---- Wi-Fi (wcn36xx, nl80211; AOSP Wi-Fi HAL with the generic nl80211 legacy HAL) ----
+# ---- Lights (backlight only, /sys/class/backlight) ----
 PRODUCT_PACKAGES += \
-    android.hardware.wifi-service \
+    android.hardware.light-service.ef60
+
+# ---- Wi-Fi (wcn36xx, nl80211). No vendor Wi-Fi HAL: the generic legacy HAL has no function table for this
+# chip and fails to start (11-27), which blocks Wi-Fi enable; the framework drives wificond + wpa_supplicant directly. ----
+PRODUCT_PACKAGES += \
     hostapd \
     libwpa_client \
     wpa_supplicant
