@@ -27,12 +27,10 @@ BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_KERNEL_IMAGE_NAME := zImage
-# The mainline kernel decompresses to 0x8000..~0x020a0000 (stock 3.4 was ~6 MB) and the 13.5 MB
-# zImage relocates itself right after that (~0x02100000..0x02f00000) before decompressing, so both
-# the stock tags/ramdisk addresses and anything just above the kernel get overwritten -> silent hang
-# after LK. Place them above 256 MB (past the Pantech modem holes at 0x07b00000..0x0ff00000), as
-# Documentation/arch/arm/booting.rst recommends (DTB/initrd above the 128 MiB boundary).
-BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x10200000 --tags_offset 0x10000000
+# Layout of the verified release images (scripts/mk_diag_boot.sh): the size-reduced kernel ends
+# at ~16 MB and the relocated zImage below 0x01e00000 (checked at every kernel build by
+# scripts/kbuild_small.sh), so the DT goes to 0x01e00000 and the ramdisk to 0x02000000.
+BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
 BOARD_KERNEL_CMDLINE := androidboot.hardware=ef60 console=ttyMSM0,115200n8
 BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
@@ -41,13 +39,21 @@ BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # Bring-up: permissive until the mainline sepolicy is complete (see docs/PROJECT_STATUS.md)
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
+# Same arguments as the verified release images (gpu60..): diagnostics buffer, panic reboot,
+# VDD_GFX corner vote, GPU hang dump, Krait CPUFreq (stock table values only).
+BOARD_KERNEL_CMDLINE += log_buf_len=2M panic=10 softlockup_panic=1
+BOARD_KERNEL_CMDLINE += ef60_gx_vote.auto_ms=8000 msm.hang_debug=1
+BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.enable=1 ef60_krait_cpufreq.volt=1
+BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1
 
-# Pantech LK (CAF): with dt_size == 0 it searches for a DTB appended to the zImage
-# (dev_tree_appended, matched by qcom,msm-id). LineageOS 23.2 / AOSP mkbootimg can no
-# longer embed a QCDT dt.img, so the DTB is appended here; a stock-style QCDT variant
-# is produced separately by scripts/mkqcdtboot.py (release/boot-qcdt.img).
-TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage-dtb
+# Pantech LK (CAF) takes the device tree from a QCDT block (dt_size in the boot header).
+# AOSP mkbootimg cannot write that, so mkbootimg.mk builds the image and converts it with
+# tools/mkqcdtboot.py. Kernel and dt.img are prebuilts taken from a verified release image
+# (scripts/sync_prebuilt_kernel.sh; see device/pantech/ef60-kernel/VERSION).
+TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage
 TARGET_FORCE_PREBUILT_KERNEL := true
+BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/mkbootimg.mk
+BOARD_CUSTOM_BOOTIMG := true
 
 # Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
 BOARD_GPU_DRIVERS := freedreno

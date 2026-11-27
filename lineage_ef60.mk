@@ -7,6 +7,10 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_minimal.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 
+# No sound card on the mainline kernel yet (WCD9320 + q6): AudioFX crash-loops on a
+# NullPointerException at every boot (11-28). Leave it out until audio works.
+TARGET_EXCLUDES_AUDIOFX := true
+
 $(call inherit-product, device/pantech/ef60/device.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
