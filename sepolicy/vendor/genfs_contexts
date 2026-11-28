@@ -1,3 +1,12 @@
 # LP5523 LEDs (RGB notification LED, touch key backlight) and the DSI panel backlight: lights HAL
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/leds u:object_r:sysfs_leds:s0
 genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd922800.dsi/fd922800.dsi.0/backlight u:object_r:sysfs_leds:s0
+
+# 2026-11-29 policy round 1
+# Fuel gauge (MAX17058) and charger (SMB347): health HAL
+genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply u:object_r:sysfs_batteryinfo:s0
+# USB cable detection (PM8941): system_server reads the extcon state
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-detect@900/extcon u:object_r:sysfs_extcon:s0
+# libdrm (in every GL process) reads the uevent file of the DRM device to find its driver
+genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd900100.display-controller/uevent u:object_r:sysfs_gpu:s0
