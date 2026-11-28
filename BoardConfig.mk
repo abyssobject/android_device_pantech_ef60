@@ -90,6 +90,9 @@ TARGET_USERIMAGES_USE_F2FS := true
 # Recovery
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.ef60
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+# DSI DCS backlight of the mainline panel driver (max_brightness 216)
+TARGET_RECOVERY_UI_BRIGHTNESS_FILE := /sys/class/backlight/fd922800.dsi.0/brightness
+TARGET_RECOVERY_UI_MAX_BRIGHTNESS_FILE := /sys/class/backlight/fd922800.dsi.0/max_brightness
 
 # Properties
 TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop

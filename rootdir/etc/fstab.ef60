@@ -3,7 +3,6 @@
 /dev/block/by-name/system               /system                ext4   ro,barrier=1                                              wait,first_stage_mount
 /dev/block/by-name/boot                 /boot                  emmc   defaults                                                  defaults
 /dev/block/by-name/recovery             /recovery              emmc   defaults                                                  defaults
-/dev/block/by-name/emmclog              /misc                  emmc   defaults                                                  defaults
 /dev/block/by-name/cache                /cache                 ext4   noatime,nosuid,nodev,barrier=1                            wait,check,formattable
 /dev/block/by-name/cache                /cache                 f2fs   noatime,nosuid,nodev,inline_xattr                         wait,check,formattable
 /dev/block/by-name/userdata             /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum
