@@ -21,10 +21,17 @@
  * Playback: one stream (48 kHz / stereo / S16_LE) on ALSA card 0 "ef60",
  * PCM device 0 "MultiMedia1", routed to the speaker or the earpiece with
  * WCD9320 / q6 mixer controls.
- * Capture: STUB. The kernel has no capture DAI yet; the input stream only
- * returns silence in real time.
+ * Capture: one stream on PCM device 1 "MultiMedia2" (a separate front end;
+ * the ADSP rejects capture and playback on the same one). The kernel side is
+ * fixed at 48 kHz / stereo / S16_LE with the handset microphone on both
+ * channels; mono is produced here by taking the left channel. If the PCM
+ * cannot be opened or read, the stream falls back to real-time silence.
  *
- * Lock order: adev->lock, then out->lock.
+ * The mixer handle is shared by both streams and reference counted; each
+ * stream only touches its own route controls.
+ *
+ * Lock order: adev->lock, then the stream lock (out->lock or in->lock).
+ * The two stream locks are never held together.
  */
 
 #define LOG_TAG "audio_hw_ef60"
@@ -53,6 +60,7 @@
 
 #define PROP_CARD   "ro.vendor.ef60.audio.card"
 #define PROP_DEVICE "ro.vendor.ef60.audio.device"
+#define PROP_CAPTURE_DEVICE "ro.vendor.ef60.audio.capture_device"
 
 #define OUT_SAMPLE_RATE   48000
 #define OUT_CHANNEL_MASK  AUDIO_CHANNEL_OUT_STEREO
@@ -62,7 +70,12 @@
 #define OUT_PERIOD_SIZE   1440
 #define OUT_PERIOD_COUNT  4
 
-#define IN_BUFFER_MILLISECONDS 20
+/* Capture geometry verified with tinycap (a 1024 frame period is refused). */
+#define IN_SAMPLE_RATE    48000
+#define IN_PCM_CHANNELS   2
+#define IN_FORMAT         AUDIO_FORMAT_PCM_16_BIT
+#define IN_PERIOD_SIZE    960
+#define IN_PERIOD_COUNT   4
 
 /* ------------------------------------------------------------------ */
 /* Mixer routes                                                        */
@@ -104,6 +117,27 @@ static const struct route_ctl earpiece_off[] = {
     { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
 };
 
+/* Handset (main) microphone: ADC3 -> DEC4 -> SLIM TX7/TX8 -> MultiMedia2. */
+static const struct route_ctl mic_on[] = {
+    { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 1 },
+    { "AIF1_CAP Mixer SLIM TX7", NULL, 1 },
+    { "SLIM TX7 MUX", "DEC4", 0 },
+    { "AIF1_CAP Mixer SLIM TX8", NULL, 1 },
+    { "SLIM TX8 MUX", "DEC4", 0 },
+    { "DEC4 MUX", "ADC3", 0 },
+    { "ADC3 Volume", NULL, 19 },
+    { "DEC4 Volume", NULL, 83 },
+};
+
+static const struct route_ctl mic_off[] = {
+    { "AIF1_CAP Mixer SLIM TX7", NULL, 0 },
+    { "AIF1_CAP Mixer SLIM TX8", NULL, 0 },
+    { "SLIM TX7 MUX", "ZERO", 0 },
+    { "SLIM TX8 MUX", "ZERO", 0 },
+    { "DEC4 MUX", "ZERO", 0 },
+    { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 0 },
+};
+
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 /* ------------------------------------------------------------------ */
@@ -116,7 +150,9 @@ struct ef60_audio_device {
     pthread_mutex_t lock;          /* protects everything below */
     unsigned int card;
     unsigned int pcm_device;
-    struct mixer *mixer;           /* open only while the output is active */
+    unsigned int capture_device;
+    struct mixer *mixer;           /* shared; open while mixer_refs > 0 */
+    unsigned int mixer_refs;       /* one per stream with an applied route */
     struct ef60_stream_out *out;   /* the (single) primary output, or NULL */
     audio_mode_t mode;
     bool mic_mute;
@@ -131,6 +167,7 @@ struct ef60_stream_out {
 
     pthread_mutex_t lock;          /* protects everything below */
     struct pcm *pcm;               /* NULL while in standby */
+    bool route_active;             /* holds a mixer reference, route applied */
     audio_devices_t device;        /* requested output device */
     audio_devices_t active_device; /* device the mixer is routed to */
     uint64_t frames_written;
@@ -138,14 +175,18 @@ struct ef60_stream_out {
     unsigned int error_count;
 };
 
-/* STUB: no capture path in the kernel yet, see in_read(). */
 struct ef60_stream_in {
     struct audio_stream_in stream;
-    int64_t last_read_time_us;
-    uint32_t sample_rate;
-    audio_channel_mask_t channel_mask;
-    audio_format_t format;
-    size_t frame_count;
+    struct ef60_audio_device *adev;
+    audio_channel_mask_t channel_mask; /* mono or stereo, fixed at open */
+
+    pthread_mutex_t lock;          /* protects everything below */
+    struct pcm *pcm;               /* NULL while in standby */
+    bool route_active;             /* holds a mixer reference, route applied */
+    uint64_t frames_read;
+    unsigned int error_count;      /* consecutive failures (log rate limit) */
+    unsigned int fallback_reads;   /* reads answered with silence */
+    int16_t stereo_buf[IN_PERIOD_SIZE * IN_PCM_CHANNELS]; /* mono conversion */
 };
 
 /* ------------------------------------------------------------------ */
@@ -184,6 +225,28 @@ static void mixer_apply_route(struct mixer *mixer, const struct route_ctl *route
         mixer_apply_ctl(mixer, &route[i]);
 }
 
+/* Takes a reference on the shared mixer, opening it if needed. */
+static struct mixer *adev_mixer_get(struct ef60_audio_device *adev)
+{
+    if (!adev->mixer) {
+        adev->mixer = mixer_open(adev->card);
+        if (!adev->mixer)
+            return NULL;
+        adev->mixer_refs = 0;
+    }
+    adev->mixer_refs++;
+    return adev->mixer;
+}
+
+/* Drops a reference; the mixer is closed when no stream uses it any more. */
+static void adev_mixer_put(struct ef60_audio_device *adev)
+{
+    if (adev->mixer_refs > 0 && --adev->mixer_refs == 0 && adev->mixer) {
+        mixer_close(adev->mixer);
+        adev->mixer = NULL;
+    }
+}
+
 static bool is_earpiece(audio_devices_t device)
 {
     return device == AUDIO_DEVICE_OUT_EARPIECE;
@@ -206,13 +269,13 @@ static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_ou
         out->pcm = NULL;
     }
 
-    if (adev->mixer) {
+    if (out->route_active) {
         if (is_earpiece(out->active_device))
             mixer_apply_route(adev->mixer, earpiece_off, ARRAY_LEN(earpiece_off));
         else
             mixer_apply_route(adev->mixer, speaker_off, ARRAY_LEN(speaker_off));
-        mixer_close(adev->mixer);
-        adev->mixer = NULL;
+        adev_mixer_put(adev);
+        out->route_active = false;
         ALOGI("output standby (%s route reset)", route_name(out->active_device));
     }
 }
@@ -229,19 +292,21 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
         /* thresholds left at 0: tinyalsa defaults, as used by tinyplay */
     };
 
-    adev->mixer = mixer_open(adev->card);
-    if (!adev->mixer) {
+    struct mixer *mixer = adev_mixer_get(adev);
+
+    if (!mixer) {
         if (out->error_count++ % 100 == 0)
             ALOGE("cannot open mixer of card %u", adev->card);
         return -ENODEV;
     }
+    out->route_active = true;
 
     /* The route must be in place before the PCM is opened. */
     out->active_device = out->device;
     if (is_earpiece(out->active_device))
-        mixer_apply_route(adev->mixer, earpiece_on, ARRAY_LEN(earpiece_on));
+        mixer_apply_route(mixer, earpiece_on, ARRAY_LEN(earpiece_on));
     else
-        mixer_apply_route(adev->mixer, speaker_on, ARRAY_LEN(speaker_on));
+        mixer_apply_route(mixer, speaker_on, ARRAY_LEN(speaker_on));
 
     out->pcm = pcm_open(adev->card, adev->pcm_device, PCM_OUT | PCM_MONOTONIC, &config);
     if (!out->pcm || !pcm_is_ready(out->pcm)) {
@@ -494,12 +559,67 @@ static void out_update_source_metadata(struct audio_stream_out *stream __unused,
 }
 
 /* ------------------------------------------------------------------ */
-/* audio_stream_in: STUB (silence), no capture DAI in the kernel yet   */
+/* audio_stream_in: handset microphone on PCM device 1 "MultiMedia2"   */
 /* ------------------------------------------------------------------ */
 
-static uint32_t in_get_sample_rate(const struct audio_stream *stream)
+/* adev->lock and in->lock held */
+static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in *in)
 {
-    return ((const struct ef60_stream_in *)stream)->sample_rate;
+    if (in->pcm) {
+        pcm_close(in->pcm);
+        in->pcm = NULL;
+    }
+
+    if (in->route_active) {
+        /* Only the capture controls: the playback route may be in use. */
+        mixer_apply_route(adev->mixer, mic_off, ARRAY_LEN(mic_off));
+        adev_mixer_put(adev);
+        in->route_active = false;
+        ALOGI("input standby (mic route reset)");
+    }
+}
+
+/* adev->lock and in->lock held */
+static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
+{
+    struct pcm_config config = {
+        .channels = IN_PCM_CHANNELS,
+        .rate = IN_SAMPLE_RATE,
+        .period_size = IN_PERIOD_SIZE,
+        .period_count = IN_PERIOD_COUNT,
+        .format = PCM_FORMAT_S16_LE,
+        /* thresholds left at 0: tinyalsa defaults, as used by tinycap */
+    };
+    struct mixer *mixer = adev_mixer_get(adev);
+
+    if (!mixer) {
+        if (in->error_count++ % 100 == 0)
+            ALOGE("capture: cannot open mixer of card %u", adev->card);
+        return -ENODEV;
+    }
+    in->route_active = true;
+
+    /* The route must be in place before the PCM is opened. */
+    mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
+
+    in->pcm = pcm_open(adev->card, adev->capture_device, PCM_IN, &config);
+    if (!in->pcm || !pcm_is_ready(in->pcm)) {
+        if (in->error_count++ % 100 == 0)
+            ALOGE("cannot open capture PCM %u,%u: %s", adev->card, adev->capture_device,
+                  in->pcm ? pcm_get_error(in->pcm) : "no memory");
+        in_do_standby(adev, in);
+        return -EIO;
+    }
+
+    ALOGI("input started: card %u device %u, handset mic, %s",
+          adev->card, adev->capture_device,
+          in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono (left channel)" : "stereo");
+    return 0;
+}
+
+static uint32_t in_get_sample_rate(const struct audio_stream *stream __unused)
+{
+    return IN_SAMPLE_RATE;
 }
 
 static int in_set_sample_rate(struct audio_stream *stream __unused, uint32_t rate __unused)
@@ -509,9 +629,8 @@ static int in_set_sample_rate(struct audio_stream *stream __unused, uint32_t rat
 
 static size_t in_get_buffer_size(const struct audio_stream *stream)
 {
-    const struct ef60_stream_in *in = (const struct ef60_stream_in *)stream;
-
-    return in->frame_count * audio_stream_in_frame_size(&in->stream);
+    return IN_PERIOD_SIZE *
+           audio_stream_in_frame_size((const struct audio_stream_in *)stream);
 }
 
 static audio_channel_mask_t in_get_channels(const struct audio_stream *stream)
@@ -519,9 +638,9 @@ static audio_channel_mask_t in_get_channels(const struct audio_stream *stream)
     return ((const struct ef60_stream_in *)stream)->channel_mask;
 }
 
-static audio_format_t in_get_format(const struct audio_stream *stream)
+static audio_format_t in_get_format(const struct audio_stream *stream __unused)
 {
-    return ((const struct ef60_stream_in *)stream)->format;
+    return IN_FORMAT;
 }
 
 static int in_set_format(struct audio_stream *stream __unused, audio_format_t format __unused)
@@ -531,21 +650,35 @@ static int in_set_format(struct audio_stream *stream __unused, audio_format_t fo
 
 static int in_standby(struct audio_stream *stream)
 {
-    ((struct ef60_stream_in *)stream)->last_read_time_us = 0;
+    struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
+    struct ef60_audio_device *adev = in->adev;
+
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&in->lock);
+    in_do_standby(adev, in);
+    pthread_mutex_unlock(&in->lock);
+    pthread_mutex_unlock(&adev->lock);
     return 0;
 }
 
 static int in_dump(const struct audio_stream *stream, int fd)
 {
-    const struct ef60_stream_in *in = (const struct ef60_stream_in *)stream;
+    struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
 
-    dprintf(fd, "  ef60 primary input (STUB, silence): %u Hz, channel mask 0x%x\n",
-            in->sample_rate, in->channel_mask);
+    pthread_mutex_lock(&in->lock);
+    dprintf(fd, "  ef60 primary input (handset mic): %s, %s, frames read %" PRIu64
+            ", silence fallback reads %u, consecutive errors %u\n",
+            in->pcm ? "active" : "standby",
+            in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono" : "stereo",
+            in->frames_read, in->fallback_reads, in->error_count);
+    pthread_mutex_unlock(&in->lock);
     return 0;
 }
 
-static int in_set_parameters(struct audio_stream *stream __unused, const char *kvpairs __unused)
+static int in_set_parameters(struct audio_stream *stream __unused, const char *kvpairs)
 {
+    /* "routing" / "input_source": accepted and ignored, there is one microphone. */
+    ALOGV("in_set_parameters: %s", kvpairs);
     return 0;
 }
 
@@ -560,26 +693,67 @@ static int in_set_gain(struct audio_stream_in *stream __unused, float gain __unu
     return 0;
 }
 
-/* STUB: returns silence, paced in real time (same scheme as the AOSP stub HAL). */
+/* in->lock held, in->pcm open. Returns 0 or a negative error. */
+static int in_read_pcm(struct ef60_stream_in *in, void *buffer, size_t frames)
+{
+    if (in->channel_mask != AUDIO_CHANNEL_IN_MONO)
+        return pcm_read(in->pcm, buffer, frames * IN_PCM_CHANNELS * sizeof(int16_t));
+
+    /* Mono: both PCM channels carry the same microphone, keep the left one. */
+    int16_t *dst = buffer;
+    while (frames > 0) {
+        const size_t chunk = frames < IN_PERIOD_SIZE ? frames : IN_PERIOD_SIZE;
+        int ret = pcm_read(in->pcm, in->stereo_buf, chunk * IN_PCM_CHANNELS * sizeof(int16_t));
+
+        if (ret != 0)
+            return ret;
+        for (size_t i = 0; i < chunk; i++)
+            dst[i] = in->stereo_buf[i * IN_PCM_CHANNELS];
+        dst += chunk;
+        frames -= chunk;
+    }
+    return 0;
+}
+
 static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t bytes)
 {
     struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
-    struct timespec t = { .tv_sec = 0, .tv_nsec = 0 };
+    struct ef60_audio_device *adev = in->adev;
+    const size_t frames = bytes / audio_stream_in_frame_size(stream);
+    bool muted;
+    int ret = 0;
 
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    const int64_t now = (t.tv_sec * 1000000000LL + t.tv_nsec) / 1000;
-    const bool standby = in->last_read_time_us == 0;
-    const int64_t elapsed = standby ? 0 : now - in->last_read_time_us;
-    int64_t sleep_time = (int64_t)bytes * 1000000LL / audio_stream_in_frame_size(stream) /
-                         in->sample_rate - elapsed;
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&in->lock);
+    muted = adev->mic_mute;
+    if (!in->pcm)
+        ret = in_start(adev, in);
+    pthread_mutex_unlock(&adev->lock);
 
-    if (sleep_time > 0)
-        usleep((useconds_t)sleep_time);
-    else
-        sleep_time = 0;
-    in->last_read_time_us = now + sleep_time;
+    if (ret == 0) {
+        ret = in_read_pcm(in, buffer, frames);
+        if (ret != 0) {
+            if (in->error_count++ % 100 == 0)
+                ALOGE("pcm_read failed (%d): %s", ret, pcm_get_error(in->pcm));
+        } else {
+            in->error_count = 0;
+        }
+    }
+    if (ret != 0)
+        in->fallback_reads++;
+    in->frames_read += frames;
+    pthread_mutex_unlock(&in->lock);
 
-    memset(buffer, 0, bytes);
+    if (ret != 0) {
+        /* Fallback: close, reset the capture route, and hand out silence in
+         * real time so that the client neither spins nor fails. The next
+         * read retries. */
+        in_standby(&stream->common);
+        memset(buffer, 0, bytes);
+        usleep((useconds_t)(frames * 1000000ULL / IN_SAMPLE_RATE));
+    } else if (muted) {
+        memset(buffer, 0, bytes);
+    }
     return bytes;
 }
 
@@ -607,11 +781,10 @@ static void in_update_sink_metadata(struct audio_stream_in *stream __unused,
 
 static bool in_config_supported(const struct audio_config *config)
 {
-    return (config->sample_rate == 8000 || config->sample_rate == 16000 ||
-            config->sample_rate == 48000) &&
+    return config->sample_rate == IN_SAMPLE_RATE &&
            (config->channel_mask == AUDIO_CHANNEL_IN_MONO ||
             config->channel_mask == AUDIO_CHANNEL_IN_STEREO) &&
-           config->format == AUDIO_FORMAT_PCM_16_BIT;
+           config->format == IN_FORMAT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -783,14 +956,13 @@ static size_t adev_get_input_buffer_size(const struct audio_hw_device *dev __unu
 {
     if (!in_config_supported(config))
         return 0;
-    return (size_t)IN_BUFFER_MILLISECONDS * config->sample_rate / 1000 *
+    return (size_t)IN_PERIOD_SIZE *
            audio_channel_count_from_in_mask(config->channel_mask) *
            audio_bytes_per_sample(config->format);
 }
 
-/* STUB input: silence only. */
-static int adev_open_input_stream(struct audio_hw_device *dev __unused,
-                                  audio_io_handle_t handle __unused,
+static int adev_open_input_stream(struct audio_hw_device *dev,
+                                  audio_io_handle_t handle,
                                   audio_devices_t devices __unused,
                                   struct audio_config *config,
                                   struct audio_stream_in **stream_in,
@@ -803,17 +975,19 @@ static int adev_open_input_stream(struct audio_hw_device *dev __unused,
     *stream_in = NULL;
 
     if (config->sample_rate == 0)
-        config->sample_rate = 48000;
+        config->sample_rate = IN_SAMPLE_RATE;
     if (config->channel_mask == AUDIO_CHANNEL_NONE)
         config->channel_mask = AUDIO_CHANNEL_IN_MONO;
     if (config->format == AUDIO_FORMAT_DEFAULT)
-        config->format = AUDIO_FORMAT_PCM_16_BIT;
+        config->format = IN_FORMAT;
     if (!in_config_supported(config)) {
         ALOGW("open_input_stream: unsupported config %u Hz, mask 0x%x, format 0x%x",
               config->sample_rate, config->channel_mask, config->format);
-        config->sample_rate = 48000;
-        config->channel_mask = AUDIO_CHANNEL_IN_MONO;
-        config->format = AUDIO_FORMAT_PCM_16_BIT;
+        /* Suggest the closest supported config; the framework resamples. */
+        config->sample_rate = IN_SAMPLE_RATE;
+        if (config->channel_mask != AUDIO_CHANNEL_IN_STEREO)
+            config->channel_mask = AUDIO_CHANNEL_IN_MONO;
+        config->format = IN_FORMAT;
         return -EINVAL;
     }
 
@@ -838,13 +1012,12 @@ static int adev_open_input_stream(struct audio_hw_device *dev __unused,
     in->stream.get_input_frames_lost = in_get_input_frames_lost;
     in->stream.update_sink_metadata = in_update_sink_metadata;
 
-    in->sample_rate = config->sample_rate;
+    pthread_mutex_init(&in->lock, NULL);
+    in->adev = (struct ef60_audio_device *)dev;
     in->channel_mask = config->channel_mask;
-    in->format = config->format;
-    in->frame_count = (size_t)IN_BUFFER_MILLISECONDS * in->sample_rate / 1000;
 
-    ALOGW("open_input_stream: capture is a STUB (silence), %u Hz, mask 0x%x",
-          in->sample_rate, in->channel_mask);
+    ALOGI("open_input_stream: handle %d, %u Hz, mask 0x%x (handset mic)",
+          handle, IN_SAMPLE_RATE, in->channel_mask);
     *stream_in = &in->stream;
     return 0;
 }
@@ -852,7 +1025,11 @@ static int adev_open_input_stream(struct audio_hw_device *dev __unused,
 static void adev_close_input_stream(struct audio_hw_device *dev __unused,
                                     struct audio_stream_in *stream)
 {
-    free(stream);
+    struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
+
+    in_standby(&stream->common);
+    pthread_mutex_destroy(&in->lock);
+    free(in);
 }
 
 /* Audio patches (device API 3.0). Only "mix -> device" patches of the
@@ -944,10 +1121,10 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     struct ef60_stream_out *out;
 
     pthread_mutex_lock(&adev->lock);
-    dprintf(fd, "ef60 audio HAL: card %u, pcm device %u, mode %d, mic mute %d, "
-            "mixer %s, output patch %d, capture: STUB\n",
-            adev->card, adev->pcm_device, adev->mode, adev->mic_mute,
-            adev->mixer ? "open" : "closed", adev->out_patch);
+    dprintf(fd, "ef60 audio HAL: card %u, playback device %u, capture device %u, mode %d, "
+            "mic mute %d, mixer %s (%u users), output patch %d\n",
+            adev->card, adev->pcm_device, adev->capture_device, adev->mode, adev->mic_mute,
+            adev->mixer ? "open" : "closed", adev->mixer_refs, adev->out_patch);
     out = adev->out;
     if (out)
         out_dump(&out->stream.common, fd);
@@ -1009,11 +1186,12 @@ static int adev_open(const hw_module_t *module, const char *name, hw_device_t **
     pthread_mutex_init(&adev->lock, NULL);
     adev->card = (unsigned int)property_get_int32(PROP_CARD, 0);
     adev->pcm_device = (unsigned int)property_get_int32(PROP_DEVICE, 0);
+    adev->capture_device = (unsigned int)property_get_int32(PROP_CAPTURE_DEVICE, 1);
     adev->mode = AUDIO_MODE_NORMAL;
     adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
 
-    ALOGI("ef60 audio HAL opened: card %u, pcm device %u (capture is a stub)",
-          adev->card, adev->pcm_device);
+    ALOGI("ef60 audio HAL opened: card %u, playback device %u, capture device %u",
+          adev->card, adev->pcm_device, adev->capture_device);
     *device = &adev->device.common;
     return 0;
 }

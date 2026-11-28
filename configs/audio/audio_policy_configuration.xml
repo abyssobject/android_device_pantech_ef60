@@ -2,7 +2,8 @@
 <!-- Pantech ef60 (mainline Linux 7.x).
      primary: audio.primary.ef60 (device/pantech/ef60/audio, tinyalsa on card "ef60",
      PCM "MultiMedia1"): one 48 kHz stereo output routed to the speaker or the earpiece.
-     The input is a stub in the HAL (silence) until the kernel gets a capture DAI.
+     The input is the handset microphone on PCM "MultiMedia2", fixed at 48 kHz in the
+     kernel (mono or stereo from the HAL; other rates are resampled by the framework).
      No headphone detection yet, so no wired devices are declared. -->
 <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
     <globalConfiguration speaker_drc_enabled="false"/>
@@ -21,7 +22,7 @@
                 </mixPort>
                 <mixPort name="primary input" role="sink">
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
-                             samplingRates="8000 16000 48000"
+                             samplingRates="48000"
                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
                 </mixPort>
             </mixPorts>
