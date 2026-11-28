@@ -108,6 +108,12 @@ Sensors::Sensors() : mSmgr(this) {
             s.rateHz = def.maxRateHz < 5 ? def.maxRateHz : 5;
             mSensors.push_back(s);
         }
+        if (mMagCal.load(kMagCalFile)) {
+            float o[3];
+            mMagCal.offset(o);
+            ALOGI("magnetometer calibration loaded: offset %.1f %.1f %.1f uT, field %.1f uT", o[0],
+                  o[1], o[2], mMagCal.radius());
+        }
     }
     mSmgr.start();
 }
@@ -300,17 +306,42 @@ bool Sensors::makeEvent(SensorState& sensor, const SmgrSample& sample, int64_t t
         case SensorType::GYROSCOPE:
         case SensorType::MAGNETIC_FIELD: {
             // Gauss -> uT for the magnetometer
-            const float scale = sensor.info.type == SensorType::MAGNETIC_FIELD ? kQ16 * 100.0f : kQ16;
+            const bool mag = sensor.info.type == SensorType::MAGNETIC_FIELD;
+            const float scale = mag ? kQ16 * 100.0f : kQ16;
             EventPayload::Vec3 vec3 = {
                     .x = sample.v[1] * scale,
                     .y = sample.v[0] * scale,
                     .z = -sample.v[2] * scale,
-                    // The SMGR magnetometer data has no hard/soft iron calibration (that is done
-                    // by a separate ADSP service which is not used yet).
-                    .status = sensor.info.type == SensorType::MAGNETIC_FIELD
-                                      ? SensorStatus::UNRELIABLE
-                                      : SensorStatus::ACCURACY_HIGH,
+                    .status = SensorStatus::ACCURACY_HIGH,
             };
+            if (mag) {
+                // The SMGR magnetometer data carries the sensor's offsets and this ADSP has no
+                // calibration service: hard iron calibration here (MagCal). Until the phone has
+                // been turned through enough orientations the raw values go out as UNRELIABLE.
+                switch (mMagCal.apply(&vec3.x, &vec3.y, &vec3.z)) {
+                    case ::ef60::MagCal::HIGH:
+                        vec3.status = SensorStatus::ACCURACY_HIGH;
+                        break;
+                    case ::ef60::MagCal::MEDIUM:
+                        vec3.status = SensorStatus::ACCURACY_MEDIUM;
+                        break;
+                    case ::ef60::MagCal::LOW:
+                        vec3.status = SensorStatus::ACCURACY_LOW;
+                        break;
+                    default:
+                        vec3.status = SensorStatus::UNRELIABLE;
+                        break;
+                }
+                if (mMagCal.takeChanged()) {
+                    float o[3];
+                    mMagCal.offset(o);
+                    bool saved = mMagCal.save(kMagCalFile);
+                    ALOGI("magnetometer calibration: offset %.1f %.1f %.1f uT, field %.1f uT, "
+                          "accuracy %d%s",
+                          o[0], o[1], o[2], mMagCal.radius(), static_cast<int>(vec3.status),
+                          saved ? "" : " (not saved)");
+                }
+            }
             event->payload.set<EventPayload::Tag::vec3>(vec3);
             return true;
         }

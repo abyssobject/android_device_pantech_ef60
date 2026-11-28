@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "MagCal.h"
 #include "SmgrClient.h"
 
 namespace aidl {
@@ -94,6 +95,9 @@ class Sensors : public BnSensors, public ::ef60::SmgrListener {
     std::mutex mLock;
     std::vector<SensorState> mSensors GUARDED_BY(mLock);
     ::ef60::SmgrClient mSmgr;
+    // Magnetometer hard iron calibration, kept in the registry daemon's data directory.
+    static constexpr const char* kMagCalFile = "/data/vendor/sensors/mag_cal";
+    ::ef60::MagCal mMagCal GUARDED_BY(mLock);
 
     // Lock to protect writes to the FMQs.
     std::mutex mWriteLock;

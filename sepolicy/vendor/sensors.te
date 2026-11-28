@@ -16,3 +16,9 @@ allow ef60_sns_regd vendor_configs_file:file r_file_perms;
 
 # Sensors HAL: QMI client of the ADSP Sensor Manager
 allow hal_sensors_default self:qipcrtr_socket create_socket_perms_no_ioctl;
+# Event / wake lock message queues: without ashmem (mainline kernel) the framework's FMQ memory is
+# a memfd of system_server (denials seen: read write map on system_server_tmpfs:file)
+allow hal_sensors_default system_server_tmpfs:file { getattr read write map };
+# magnetometer calibration file /data/vendor/sensors/mag_cal
+allow hal_sensors_default sensors_vendor_data_file:dir rw_dir_perms;
+allow hal_sensors_default sensors_vendor_data_file:file create_file_perms;

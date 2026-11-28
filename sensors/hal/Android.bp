@@ -8,6 +8,7 @@ cc_binary {
     vintf_fragments: ["android.hardware.sensors-service.ef60.xml"],
     vendor: true,
     srcs: [
+        "MagCal.cpp",
         "Sensors.cpp",
         "SmgrClient.cpp",
         "service.cpp",
