@@ -1,0 +1,11 @@
+// Test tool for the sensor path (not in PRODUCT_PACKAGES): m ef60-sensor-dump, push to
+// /data/local/tmp and run from adb.
+cc_binary {
+    name: "ef60-sensor-dump",
+    srcs: ["ef60-sensor-dump.cpp"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    shared_libs: ["libandroid"],
+}
