@@ -122,7 +122,7 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example_recovery \
     android.hardware.power-service.example
 
-# ---- Vibrator (ISA1200 input FF rumble device "isa1200-haptic") ----
+# ---- Vibrator (PM8941 vibrator, input FF rumble device "pm8xxx_vib_ffmemless") ----
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.ef60
 

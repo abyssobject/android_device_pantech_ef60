@@ -1,4 +1,4 @@
-// Vibrator HAL for ef60: FF rumble on the ISA1200 input device (mainline kernel).
+// Vibrator HAL for ef60: FF rumble on the PM8941 vibrator input device (mainline kernel).
 cc_binary {
     name: "android.hardware.vibrator-service.ef60",
     relative_install_path: "hw",

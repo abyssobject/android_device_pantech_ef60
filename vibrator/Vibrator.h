@@ -1,4 +1,4 @@
-// Vibrator HAL for ef60: force-feedback rumble on the ISA1200 input device (mainline kernel).
+// Vibrator HAL for ef60: force-feedback rumble on the PM8941 vibrator input device (mainline kernel).
 #pragma once
 
 #include <aidl/android/hardware/vibrator/BnVibrator.h>

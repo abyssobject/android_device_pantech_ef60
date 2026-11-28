@@ -1,4 +1,4 @@
-// Vibrator HAL for ef60: force-feedback rumble on the ISA1200 input device (mainline kernel).
+// Vibrator HAL for ef60: force-feedback rumble on the PM8941 vibrator input device (mainline kernel).
 #define LOG_TAG "vibrator-ef60"
 
 #include "Vibrator.h"
@@ -15,8 +15,10 @@
 
 namespace aidl::android::hardware::vibrator {
 
-static const char kInputName[] = "isa1200-haptic";
-static const int32_t kMaxMs = 15000;  // stock imagis,max-timeout
+// The motor is on the PM8941 vibrator output (mainline pm8xxx-vibrator, qcom,pm8916-vib). The
+// vendor tree also describes an ISA1200, but that chip does not answer on this phone (11-28).
+static const char kInputName[] = "pm8xxx_vib_ffmemless";
+static const int32_t kMaxMs = 15000;  // stock qcom,vib-timeout-ms
 
 static ndk::ScopedAStatus unsupported() {
     return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
