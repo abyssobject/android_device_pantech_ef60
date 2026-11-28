@@ -8,7 +8,14 @@
 
 LOCAL_PATH := device/pantech/ef60
 
-$(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
+# Shared storage: FUSE without sdcardfs. emulated_storage.mk is NOT inherited: it enables project-id
+# quota and casefold for /data/media, and the existing userdata filesystem (ext4, must be kept, no
+# reformat) has neither feature - vold then cannot create /sdcard/Android/data/<pkg> and apps get a
+# null external files dir (seen with Recorder, 11-28).
+PRODUCT_VENDOR_PROPERTIES += \
+    external_storage.projid.enabled=0 \
+    external_storage.casefold.enabled=0 \
+    external_storage.sdcardfs.enabled=0
 # 2 GB RAM
 $(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
 
