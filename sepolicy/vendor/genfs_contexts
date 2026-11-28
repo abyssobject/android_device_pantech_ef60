@@ -1,0 +1,3 @@
+# LP5523 LEDs (RGB notification LED, touch key backlight) and the DSI panel backlight: lights HAL
+genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/leds u:object_r:sysfs_leds:s0
+genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd922800.dsi/fd922800.dsi.0/backlight u:object_r:sysfs_leds:s0
