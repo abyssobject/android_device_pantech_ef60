@@ -30,3 +30,6 @@ firmware_directories /vendor/firmware/ /firmware/image/
 /sys/class/backlight/*    brightness              0664 system system
 /sys/class/leds/*         brightness              0664 system system
 /sys/class/leds/*         trigger                 0664 system system
+# created by the timer trigger (blinking); applied on the trigger's change uevent
+/sys/class/leds/*         delay_on                0664 system system
+/sys/class/leds/*         delay_off               0664 system system
