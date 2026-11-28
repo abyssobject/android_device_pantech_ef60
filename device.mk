@@ -133,6 +133,19 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.ef60
 
+# ---- Sensors (accelerometer, gyroscope, magnetometer, proximity, light behind the ADSP):
+#      registry service for the ADSP (sensors/regd) + AIDL HAL talking QMI over QRTR (sensors/hal) ----
+PRODUCT_PACKAGES += \
+    ef60-sns-regd \
+    ef60-sns.reg \
+    android.hardware.sensors-service.ef60
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
+    frameworks/native/data/etc/android.hardware.sensor.proximity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.proximity.xml \
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
+
 # ---- Security: software KeyMint / Gatekeeper (no TrustZone apps on mainline) ----
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service.nonsecure \

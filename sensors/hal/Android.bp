@@ -1,0 +1,36 @@
+// Sensors HAL for ef60: client of the ADSP Sensor Manager (QMI service 256 over AF_QIPCRTR).
+// Needs the registry service (../regd) to be running before the ADSP boots.
+// Library set as in hardware/interfaces/sensors/aidl/default (android.hardware.sensors-service.example).
+cc_binary {
+    name: "android.hardware.sensors-service.ef60",
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.sensors-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.sensors-service.ef60.xml"],
+    vendor: true,
+    srcs: [
+        "Sensors.cpp",
+        "SmgrClient.cpp",
+        "service.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wthread-safety",
+    ],
+    shared_libs: [
+        "libbinder_ndk",
+        "liblog",
+    ],
+    static_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "android.hardware.sensors-V3-ndk",
+        "android.system.suspend-V1-ndk",
+        "libbase",
+        "libcutils",
+        "libfmq",
+        "libpower",
+        "libutils",
+    ],
+    required: ["ef60-sns-regd"],
+}

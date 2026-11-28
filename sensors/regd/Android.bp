@@ -1,0 +1,26 @@
+// Sensor registry service for the ADSP (QMI service 271 over AF_QIPCRTR), see sns_regd.c.
+//
+// sns_reg_layout.h is generated on the PC from the stock sensors.qcom binary:
+//   python3 <project>/scripts/dev/sns_reg_gen.py sns_reg_layout.h
+// sns.reg is a copy of the stock registry (<project>/analysis/stock_sensors/persist_sns.reg,
+// extracted from the PC backup of the persist partition).
+cc_binary {
+    name: "ef60-sns-regd",
+    vendor: true,
+    init_rc: ["ef60-sns-regd.rc"],
+    srcs: ["sns_regd.c"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    shared_libs: ["liblog"],
+    required: ["ef60-sns.reg"],
+}
+
+prebuilt_etc {
+    name: "ef60-sns.reg",
+    src: "sns.reg",
+    filename: "sns.reg",
+    sub_dir: "sensors",
+    vendor: true,
+}

@@ -1,0 +1,4 @@
+service vendor.sensors-ef60 /vendor/bin/hw/android.hardware.sensors-service.ef60
+    class hal
+    user system
+    group system

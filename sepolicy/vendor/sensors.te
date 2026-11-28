@@ -1,0 +1,18 @@
+# Sensors behind the ADSP (QRTR): registry service + sensors HAL (device tree sensors/)
+
+# ef60-sns-regd: serves the sensor registry to the ADSP from a working copy in /data/vendor/sensors
+type ef60_sns_regd, domain;
+type ef60_sns_regd_exec, exec_type, vendor_file_type, file_type;
+type sensors_vendor_data_file, file_type, data_file_type;
+init_daemon_domain(ef60_sns_regd)
+allow ef60_sns_regd self:qipcrtr_socket create_socket_perms_no_ioctl;
+allow ef60_sns_regd sensors_vendor_data_file:dir rw_dir_perms;
+allow ef60_sns_regd sensors_vendor_data_file:file create_file_perms;
+# seed sources, read-only: /mnt/vendor/persist/sensors/sns.reg, /vendor/etc/sensors/sns.reg
+allow ef60_sns_regd mnt_vendor_file:dir r_dir_perms;
+allow ef60_sns_regd mnt_vendor_file:file r_file_perms;
+allow ef60_sns_regd vendor_configs_file:dir r_dir_perms;
+allow ef60_sns_regd vendor_configs_file:file r_file_perms;
+
+# Sensors HAL: QMI client of the ADSP Sensor Manager
+allow hal_sensors_default self:qipcrtr_socket create_socket_perms_no_ioctl;

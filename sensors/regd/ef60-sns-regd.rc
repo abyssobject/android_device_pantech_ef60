@@ -1,0 +1,10 @@
+# Sensor registry service for the ADSP. The ADSP asks for its registry only once after it boots
+# (init.ef60.rc starts the remote processors "on boot"), so this starts as soon as /data is there.
+on post-fs-data
+    mkdir /data/vendor/sensors 0770 system system
+    start vendor.ef60-sns-regd
+
+service vendor.ef60-sns-regd /vendor/bin/ef60-sns-regd
+    class core
+    user system
+    group system
