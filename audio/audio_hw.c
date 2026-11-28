@@ -19,8 +19,10 @@
  * Primary audio HAL for the Pantech ef60 running a mainline kernel.
  *
  * Playback: one stream (48 kHz / stereo / S16_LE) on ALSA card 0 "ef60",
- * PCM device 0 "MultiMedia1", routed to the speaker or the earpiece with
- * WCD9320 / q6 mixer controls.
+ * PCM device 0 "MultiMedia1", routed to the speaker, the earpiece, the wired
+ * headphones (headset / headphone / line out) or speaker + headphones with
+ * WCD9320 / q6 mixer controls. The capture microphone is the handset mic or,
+ * for AUDIO_DEVICE_IN_WIRED_HEADSET, the headset mic.
  * Capture: one stream on PCM device 1 "MultiMedia2" (a separate front end;
  * the ADSP rejects capture and playback on the same one). The kernel side is
  * fixed at 48 kHz / stereo / S16_LE with the handset microphone on both
@@ -117,6 +119,46 @@ static const struct route_ctl earpiece_off[] = {
     { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
 };
 
+/* Wired headphones / headset / line out (stock "headphones" path): RX1 -> HPHL,
+ * RX2 -> HPHR. */
+static const struct route_ctl headphones_on[] = {
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 1 },
+    { "SLIM RX1 MUX", "AIF1_PB", 0 },
+    { "SLIM RX2 MUX", "AIF1_PB", 0 },
+    { "RX1 MIX1 INP1", "RX1", 0 },
+    { "RX2 MIX1 INP1", "RX2", 0 },
+    { "CLASS_H_DSM MUX", "DSM_HPHL_RX1", 0 },
+    { "HPHL DAC Switch", NULL, 1 },
+    { "RX1 Digital Volume", NULL, 78 },
+    { "RX2 Digital Volume", NULL, 78 },
+    { "COMP1 Switch", NULL, 1 },
+    { "HPHL Volume", NULL, 20 },
+    { "HPHR Volume", NULL, 20 },
+};
+
+static const struct route_ctl headphones_off[] = {
+    { "RX1 MIX1 INP1", "ZERO", 0 },
+    { "RX2 MIX1 INP1", "ZERO", 0 },
+    { "HPHL DAC Switch", NULL, 0 },
+    { "COMP1 Switch", NULL, 0 },
+    { "SLIM RX1 MUX", "ZERO", 0 },
+    { "SLIM RX2 MUX", "ZERO", 0 },
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
+    { "RX1 Digital Volume", NULL, 84 },   /* value used by the earpiece route */
+};
+
+/* Speaker + headphones (e.g. ringtone with a headset plugged): the headphone
+ * path plus the speaker's RX7 leg, which is also fed from slim RX1. */
+static const struct route_ctl speaker_leg_on[] = {
+    { "RX7 MIX1 INP1", "RX1", 0 },
+    { "RX7 Digital Volume", NULL, 84 },
+    { "SPK DRV Volume", NULL, 8 },
+};
+
+static const struct route_ctl speaker_leg_off[] = {
+    { "RX7 MIX1 INP1", "ZERO", 0 },
+};
+
 /* Handset (main) microphone: ADC3 -> DEC4 -> SLIM TX7/TX8 -> MultiMedia2. */
 static const struct route_ctl mic_on[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 1 },
@@ -138,11 +180,40 @@ static const struct route_ctl mic_off[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 0 },
 };
 
+/* Headset microphone (stock "headset-mic" path): ADC2 -> DEC5 -> SLIM TX7/TX8. */
+static const struct route_ctl headset_mic_on[] = {
+    { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 1 },
+    { "AIF1_CAP Mixer SLIM TX7", NULL, 1 },
+    { "SLIM TX7 MUX", "DEC5", 0 },
+    { "AIF1_CAP Mixer SLIM TX8", NULL, 1 },
+    { "SLIM TX8 MUX", "DEC5", 0 },
+    { "DEC5 MUX", "ADC2", 0 },
+    { "ADC2 Volume", NULL, 13 },
+    { "DEC5 Volume", NULL, 83 },
+};
+
+static const struct route_ctl headset_mic_off[] = {
+    { "AIF1_CAP Mixer SLIM TX7", NULL, 0 },
+    { "AIF1_CAP Mixer SLIM TX8", NULL, 0 },
+    { "SLIM TX7 MUX", "ZERO", 0 },
+    { "SLIM TX8 MUX", "ZERO", 0 },
+    { "DEC5 MUX", "ZERO", 0 },
+    { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 0 },
+};
+
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+enum out_route {
+    OUT_ROUTE_SPEAKER,
+    OUT_ROUTE_EARPIECE,
+    OUT_ROUTE_HEADPHONES,
+    OUT_ROUTE_SPEAKER_AND_HEADPHONES,
+};
 
 /* ------------------------------------------------------------------ */
 
 struct ef60_stream_out;
+struct ef60_stream_in;
 
 struct ef60_audio_device {
     struct audio_hw_device device;
@@ -154,6 +225,7 @@ struct ef60_audio_device {
     struct mixer *mixer;           /* shared; open while mixer_refs > 0 */
     unsigned int mixer_refs;       /* one per stream with an applied route */
     struct ef60_stream_out *out;   /* the (single) primary output, or NULL */
+    struct ef60_stream_in *in;     /* the (single) primary input, or NULL */
     audio_mode_t mode;
     bool mic_mute;
     audio_patch_handle_t next_patch_handle;
@@ -168,8 +240,9 @@ struct ef60_stream_out {
     pthread_mutex_t lock;          /* protects everything below */
     struct pcm *pcm;               /* NULL while in standby */
     bool route_active;             /* holds a mixer reference, route applied */
-    audio_devices_t device;        /* requested output device */
-    audio_devices_t active_device; /* device the mixer is routed to */
+    audio_devices_t device;        /* requested output device(s), for logs */
+    enum out_route route;          /* requested route */
+    enum out_route active_route;   /* route the mixer is set to */
     uint64_t frames_written;
     uint64_t last_position;        /* keeps presentation position monotonic */
     unsigned int error_count;
@@ -178,11 +251,15 @@ struct ef60_stream_out {
 struct ef60_stream_in {
     struct audio_stream_in stream;
     struct ef60_audio_device *adev;
+    audio_io_handle_t handle;
     audio_channel_mask_t channel_mask; /* mono or stereo, fixed at open */
 
     pthread_mutex_t lock;          /* protects everything below */
     struct pcm *pcm;               /* NULL while in standby */
     bool route_active;             /* holds a mixer reference, route applied */
+    audio_devices_t device;        /* requested input device, for logs */
+    bool headset_mic;              /* requested: headset mic instead of handset mic */
+    bool active_headset_mic;       /* microphone the mixer is set to */
     uint64_t frames_read;
     unsigned int error_count;      /* consecutive failures (log rate limit) */
     unsigned int fallback_reads;   /* reads answered with silence */
@@ -247,14 +324,91 @@ static void adev_mixer_put(struct ef60_audio_device *adev)
     }
 }
 
-static bool is_earpiece(audio_devices_t device)
+static bool out_device_is_wired(audio_devices_t device)
 {
-    return device == AUDIO_DEVICE_OUT_EARPIECE;
+    return device == AUDIO_DEVICE_OUT_WIRED_HEADSET ||
+           device == AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
+           device == AUDIO_DEVICE_OUT_LINE;
 }
 
-static const char *route_name(audio_devices_t device)
+/* Wired + speaker -> both; wired -> headphones; earpiece alone -> earpiece;
+ * everything else (speaker, default, unknown) -> speaker. */
+static enum out_route out_route_select(bool earpiece, bool speaker, bool wired)
 {
-    return is_earpiece(device) ? "earpiece" : "speaker";
+    if (wired)
+        return speaker ? OUT_ROUTE_SPEAKER_AND_HEADPHONES : OUT_ROUTE_HEADPHONES;
+    if (earpiece && !speaker)
+        return OUT_ROUTE_EARPIECE;
+    return OUT_ROUTE_SPEAKER;
+}
+
+/* For a single device type or a legacy "routing=" bit mask of the classic
+ * output devices (which are one bit each). */
+static enum out_route out_route_for_devices(audio_devices_t devices)
+{
+    const audio_devices_t wired_bits = AUDIO_DEVICE_OUT_WIRED_HEADSET |
+                                       AUDIO_DEVICE_OUT_WIRED_HEADPHONE |
+                                       AUDIO_DEVICE_OUT_LINE;
+
+    if (devices & AUDIO_DEVICE_BIT_IN)
+        return OUT_ROUTE_SPEAKER;
+    return out_route_select((devices & AUDIO_DEVICE_OUT_EARPIECE) != 0,
+                            (devices & AUDIO_DEVICE_OUT_SPEAKER) != 0,
+                            (devices & wired_bits) != 0);
+}
+
+static const char *route_name(enum out_route route)
+{
+    switch (route) {
+    case OUT_ROUTE_EARPIECE:
+        return "earpiece";
+    case OUT_ROUTE_HEADPHONES:
+        return "headphones";
+    case OUT_ROUTE_SPEAKER_AND_HEADPHONES:
+        return "speaker+headphones";
+    case OUT_ROUTE_SPEAKER:
+    default:
+        return "speaker";
+    }
+}
+
+static void out_route_apply(struct mixer *mixer, enum out_route route, bool on)
+{
+    switch (route) {
+    case OUT_ROUTE_EARPIECE:
+        if (on)
+            mixer_apply_route(mixer, earpiece_on, ARRAY_LEN(earpiece_on));
+        else
+            mixer_apply_route(mixer, earpiece_off, ARRAY_LEN(earpiece_off));
+        break;
+    case OUT_ROUTE_HEADPHONES:
+        if (on)
+            mixer_apply_route(mixer, headphones_on, ARRAY_LEN(headphones_on));
+        else
+            mixer_apply_route(mixer, headphones_off, ARRAY_LEN(headphones_off));
+        break;
+    case OUT_ROUTE_SPEAKER_AND_HEADPHONES:
+        if (on) {
+            mixer_apply_route(mixer, headphones_on, ARRAY_LEN(headphones_on));
+            mixer_apply_route(mixer, speaker_leg_on, ARRAY_LEN(speaker_leg_on));
+        } else {
+            mixer_apply_route(mixer, speaker_leg_off, ARRAY_LEN(speaker_leg_off));
+            mixer_apply_route(mixer, headphones_off, ARRAY_LEN(headphones_off));
+        }
+        break;
+    case OUT_ROUTE_SPEAKER:
+    default:
+        if (on)
+            mixer_apply_route(mixer, speaker_on, ARRAY_LEN(speaker_on));
+        else
+            mixer_apply_route(mixer, speaker_off, ARRAY_LEN(speaker_off));
+        break;
+    }
+}
+
+static const char *mic_name(bool headset_mic)
+{
+    return headset_mic ? "headset mic" : "handset mic";
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,13 +424,10 @@ static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_ou
     }
 
     if (out->route_active) {
-        if (is_earpiece(out->active_device))
-            mixer_apply_route(adev->mixer, earpiece_off, ARRAY_LEN(earpiece_off));
-        else
-            mixer_apply_route(adev->mixer, speaker_off, ARRAY_LEN(speaker_off));
+        out_route_apply(adev->mixer, out->active_route, false);
         adev_mixer_put(adev);
         out->route_active = false;
-        ALOGI("output standby (%s route reset)", route_name(out->active_device));
+        ALOGI("output standby (%s route reset)", route_name(out->active_route));
     }
 }
 
@@ -302,11 +453,8 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
     out->route_active = true;
 
     /* The route must be in place before the PCM is opened. */
-    out->active_device = out->device;
-    if (is_earpiece(out->active_device))
-        mixer_apply_route(mixer, earpiece_on, ARRAY_LEN(earpiece_on));
-    else
-        mixer_apply_route(mixer, speaker_on, ARRAY_LEN(speaker_on));
+    out->active_route = out->route;
+    out_route_apply(mixer, out->active_route, true);
 
     out->pcm = pcm_open(adev->card, adev->pcm_device, PCM_OUT | PCM_MONOTONIC, &config);
     if (!out->pcm || !pcm_is_ready(out->pcm)) {
@@ -318,13 +466,14 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
     }
 
     ALOGI("output started: card %u device %u, %s route (device 0x%x)",
-          adev->card, adev->pcm_device, route_name(out->active_device), out->device);
+          adev->card, adev->pcm_device, route_name(out->active_route), out->device);
     return 0;
 }
 
-/* Changes the output device; an active stream is put into standby so that
- * the next write reopens the PCM with the new route. */
-static void out_select_device(struct ef60_stream_out *out, audio_devices_t device)
+/* Changes the output device/route; an active stream is put into standby so
+ * that the next write reopens the PCM with the new route. */
+static void out_select_route(struct ef60_stream_out *out, audio_devices_t device,
+                             enum out_route route)
 {
     struct ef60_audio_device *adev = out->adev;
 
@@ -333,10 +482,12 @@ static void out_select_device(struct ef60_stream_out *out, audio_devices_t devic
 
     pthread_mutex_lock(&adev->lock);
     pthread_mutex_lock(&out->lock);
-    if (out->device != device) {
-        ALOGI("output device 0x%x -> 0x%x (%s)", out->device, device, route_name(device));
+    if (out->device != device || out->route != route) {
+        ALOGI("output device 0x%x -> 0x%x (%s -> %s)", out->device, device,
+              route_name(out->route), route_name(route));
         out->device = device;
-        if (out->pcm && is_earpiece(device) != is_earpiece(out->active_device))
+        out->route = route;
+        if (out->route_active && route != out->active_route)
             out_do_standby(adev, out);
     }
     pthread_mutex_unlock(&out->lock);
@@ -399,7 +550,7 @@ static int out_dump(const struct audio_stream *stream, int fd)
     dprintf(fd, "  ef60 primary output: handle %d, %s, device 0x%x (%s), "
             "frames written %" PRIu64 ", errors %u\n",
             out->handle, out->pcm ? "active" : "standby", out->device,
-            route_name(out->device), out->frames_written, out->error_count);
+            route_name(out->route), out->frames_written, out->error_count);
     pthread_mutex_unlock(&out->lock);
     return 0;
 }
@@ -414,7 +565,7 @@ static int out_set_parameters(struct audio_stream *stream, const char *kvpairs)
     if (!parms)
         return 0;
     if (str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_ROUTING, &val) >= 0)
-        out_select_device(out, (audio_devices_t)val);
+        out_select_route(out, (audio_devices_t)val, out_route_for_devices((audio_devices_t)val));
     str_parms_destroy(parms);
     return 0;
 }
@@ -559,7 +710,7 @@ static void out_update_source_metadata(struct audio_stream_out *stream __unused,
 }
 
 /* ------------------------------------------------------------------ */
-/* audio_stream_in: handset microphone on PCM device 1 "MultiMedia2"   */
+/* audio_stream_in: handset or headset microphone on PCM device 1      */
 /* ------------------------------------------------------------------ */
 
 /* adev->lock and in->lock held */
@@ -572,11 +723,37 @@ static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in 
 
     if (in->route_active) {
         /* Only the capture controls: the playback route may be in use. */
-        mixer_apply_route(adev->mixer, mic_off, ARRAY_LEN(mic_off));
+        if (in->active_headset_mic)
+            mixer_apply_route(adev->mixer, headset_mic_off, ARRAY_LEN(headset_mic_off));
+        else
+            mixer_apply_route(adev->mixer, mic_off, ARRAY_LEN(mic_off));
         adev_mixer_put(adev);
         in->route_active = false;
-        ALOGI("input standby (mic route reset)");
+        ALOGI("input standby (%s route reset)", mic_name(in->active_headset_mic));
     }
+}
+
+/* Changes the input device; an active stream is put into standby so that
+ * the next read reopens the PCM with the new microphone. */
+static void in_select_device(struct ef60_stream_in *in, audio_devices_t device)
+{
+    struct ef60_audio_device *adev = in->adev;
+    const bool headset_mic = device == AUDIO_DEVICE_IN_WIRED_HEADSET;
+
+    if (device == AUDIO_DEVICE_NONE)
+        return;
+
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&in->lock);
+    if (in->device != device) {
+        ALOGI("input device 0x%x -> 0x%x (%s)", in->device, device, mic_name(headset_mic));
+        in->device = device;
+        in->headset_mic = headset_mic;
+        if (in->route_active && headset_mic != in->active_headset_mic)
+            in_do_standby(adev, in);
+    }
+    pthread_mutex_unlock(&in->lock);
+    pthread_mutex_unlock(&adev->lock);
 }
 
 /* adev->lock and in->lock held */
@@ -600,7 +777,11 @@ static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
     in->route_active = true;
 
     /* The route must be in place before the PCM is opened. */
-    mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
+    in->active_headset_mic = in->headset_mic;
+    if (in->active_headset_mic)
+        mixer_apply_route(mixer, headset_mic_on, ARRAY_LEN(headset_mic_on));
+    else
+        mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
 
     in->pcm = pcm_open(adev->card, adev->capture_device, PCM_IN, &config);
     if (!in->pcm || !pcm_is_ready(in->pcm)) {
@@ -611,8 +792,8 @@ static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
         return -EIO;
     }
 
-    ALOGI("input started: card %u device %u, handset mic, %s",
-          adev->card, adev->capture_device,
+    ALOGI("input started: card %u device %u, %s (device 0x%x), %s",
+          adev->card, adev->capture_device, mic_name(in->active_headset_mic), in->device,
           in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono (left channel)" : "stereo");
     return 0;
 }
@@ -666,8 +847,9 @@ static int in_dump(const struct audio_stream *stream, int fd)
     struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
 
     pthread_mutex_lock(&in->lock);
-    dprintf(fd, "  ef60 primary input (handset mic): %s, %s, frames read %" PRIu64
+    dprintf(fd, "  ef60 primary input: handle %d, device 0x%x (%s), %s, %s, frames read %" PRIu64
             ", silence fallback reads %u, consecutive errors %u\n",
+            in->handle, in->device, mic_name(in->headset_mic),
             in->pcm ? "active" : "standby",
             in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono" : "stereo",
             in->frames_read, in->fallback_reads, in->error_count);
@@ -675,10 +857,22 @@ static int in_dump(const struct audio_stream *stream, int fd)
     return 0;
 }
 
-static int in_set_parameters(struct audio_stream *stream __unused, const char *kvpairs)
+static int in_set_parameters(struct audio_stream *stream, const char *kvpairs)
 {
-    /* "routing" / "input_source": accepted and ignored, there is one microphone. */
+    struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
+    struct str_parms *parms = str_parms_create_str(kvpairs);
+    char value[32];
+
+    /* "routing" selects the microphone; "input_source" is accepted and ignored. */
     ALOGV("in_set_parameters: %s", kvpairs);
+    if (!parms)
+        return 0;
+    if (str_parms_get_str(parms, AUDIO_PARAMETER_STREAM_ROUTING, value, sizeof(value)) >= 0) {
+        /* Input devices have bit 31 set; the framework prints them as a
+         * signed int, so parse wide and truncate. */
+        in_select_device(in, (audio_devices_t)(uint32_t)strtoll(value, NULL, 0));
+    }
+    str_parms_destroy(parms);
     return 0;
 }
 
@@ -846,7 +1040,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->adev = adev;
     out->handle = handle;
     out->device = devices != AUDIO_DEVICE_NONE ? devices : AUDIO_DEVICE_OUT_SPEAKER;
-    out->active_device = out->device;
+    out->route = out_route_for_devices(out->device);
+    out->active_route = out->route;
 
     pthread_mutex_lock(&adev->lock);
     if (adev->out)
@@ -855,7 +1050,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     pthread_mutex_unlock(&adev->lock);
 
     ALOGI("open_output_stream: handle %d, device 0x%x (%s)", handle, out->device,
-          route_name(out->device));
+          route_name(out->route));
     *stream_out = &out->stream;
     return 0;
 }
@@ -963,13 +1158,14 @@ static size_t adev_get_input_buffer_size(const struct audio_hw_device *dev __unu
 
 static int adev_open_input_stream(struct audio_hw_device *dev,
                                   audio_io_handle_t handle,
-                                  audio_devices_t devices __unused,
+                                  audio_devices_t devices,
                                   struct audio_config *config,
                                   struct audio_stream_in **stream_in,
                                   audio_input_flags_t flags __unused,
                                   const char *address __unused,
                                   audio_source_t source __unused)
 {
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
     struct ef60_stream_in *in;
 
     *stream_in = NULL;
@@ -1013,27 +1209,45 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     in->stream.update_sink_metadata = in_update_sink_metadata;
 
     pthread_mutex_init(&in->lock, NULL);
-    in->adev = (struct ef60_audio_device *)dev;
+    in->adev = adev;
+    in->handle = handle;
     in->channel_mask = config->channel_mask;
+    in->device = devices != AUDIO_DEVICE_NONE ? devices : AUDIO_DEVICE_IN_BUILTIN_MIC;
+    in->headset_mic = in->device == AUDIO_DEVICE_IN_WIRED_HEADSET;
+    in->active_headset_mic = in->headset_mic;
 
-    ALOGI("open_input_stream: handle %d, %u Hz, mask 0x%x (handset mic)",
-          handle, IN_SAMPLE_RATE, in->channel_mask);
+    pthread_mutex_lock(&adev->lock);
+    if (adev->in)
+        ALOGW("open_input_stream: a primary input is already open, replacing it for routing");
+    adev->in = in;
+    pthread_mutex_unlock(&adev->lock);
+
+    ALOGI("open_input_stream: handle %d, %u Hz, mask 0x%x, device 0x%x (%s)",
+          handle, IN_SAMPLE_RATE, in->channel_mask, in->device, mic_name(in->headset_mic));
     *stream_in = &in->stream;
     return 0;
 }
 
-static void adev_close_input_stream(struct audio_hw_device *dev __unused,
+static void adev_close_input_stream(struct audio_hw_device *dev,
                                     struct audio_stream_in *stream)
 {
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
     struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
 
     in_standby(&stream->common);
+
+    pthread_mutex_lock(&adev->lock);
+    if (adev->in == in)
+        adev->in = NULL;
+    pthread_mutex_unlock(&adev->lock);
+
     pthread_mutex_destroy(&in->lock);
     free(in);
 }
 
-/* Audio patches (device API 3.0). Only "mix -> device" patches of the
- * primary output change anything; input patches are accepted and ignored. */
+/* Audio patches (device API 3.0).
+ * "mix -> device(s)" selects the output route of the primary output,
+ * "device -> mix" selects the microphone of the primary input. */
 static int adev_create_audio_patch(struct audio_hw_device *dev,
                                    unsigned int num_sources,
                                    const struct audio_port_config *sources,
@@ -1043,13 +1257,45 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
 {
     struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
     struct ef60_stream_out *out = NULL;
+    struct ef60_stream_in *in = NULL;
     audio_devices_t device = AUDIO_DEVICE_NONE;
+    enum out_route route = OUT_ROUTE_SPEAKER;
     const bool is_output = num_sources >= 1 && num_sinks >= 1 &&
                            sources[0].type == AUDIO_PORT_TYPE_MIX &&
                            sinks[0].type == AUDIO_PORT_TYPE_DEVICE;
+    const bool is_input = num_sources >= 1 && num_sinks >= 1 &&
+                          sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+                          sinks[0].type == AUDIO_PORT_TYPE_MIX;
 
     if (!handle || num_sources < 1 || num_sinks < 1)
         return -EINVAL;
+
+    if (is_output) {
+        bool earpiece = false, speaker = false, wired = false;
+
+        for (unsigned int i = 0; i < num_sinks; i++) {
+            if (sinks[i].type != AUDIO_PORT_TYPE_DEVICE)
+                continue;
+            if (sinks[i].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
+                earpiece = true;
+            else if (out_device_is_wired(sinks[i].ext.device.type))
+                wired = true;
+            else
+                speaker = true;
+        }
+        route = out_route_select(earpiece, speaker, wired);
+        /* For logs: the wired device if there is one, else the first sink. */
+        device = sinks[0].ext.device.type;
+        for (unsigned int i = 0; i < num_sinks; i++) {
+            if (sinks[i].type == AUDIO_PORT_TYPE_DEVICE &&
+                out_device_is_wired(sinks[i].ext.device.type)) {
+                device = sinks[i].ext.device.type;
+                break;
+            }
+        }
+    } else if (is_input) {
+        device = sources[0].ext.device.type;
+    }
 
     pthread_mutex_lock(&adev->lock);
     if (*handle == AUDIO_PATCH_HANDLE_NONE) {
@@ -1058,10 +1304,6 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
         *handle = adev->next_patch_handle;
     }
     if (is_output) {
-        /* Earpiece only when it is the sole sink; anything else is the speaker. */
-        device = (num_sinks == 1 && sinks[0].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
-                         ? AUDIO_DEVICE_OUT_EARPIECE
-                         : sinks[0].ext.device.type;
         out = adev->out;
         if (out) {
             if (out->handle != sources[0].ext.mix.handle)
@@ -1069,16 +1311,28 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
                       sources[0].ext.mix.handle, out->handle);
             adev->out_patch = *handle;
         }
+    } else if (is_input) {
+        in = adev->in;
+        if (in && in->handle != sinks[0].ext.mix.handle)
+            ALOGW("create_audio_patch: mix handle %d is not the primary input (%d)",
+                  sinks[0].ext.mix.handle, in->handle);
     }
     pthread_mutex_unlock(&adev->lock);
 
-    ALOGI("create_audio_patch: handle %d, %s, device 0x%x", *handle,
-          is_output ? "output" : "input/other (ignored)",
-          is_output ? device : sources[0].ext.device.type);
+    if (is_output)
+        ALOGI("create_audio_patch: handle %d, output, %u sink(s), device 0x%x, %s route",
+              *handle, num_sinks, device, route_name(route));
+    else if (is_input)
+        ALOGI("create_audio_patch: handle %d, input, device 0x%x (%s)", *handle, device,
+              mic_name(device == AUDIO_DEVICE_IN_WIRED_HEADSET));
+    else
+        ALOGI("create_audio_patch: handle %d, unsupported patch type (ignored)", *handle);
 
-    /* The framework serializes patch calls against closing the stream. */
+    /* The framework serializes patch calls against closing the streams. */
     if (out)
-        out_select_device(out, device);
+        out_select_route(out, device, route);
+    if (in)
+        in_select_device(in, device);
     return 0;
 }
 
@@ -1119,6 +1373,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 {
     struct ef60_audio_device *adev = (struct ef60_audio_device *)device;
     struct ef60_stream_out *out;
+    struct ef60_stream_in *in;
 
     pthread_mutex_lock(&adev->lock);
     dprintf(fd, "ef60 audio HAL: card %u, playback device %u, capture device %u, mode %d, "
@@ -1130,6 +1385,11 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
         out_dump(&out->stream.common, fd);
     else
         dprintf(fd, "  no output stream open\n");
+    in = adev->in;
+    if (in)
+        in_dump(&in->stream.common, fd);
+    else
+        dprintf(fd, "  no input stream open\n");
     pthread_mutex_unlock(&adev->lock);
     return 0;
 }

@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!-- Pantech ef60 (mainline Linux 7.x).
      primary: audio.primary.ef60 (device/pantech/ef60/audio, tinyalsa on card "ef60",
-     PCM "MultiMedia1"): one 48 kHz stereo output routed to the speaker or the earpiece.
-     The input is the handset microphone on PCM "MultiMedia2", fixed at 48 kHz in the
-     kernel (mono or stereo from the HAL; other rates are resampled by the framework).
-     No headphone detection yet, so no wired devices are declared. -->
+     PCM "MultiMedia1"): one 48 kHz stereo output routed to the speaker, the earpiece or
+     the 3.5 mm jack (headset / headphones / line out).
+     The input is the handset or the headset microphone on PCM "MultiMedia2", fixed at
+     48 kHz in the kernel (mono or stereo from the HAL; other rates are resampled by the
+     framework).
+     The wired devices are dynamic: the framework connects them from the jack switches of
+     the input device "ef60 Headset Jack" (config_useDevInputEventForAudioJack). -->
 <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
     <globalConfiguration speaker_drc_enabled="false"/>
     <modules>
@@ -34,14 +37,38 @@
                 <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source"
                             address="bottom">
                 </devicePort>
+                <!-- 3.5 mm jack, not attached: connected on plug events -->
+                <devicePort tagName="Wired Headset" type="AUDIO_DEVICE_OUT_WIRED_HEADSET" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </devicePort>
+                <devicePort tagName="Wired Headphones" type="AUDIO_DEVICE_OUT_WIRED_HEADPHONE" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </devicePort>
+                <devicePort tagName="Line Out" type="AUDIO_DEVICE_OUT_LINE" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </devicePort>
+                <devicePort tagName="Wired Headset Mic" type="AUDIO_DEVICE_IN_WIRED_HEADSET" role="source">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+                </devicePort>
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker"
                        sources="primary output"/>
                 <route type="mix" sink="Earpiece"
                        sources="primary output"/>
+                <route type="mix" sink="Wired Headset"
+                       sources="primary output"/>
+                <route type="mix" sink="Wired Headphones"
+                       sources="primary output"/>
+                <route type="mix" sink="Line Out"
+                       sources="primary output"/>
                 <route type="mix" sink="primary input"
-                       sources="Built-In Mic"/>
+                       sources="Built-In Mic,Wired Headset Mic"/>
             </routes>
         </module>
         <xi:include href="r_submix_audio_policy_configuration.xml"/>

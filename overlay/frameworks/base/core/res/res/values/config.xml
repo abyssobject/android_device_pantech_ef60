@@ -28,4 +28,9 @@
 
     <!-- Vibrator: ISA1200 through the input force-feedback vibrator HAL -->
     <bool name="config_hapticFeedbackEnabled">true</bool>
+
+    <!-- Audio jack: the WCD9320 codec driver reports plug state through the input
+         device "ef60 Headset Jack" (SW_HEADPHONE_INSERT / SW_MICROPHONE_INSERT /
+         SW_LINEOUT_INSERT); there is no legacy h2w switch uevent. -->
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
 </resources>
