@@ -164,9 +164,11 @@ PRODUCT_PACKAGES += \
     rmtfs \
     tqftpserv
 
-# ---- Audio: AOSP default HAL (r_submix / USB / BT). Primary output needs a WCD9320 driver (TODO) ----
+# ---- Audio: AOSP HIDL wrapper + ef60 primary HAL (audio/, tinyalsa: speaker/earpiece playback,
+#      capture is a silence stub) + r_submix / USB / BT ----
 PRODUCT_PACKAGES += \
     android.hardware.audio.service \
+    audio.primary.ef60 \
     android.hardware.audio@7.1-impl \
     android.hardware.audio.effect@7.0-impl \
     audio.r_submix.default \

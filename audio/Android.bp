@@ -1,0 +1,19 @@
+// Primary audio HAL for the Pantech ef60 (mainline kernel, tinyalsa).
+// Loaded by android.hardware.audio@7.1-impl as audio.primary.<ro.hardware>.so
+cc_library_shared {
+    name: "audio.primary.ef60",
+    relative_install_path: "hw",
+    vendor: true,
+    srcs: ["audio_hw.c"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: [
+        "libcutils",
+        "libhardware",
+        "liblog",
+        "libtinyalsa",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}

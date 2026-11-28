@@ -1,0 +1,1035 @@
+/*
+ * Copyright (C) 2011 The Android Open Source Project
+ * Copyright (C) 2026 The LineageOS Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Primary audio HAL for the Pantech ef60 running a mainline kernel.
+ *
+ * Playback: one stream (48 kHz / stereo / S16_LE) on ALSA card 0 "ef60",
+ * PCM device 0 "MultiMedia1", routed to the speaker or the earpiece with
+ * WCD9320 / q6 mixer controls.
+ * Capture: STUB. The kernel has no capture DAI yet; the input stream only
+ * returns silence in real time.
+ *
+ * Lock order: adev->lock, then out->lock.
+ */
+
+#define LOG_TAG "audio_hw_ef60"
+//#define LOG_NDEBUG 0
+
+#include <errno.h>
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <cutils/properties.h>
+#include <cutils/str_parms.h>
+#include <log/log.h>
+
+#include <hardware/audio.h>
+#include <hardware/hardware.h>
+#include <system/audio.h>
+
+#include <tinyalsa/asoundlib.h>
+
+#define PROP_CARD   "ro.vendor.ef60.audio.card"
+#define PROP_DEVICE "ro.vendor.ef60.audio.device"
+
+#define OUT_SAMPLE_RATE   48000
+#define OUT_CHANNEL_MASK  AUDIO_CHANNEL_OUT_STEREO
+#define OUT_CHANNELS      2
+#define OUT_FORMAT        AUDIO_FORMAT_PCM_16_BIT
+/* Same geometry as the tinyplay run that was verified on the device. */
+#define OUT_PERIOD_SIZE   1440
+#define OUT_PERIOD_COUNT  4
+
+#define IN_BUFFER_MILLISECONDS 20
+
+/* ------------------------------------------------------------------ */
+/* Mixer routes                                                        */
+/* ------------------------------------------------------------------ */
+
+struct route_ctl {
+    const char *name;
+    const char *str;   /* enum value, or NULL to use val */
+    int val;
+};
+
+static const struct route_ctl speaker_on[] = {
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 1 },
+    { "SLIM RX1 MUX", "AIF1_PB", 0 },
+    { "RX7 MIX1 INP1", "RX1", 0 },
+    { "RX7 Digital Volume", NULL, 84 },
+    { "SPK DRV Volume", NULL, 8 },
+};
+
+static const struct route_ctl speaker_off[] = {
+    { "RX7 MIX1 INP1", "ZERO", 0 },
+    { "SLIM RX1 MUX", "ZERO", 0 },
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
+};
+
+static const struct route_ctl earpiece_on[] = {
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 1 },
+    { "SLIM RX1 MUX", "AIF1_PB", 0 },
+    { "RX1 MIX1 INP1", "RX1", 0 },
+    { "CLASS_H_DSM MUX", "DSM_HPHL_RX1", 0 },
+    { "DAC1 Switch", NULL, 1 },
+    { "RX1 Digital Volume", NULL, 84 },
+};
+
+static const struct route_ctl earpiece_off[] = {
+    { "RX1 MIX1 INP1", "ZERO", 0 },
+    { "DAC1 Switch", NULL, 0 },
+    { "SLIM RX1 MUX", "ZERO", 0 },
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
+};
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+/* ------------------------------------------------------------------ */
+
+struct ef60_stream_out;
+
+struct ef60_audio_device {
+    struct audio_hw_device device;
+
+    pthread_mutex_t lock;          /* protects everything below */
+    unsigned int card;
+    unsigned int pcm_device;
+    struct mixer *mixer;           /* open only while the output is active */
+    struct ef60_stream_out *out;   /* the (single) primary output, or NULL */
+    audio_mode_t mode;
+    bool mic_mute;
+    audio_patch_handle_t next_patch_handle;
+    audio_patch_handle_t out_patch; /* patch currently routing the output */
+};
+
+struct ef60_stream_out {
+    struct audio_stream_out stream;
+    struct ef60_audio_device *adev;
+    audio_io_handle_t handle;
+
+    pthread_mutex_t lock;          /* protects everything below */
+    struct pcm *pcm;               /* NULL while in standby */
+    audio_devices_t device;        /* requested output device */
+    audio_devices_t active_device; /* device the mixer is routed to */
+    uint64_t frames_written;
+    uint64_t last_position;        /* keeps presentation position monotonic */
+    unsigned int error_count;
+};
+
+/* STUB: no capture path in the kernel yet, see in_read(). */
+struct ef60_stream_in {
+    struct audio_stream_in stream;
+    int64_t last_read_time_us;
+    uint32_t sample_rate;
+    audio_channel_mask_t channel_mask;
+    audio_format_t format;
+    size_t frame_count;
+};
+
+/* ------------------------------------------------------------------ */
+/* Mixer helpers (adev->lock held)                                     */
+/* ------------------------------------------------------------------ */
+
+static void mixer_apply_ctl(struct mixer *mixer, const struct route_ctl *rc)
+{
+    struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, rc->name);
+    int ret = 0;
+
+    if (!ctl) {
+        ALOGW("mixer control '%s' not found, skipping", rc->name);
+        return;
+    }
+
+    if (rc->str) {
+        ret = mixer_ctl_set_enum_by_string(ctl, rc->str);
+        if (ret)
+            ALOGW("mixer control '%s': cannot set '%s' (%d)", rc->name, rc->str, ret);
+    } else {
+        unsigned int n = mixer_ctl_get_num_values(ctl);
+        for (unsigned int i = 0; i < n; i++) {
+            ret = mixer_ctl_set_value(ctl, i, rc->val);
+            if (ret) {
+                ALOGW("mixer control '%s': cannot set %d (%d)", rc->name, rc->val, ret);
+                break;
+            }
+        }
+    }
+}
+
+static void mixer_apply_route(struct mixer *mixer, const struct route_ctl *route, size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+        mixer_apply_ctl(mixer, &route[i]);
+}
+
+static bool is_earpiece(audio_devices_t device)
+{
+    return device == AUDIO_DEVICE_OUT_EARPIECE;
+}
+
+static const char *route_name(audio_devices_t device)
+{
+    return is_earpiece(device) ? "earpiece" : "speaker";
+}
+
+/* ------------------------------------------------------------------ */
+/* Output start / standby                                              */
+/* ------------------------------------------------------------------ */
+
+/* adev->lock and out->lock held */
+static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_out *out)
+{
+    if (out->pcm) {
+        pcm_close(out->pcm);
+        out->pcm = NULL;
+    }
+
+    if (adev->mixer) {
+        if (is_earpiece(out->active_device))
+            mixer_apply_route(adev->mixer, earpiece_off, ARRAY_LEN(earpiece_off));
+        else
+            mixer_apply_route(adev->mixer, speaker_off, ARRAY_LEN(speaker_off));
+        mixer_close(adev->mixer);
+        adev->mixer = NULL;
+        ALOGI("output standby (%s route reset)", route_name(out->active_device));
+    }
+}
+
+/* adev->lock and out->lock held */
+static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out)
+{
+    struct pcm_config config = {
+        .channels = OUT_CHANNELS,
+        .rate = OUT_SAMPLE_RATE,
+        .period_size = OUT_PERIOD_SIZE,
+        .period_count = OUT_PERIOD_COUNT,
+        .format = PCM_FORMAT_S16_LE,
+        /* thresholds left at 0: tinyalsa defaults, as used by tinyplay */
+    };
+
+    adev->mixer = mixer_open(adev->card);
+    if (!adev->mixer) {
+        if (out->error_count++ % 100 == 0)
+            ALOGE("cannot open mixer of card %u", adev->card);
+        return -ENODEV;
+    }
+
+    /* The route must be in place before the PCM is opened. */
+    out->active_device = out->device;
+    if (is_earpiece(out->active_device))
+        mixer_apply_route(adev->mixer, earpiece_on, ARRAY_LEN(earpiece_on));
+    else
+        mixer_apply_route(adev->mixer, speaker_on, ARRAY_LEN(speaker_on));
+
+    out->pcm = pcm_open(adev->card, adev->pcm_device, PCM_OUT | PCM_MONOTONIC, &config);
+    if (!out->pcm || !pcm_is_ready(out->pcm)) {
+        if (out->error_count++ % 100 == 0)
+            ALOGE("cannot open PCM %u,%u: %s", adev->card, adev->pcm_device,
+                  out->pcm ? pcm_get_error(out->pcm) : "no memory");
+        out_do_standby(adev, out);
+        return -EIO;
+    }
+
+    ALOGI("output started: card %u device %u, %s route (device 0x%x)",
+          adev->card, adev->pcm_device, route_name(out->active_device), out->device);
+    return 0;
+}
+
+/* Changes the output device; an active stream is put into standby so that
+ * the next write reopens the PCM with the new route. */
+static void out_select_device(struct ef60_stream_out *out, audio_devices_t device)
+{
+    struct ef60_audio_device *adev = out->adev;
+
+    if (device == AUDIO_DEVICE_NONE)
+        return;
+
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&out->lock);
+    if (out->device != device) {
+        ALOGI("output device 0x%x -> 0x%x (%s)", out->device, device, route_name(device));
+        out->device = device;
+        if (out->pcm && is_earpiece(device) != is_earpiece(out->active_device))
+            out_do_standby(adev, out);
+    }
+    pthread_mutex_unlock(&out->lock);
+    pthread_mutex_unlock(&adev->lock);
+}
+
+/* ------------------------------------------------------------------ */
+/* audio_stream_out                                                    */
+/* ------------------------------------------------------------------ */
+
+static uint32_t out_get_sample_rate(const struct audio_stream *stream __unused)
+{
+    return OUT_SAMPLE_RATE;
+}
+
+static int out_set_sample_rate(struct audio_stream *stream __unused, uint32_t rate)
+{
+    return rate == OUT_SAMPLE_RATE ? 0 : -ENOSYS;
+}
+
+static size_t out_get_buffer_size(const struct audio_stream *stream)
+{
+    return OUT_PERIOD_SIZE *
+           audio_stream_out_frame_size((const struct audio_stream_out *)stream);
+}
+
+static audio_channel_mask_t out_get_channels(const struct audio_stream *stream __unused)
+{
+    return OUT_CHANNEL_MASK;
+}
+
+static audio_format_t out_get_format(const struct audio_stream *stream __unused)
+{
+    return OUT_FORMAT;
+}
+
+static int out_set_format(struct audio_stream *stream __unused, audio_format_t format)
+{
+    return format == OUT_FORMAT ? 0 : -ENOSYS;
+}
+
+static int out_standby(struct audio_stream *stream)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+    struct ef60_audio_device *adev = out->adev;
+
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&out->lock);
+    out_do_standby(adev, out);
+    pthread_mutex_unlock(&out->lock);
+    pthread_mutex_unlock(&adev->lock);
+    return 0;
+}
+
+static int out_dump(const struct audio_stream *stream, int fd)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+
+    pthread_mutex_lock(&out->lock);
+    dprintf(fd, "  ef60 primary output: handle %d, %s, device 0x%x (%s), "
+            "frames written %" PRIu64 ", errors %u\n",
+            out->handle, out->pcm ? "active" : "standby", out->device,
+            route_name(out->device), out->frames_written, out->error_count);
+    pthread_mutex_unlock(&out->lock);
+    return 0;
+}
+
+static int out_set_parameters(struct audio_stream *stream, const char *kvpairs)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+    struct str_parms *parms = str_parms_create_str(kvpairs);
+    int val = 0;
+
+    ALOGV("out_set_parameters: %s", kvpairs);
+    if (!parms)
+        return 0;
+    if (str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_ROUTING, &val) >= 0)
+        out_select_device(out, (audio_devices_t)val);
+    str_parms_destroy(parms);
+    return 0;
+}
+
+static char *out_get_parameters(const struct audio_stream *stream __unused, const char *keys)
+{
+    struct str_parms *query = str_parms_create_str(keys);
+    struct str_parms *reply = str_parms_create();
+    char *str = NULL;
+
+    if (query && reply) {
+        if (str_parms_has_key(query, AUDIO_PARAMETER_STREAM_SUP_FORMATS))
+            str_parms_add_str(reply, AUDIO_PARAMETER_STREAM_SUP_FORMATS,
+                              "AUDIO_FORMAT_PCM_16_BIT");
+        if (str_parms_has_key(query, AUDIO_PARAMETER_STREAM_SUP_SAMPLING_RATES))
+            str_parms_add_str(reply, AUDIO_PARAMETER_STREAM_SUP_SAMPLING_RATES, "48000");
+        if (str_parms_has_key(query, AUDIO_PARAMETER_STREAM_SUP_CHANNELS))
+            str_parms_add_str(reply, AUDIO_PARAMETER_STREAM_SUP_CHANNELS,
+                              "AUDIO_CHANNEL_OUT_STEREO");
+        str = str_parms_to_str(reply);
+    }
+    if (query)
+        str_parms_destroy(query);
+    if (reply)
+        str_parms_destroy(reply);
+    return str ? str : strdup("");
+}
+
+static uint32_t out_get_latency(const struct audio_stream_out *stream __unused)
+{
+    return (OUT_PERIOD_SIZE * OUT_PERIOD_COUNT * 1000) / OUT_SAMPLE_RATE;
+}
+
+static int out_set_volume(struct audio_stream_out *stream __unused,
+                          float left __unused, float right __unused)
+{
+    /* No hardware volume: the framework applies software volume. */
+    return -ENOSYS;
+}
+
+static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, size_t bytes)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+    struct ef60_audio_device *adev = out->adev;
+    const size_t frames = bytes / audio_stream_out_frame_size(stream);
+    int ret = 0;
+
+    pthread_mutex_lock(&adev->lock);
+    pthread_mutex_lock(&out->lock);
+    if (!out->pcm)
+        ret = out_start(adev, out);
+    pthread_mutex_unlock(&adev->lock);
+
+    if (ret == 0) {
+        ret = pcm_write(out->pcm, buffer, bytes);
+        if (ret != 0) {
+            if (out->error_count++ % 100 == 0)
+                ALOGE("pcm_write failed (%d): %s", ret, pcm_get_error(out->pcm));
+        } else {
+            out->error_count = 0;
+        }
+    }
+    /* Dropped data still counts so that the position keeps advancing. */
+    out->frames_written += frames;
+    pthread_mutex_unlock(&out->lock);
+
+    if (ret != 0) {
+        /* Close, reset the route and consume the buffer in real time so the
+         * framework does not spin. The next write retries. */
+        out_standby(&stream->common);
+        usleep((useconds_t)(frames * 1000000ULL / OUT_SAMPLE_RATE));
+    }
+    return bytes;
+}
+
+/* out->lock held */
+static uint64_t out_position_locked(struct ef60_stream_out *out, struct timespec *timestamp)
+{
+    uint64_t position = out->frames_written;
+    unsigned int avail = 0;
+    bool have_time = false;
+
+    if (out->pcm && pcm_get_htimestamp(out->pcm, &avail, timestamp) == 0) {
+        const unsigned int buffer = pcm_get_buffer_size(out->pcm);
+        const uint64_t queued = avail < buffer ? buffer - avail : 0;
+        position = position > queued ? position - queued : 0;
+        have_time = true;
+    }
+    if (!have_time)
+        clock_gettime(CLOCK_MONOTONIC, timestamp);
+
+    if (position < out->last_position)
+        position = out->last_position;
+    out->last_position = position;
+    return position;
+}
+
+static int out_get_render_position(const struct audio_stream_out *stream, uint32_t *dsp_frames)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+    struct timespec ts;
+
+    pthread_mutex_lock(&out->lock);
+    *dsp_frames = (uint32_t)out_position_locked(out, &ts);
+    pthread_mutex_unlock(&out->lock);
+    return 0;
+}
+
+static int out_get_presentation_position(const struct audio_stream_out *stream,
+                                         uint64_t *frames, struct timespec *timestamp)
+{
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+
+    pthread_mutex_lock(&out->lock);
+    *frames = out_position_locked(out, timestamp);
+    pthread_mutex_unlock(&out->lock);
+    return 0;
+}
+
+static int out_add_audio_effect(const struct audio_stream *stream __unused,
+                                effect_handle_t effect __unused)
+{
+    return 0;
+}
+
+static int out_remove_audio_effect(const struct audio_stream *stream __unused,
+                                   effect_handle_t effect __unused)
+{
+    return 0;
+}
+
+static int out_get_next_write_timestamp(const struct audio_stream_out *stream __unused,
+                                        int64_t *timestamp)
+{
+    *timestamp = 0;
+    return -EINVAL;
+}
+
+static void out_update_source_metadata(struct audio_stream_out *stream __unused,
+                                       const struct source_metadata *source_metadata __unused)
+{
+}
+
+/* ------------------------------------------------------------------ */
+/* audio_stream_in: STUB (silence), no capture DAI in the kernel yet   */
+/* ------------------------------------------------------------------ */
+
+static uint32_t in_get_sample_rate(const struct audio_stream *stream)
+{
+    return ((const struct ef60_stream_in *)stream)->sample_rate;
+}
+
+static int in_set_sample_rate(struct audio_stream *stream __unused, uint32_t rate __unused)
+{
+    return -ENOSYS;
+}
+
+static size_t in_get_buffer_size(const struct audio_stream *stream)
+{
+    const struct ef60_stream_in *in = (const struct ef60_stream_in *)stream;
+
+    return in->frame_count * audio_stream_in_frame_size(&in->stream);
+}
+
+static audio_channel_mask_t in_get_channels(const struct audio_stream *stream)
+{
+    return ((const struct ef60_stream_in *)stream)->channel_mask;
+}
+
+static audio_format_t in_get_format(const struct audio_stream *stream)
+{
+    return ((const struct ef60_stream_in *)stream)->format;
+}
+
+static int in_set_format(struct audio_stream *stream __unused, audio_format_t format __unused)
+{
+    return -ENOSYS;
+}
+
+static int in_standby(struct audio_stream *stream)
+{
+    ((struct ef60_stream_in *)stream)->last_read_time_us = 0;
+    return 0;
+}
+
+static int in_dump(const struct audio_stream *stream, int fd)
+{
+    const struct ef60_stream_in *in = (const struct ef60_stream_in *)stream;
+
+    dprintf(fd, "  ef60 primary input (STUB, silence): %u Hz, channel mask 0x%x\n",
+            in->sample_rate, in->channel_mask);
+    return 0;
+}
+
+static int in_set_parameters(struct audio_stream *stream __unused, const char *kvpairs __unused)
+{
+    return 0;
+}
+
+static char *in_get_parameters(const struct audio_stream *stream __unused,
+                               const char *keys __unused)
+{
+    return strdup("");
+}
+
+static int in_set_gain(struct audio_stream_in *stream __unused, float gain __unused)
+{
+    return 0;
+}
+
+/* STUB: returns silence, paced in real time (same scheme as the AOSP stub HAL). */
+static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t bytes)
+{
+    struct ef60_stream_in *in = (struct ef60_stream_in *)stream;
+    struct timespec t = { .tv_sec = 0, .tv_nsec = 0 };
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const int64_t now = (t.tv_sec * 1000000000LL + t.tv_nsec) / 1000;
+    const bool standby = in->last_read_time_us == 0;
+    const int64_t elapsed = standby ? 0 : now - in->last_read_time_us;
+    int64_t sleep_time = (int64_t)bytes * 1000000LL / audio_stream_in_frame_size(stream) /
+                         in->sample_rate - elapsed;
+
+    if (sleep_time > 0)
+        usleep((useconds_t)sleep_time);
+    else
+        sleep_time = 0;
+    in->last_read_time_us = now + sleep_time;
+
+    memset(buffer, 0, bytes);
+    return bytes;
+}
+
+static uint32_t in_get_input_frames_lost(struct audio_stream_in *stream __unused)
+{
+    return 0;
+}
+
+static int in_add_audio_effect(const struct audio_stream *stream __unused,
+                               effect_handle_t effect __unused)
+{
+    return 0;
+}
+
+static int in_remove_audio_effect(const struct audio_stream *stream __unused,
+                                  effect_handle_t effect __unused)
+{
+    return 0;
+}
+
+static void in_update_sink_metadata(struct audio_stream_in *stream __unused,
+                                    const struct sink_metadata *sink_metadata __unused)
+{
+}
+
+static bool in_config_supported(const struct audio_config *config)
+{
+    return (config->sample_rate == 8000 || config->sample_rate == 16000 ||
+            config->sample_rate == 48000) &&
+           (config->channel_mask == AUDIO_CHANNEL_IN_MONO ||
+            config->channel_mask == AUDIO_CHANNEL_IN_STEREO) &&
+           config->format == AUDIO_FORMAT_PCM_16_BIT;
+}
+
+/* ------------------------------------------------------------------ */
+/* audio_hw_device                                                     */
+/* ------------------------------------------------------------------ */
+
+static int adev_open_output_stream(struct audio_hw_device *dev,
+                                   audio_io_handle_t handle,
+                                   audio_devices_t devices,
+                                   audio_output_flags_t flags __unused,
+                                   struct audio_config *config,
+                                   struct audio_stream_out **stream_out,
+                                   const char *address __unused)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+    struct ef60_stream_out *out;
+
+    *stream_out = NULL;
+
+    if ((config->sample_rate != 0 && config->sample_rate != OUT_SAMPLE_RATE) ||
+        (config->channel_mask != AUDIO_CHANNEL_NONE && config->channel_mask != OUT_CHANNEL_MASK) ||
+        (config->format != AUDIO_FORMAT_DEFAULT && config->format != OUT_FORMAT)) {
+        ALOGW("open_output_stream: unsupported config %u Hz, mask 0x%x, format 0x%x",
+              config->sample_rate, config->channel_mask, config->format);
+        config->sample_rate = OUT_SAMPLE_RATE;
+        config->channel_mask = OUT_CHANNEL_MASK;
+        config->format = OUT_FORMAT;
+        return -EINVAL;
+    }
+    config->sample_rate = OUT_SAMPLE_RATE;
+    config->channel_mask = OUT_CHANNEL_MASK;
+    config->format = OUT_FORMAT;
+
+    out = calloc(1, sizeof(*out));
+    if (!out)
+        return -ENOMEM;
+
+    out->stream.common.get_sample_rate = out_get_sample_rate;
+    out->stream.common.set_sample_rate = out_set_sample_rate;
+    out->stream.common.get_buffer_size = out_get_buffer_size;
+    out->stream.common.get_channels = out_get_channels;
+    out->stream.common.get_format = out_get_format;
+    out->stream.common.set_format = out_set_format;
+    out->stream.common.standby = out_standby;
+    out->stream.common.dump = out_dump;
+    out->stream.common.set_parameters = out_set_parameters;
+    out->stream.common.get_parameters = out_get_parameters;
+    out->stream.common.add_audio_effect = out_add_audio_effect;
+    out->stream.common.remove_audio_effect = out_remove_audio_effect;
+    out->stream.get_latency = out_get_latency;
+    out->stream.set_volume = out_set_volume;
+    out->stream.write = out_write;
+    out->stream.get_render_position = out_get_render_position;
+    out->stream.get_next_write_timestamp = out_get_next_write_timestamp;
+    out->stream.get_presentation_position = out_get_presentation_position;
+    out->stream.update_source_metadata = out_update_source_metadata;
+
+    pthread_mutex_init(&out->lock, NULL);
+    out->adev = adev;
+    out->handle = handle;
+    out->device = devices != AUDIO_DEVICE_NONE ? devices : AUDIO_DEVICE_OUT_SPEAKER;
+    out->active_device = out->device;
+
+    pthread_mutex_lock(&adev->lock);
+    if (adev->out)
+        ALOGW("open_output_stream: a primary output is already open, replacing it for routing");
+    adev->out = out;
+    pthread_mutex_unlock(&adev->lock);
+
+    ALOGI("open_output_stream: handle %d, device 0x%x (%s)", handle, out->device,
+          route_name(out->device));
+    *stream_out = &out->stream;
+    return 0;
+}
+
+static void adev_close_output_stream(struct audio_hw_device *dev,
+                                     struct audio_stream_out *stream)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+    struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
+
+    out_standby(&stream->common);
+
+    pthread_mutex_lock(&adev->lock);
+    if (adev->out == out) {
+        adev->out = NULL;
+        adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
+    }
+    pthread_mutex_unlock(&adev->lock);
+
+    pthread_mutex_destroy(&out->lock);
+    free(out);
+}
+
+static int adev_set_parameters(struct audio_hw_device *dev __unused, const char *kvpairs)
+{
+    ALOGV("adev_set_parameters: %s", kvpairs);
+    return 0;
+}
+
+static char *adev_get_parameters(const struct audio_hw_device *dev __unused,
+                                 const char *keys __unused)
+{
+    return strdup("");
+}
+
+static int adev_init_check(const struct audio_hw_device *dev __unused)
+{
+    return 0;
+}
+
+static int adev_set_voice_volume(struct audio_hw_device *dev __unused, float volume __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_set_master_volume(struct audio_hw_device *dev __unused, float volume __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_get_master_volume(struct audio_hw_device *dev __unused, float *volume __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_set_master_mute(struct audio_hw_device *dev __unused, bool muted __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_get_master_mute(struct audio_hw_device *dev __unused, bool *muted __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+
+    pthread_mutex_lock(&adev->lock);
+    adev->mode = mode;
+    pthread_mutex_unlock(&adev->lock);
+    return 0;
+}
+
+static int adev_set_mic_mute(struct audio_hw_device *dev, bool state)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+
+    pthread_mutex_lock(&adev->lock);
+    adev->mic_mute = state;
+    pthread_mutex_unlock(&adev->lock);
+    return 0;
+}
+
+static int adev_get_mic_mute(const struct audio_hw_device *dev, bool *state)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+
+    pthread_mutex_lock(&adev->lock);
+    *state = adev->mic_mute;
+    pthread_mutex_unlock(&adev->lock);
+    return 0;
+}
+
+static size_t adev_get_input_buffer_size(const struct audio_hw_device *dev __unused,
+                                         const struct audio_config *config)
+{
+    if (!in_config_supported(config))
+        return 0;
+    return (size_t)IN_BUFFER_MILLISECONDS * config->sample_rate / 1000 *
+           audio_channel_count_from_in_mask(config->channel_mask) *
+           audio_bytes_per_sample(config->format);
+}
+
+/* STUB input: silence only. */
+static int adev_open_input_stream(struct audio_hw_device *dev __unused,
+                                  audio_io_handle_t handle __unused,
+                                  audio_devices_t devices __unused,
+                                  struct audio_config *config,
+                                  struct audio_stream_in **stream_in,
+                                  audio_input_flags_t flags __unused,
+                                  const char *address __unused,
+                                  audio_source_t source __unused)
+{
+    struct ef60_stream_in *in;
+
+    *stream_in = NULL;
+
+    if (config->sample_rate == 0)
+        config->sample_rate = 48000;
+    if (config->channel_mask == AUDIO_CHANNEL_NONE)
+        config->channel_mask = AUDIO_CHANNEL_IN_MONO;
+    if (config->format == AUDIO_FORMAT_DEFAULT)
+        config->format = AUDIO_FORMAT_PCM_16_BIT;
+    if (!in_config_supported(config)) {
+        ALOGW("open_input_stream: unsupported config %u Hz, mask 0x%x, format 0x%x",
+              config->sample_rate, config->channel_mask, config->format);
+        config->sample_rate = 48000;
+        config->channel_mask = AUDIO_CHANNEL_IN_MONO;
+        config->format = AUDIO_FORMAT_PCM_16_BIT;
+        return -EINVAL;
+    }
+
+    in = calloc(1, sizeof(*in));
+    if (!in)
+        return -ENOMEM;
+
+    in->stream.common.get_sample_rate = in_get_sample_rate;
+    in->stream.common.set_sample_rate = in_set_sample_rate;
+    in->stream.common.get_buffer_size = in_get_buffer_size;
+    in->stream.common.get_channels = in_get_channels;
+    in->stream.common.get_format = in_get_format;
+    in->stream.common.set_format = in_set_format;
+    in->stream.common.standby = in_standby;
+    in->stream.common.dump = in_dump;
+    in->stream.common.set_parameters = in_set_parameters;
+    in->stream.common.get_parameters = in_get_parameters;
+    in->stream.common.add_audio_effect = in_add_audio_effect;
+    in->stream.common.remove_audio_effect = in_remove_audio_effect;
+    in->stream.set_gain = in_set_gain;
+    in->stream.read = in_read;
+    in->stream.get_input_frames_lost = in_get_input_frames_lost;
+    in->stream.update_sink_metadata = in_update_sink_metadata;
+
+    in->sample_rate = config->sample_rate;
+    in->channel_mask = config->channel_mask;
+    in->format = config->format;
+    in->frame_count = (size_t)IN_BUFFER_MILLISECONDS * in->sample_rate / 1000;
+
+    ALOGW("open_input_stream: capture is a STUB (silence), %u Hz, mask 0x%x",
+          in->sample_rate, in->channel_mask);
+    *stream_in = &in->stream;
+    return 0;
+}
+
+static void adev_close_input_stream(struct audio_hw_device *dev __unused,
+                                    struct audio_stream_in *stream)
+{
+    free(stream);
+}
+
+/* Audio patches (device API 3.0). Only "mix -> device" patches of the
+ * primary output change anything; input patches are accepted and ignored. */
+static int adev_create_audio_patch(struct audio_hw_device *dev,
+                                   unsigned int num_sources,
+                                   const struct audio_port_config *sources,
+                                   unsigned int num_sinks,
+                                   const struct audio_port_config *sinks,
+                                   audio_patch_handle_t *handle)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+    struct ef60_stream_out *out = NULL;
+    audio_devices_t device = AUDIO_DEVICE_NONE;
+    const bool is_output = num_sources >= 1 && num_sinks >= 1 &&
+                           sources[0].type == AUDIO_PORT_TYPE_MIX &&
+                           sinks[0].type == AUDIO_PORT_TYPE_DEVICE;
+
+    if (!handle || num_sources < 1 || num_sinks < 1)
+        return -EINVAL;
+
+    pthread_mutex_lock(&adev->lock);
+    if (*handle == AUDIO_PATCH_HANDLE_NONE) {
+        if (++adev->next_patch_handle <= AUDIO_PATCH_HANDLE_NONE)
+            adev->next_patch_handle = 1;
+        *handle = adev->next_patch_handle;
+    }
+    if (is_output) {
+        /* Earpiece only when it is the sole sink; anything else is the speaker. */
+        device = (num_sinks == 1 && sinks[0].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
+                         ? AUDIO_DEVICE_OUT_EARPIECE
+                         : sinks[0].ext.device.type;
+        out = adev->out;
+        if (out) {
+            if (out->handle != sources[0].ext.mix.handle)
+                ALOGW("create_audio_patch: mix handle %d is not the primary output (%d)",
+                      sources[0].ext.mix.handle, out->handle);
+            adev->out_patch = *handle;
+        }
+    }
+    pthread_mutex_unlock(&adev->lock);
+
+    ALOGI("create_audio_patch: handle %d, %s, device 0x%x", *handle,
+          is_output ? "output" : "input/other (ignored)",
+          is_output ? device : sources[0].ext.device.type);
+
+    /* The framework serializes patch calls against closing the stream. */
+    if (out)
+        out_select_device(out, device);
+    return 0;
+}
+
+static int adev_release_audio_patch(struct audio_hw_device *dev, audio_patch_handle_t handle)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+    struct ef60_stream_out *out = NULL;
+
+    pthread_mutex_lock(&adev->lock);
+    if (handle != AUDIO_PATCH_HANDLE_NONE && handle == adev->out_patch) {
+        adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
+        out = adev->out;
+    }
+    pthread_mutex_unlock(&adev->lock);
+
+    ALOGI("release_audio_patch: handle %d%s", handle, out ? " (output)" : "");
+    /* Output no longer routed anywhere: close the PCM and reset the route.
+     * The selected device is kept, a later write reopens with it. */
+    if (out)
+        out_standby(&out->stream.common);
+    return 0;
+}
+
+static int adev_get_audio_port(struct audio_hw_device *dev __unused,
+                               struct audio_port *port __unused)
+{
+    return -ENOSYS;
+}
+
+static int adev_set_audio_port_config(struct audio_hw_device *dev __unused,
+                                      const struct audio_port_config *config __unused)
+{
+    /* No hardware gain controllers are declared. */
+    return 0;
+}
+
+static int adev_dump(const audio_hw_device_t *device, int fd)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)device;
+    struct ef60_stream_out *out;
+
+    pthread_mutex_lock(&adev->lock);
+    dprintf(fd, "ef60 audio HAL: card %u, pcm device %u, mode %d, mic mute %d, "
+            "mixer %s, output patch %d, capture: STUB\n",
+            adev->card, adev->pcm_device, adev->mode, adev->mic_mute,
+            adev->mixer ? "open" : "closed", adev->out_patch);
+    out = adev->out;
+    if (out)
+        out_dump(&out->stream.common, fd);
+    else
+        dprintf(fd, "  no output stream open\n");
+    pthread_mutex_unlock(&adev->lock);
+    return 0;
+}
+
+static int adev_close(hw_device_t *device)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)device;
+
+    if (adev->mixer)
+        mixer_close(adev->mixer);
+    pthread_mutex_destroy(&adev->lock);
+    free(adev);
+    return 0;
+}
+
+static int adev_open(const hw_module_t *module, const char *name, hw_device_t **device)
+{
+    struct ef60_audio_device *adev;
+
+    if (strcmp(name, AUDIO_HARDWARE_INTERFACE) != 0)
+        return -EINVAL;
+
+    adev = calloc(1, sizeof(*adev));
+    if (!adev)
+        return -ENOMEM;
+
+    adev->device.common.tag = HARDWARE_DEVICE_TAG;
+    adev->device.common.version = AUDIO_DEVICE_API_VERSION_3_0;
+    adev->device.common.module = (struct hw_module_t *)module;
+    adev->device.common.close = adev_close;
+
+    adev->device.init_check = adev_init_check;
+    adev->device.set_voice_volume = adev_set_voice_volume;
+    adev->device.set_master_volume = adev_set_master_volume;
+    adev->device.get_master_volume = adev_get_master_volume;
+    adev->device.set_master_mute = adev_set_master_mute;
+    adev->device.get_master_mute = adev_get_master_mute;
+    adev->device.set_mode = adev_set_mode;
+    adev->device.set_mic_mute = adev_set_mic_mute;
+    adev->device.get_mic_mute = adev_get_mic_mute;
+    adev->device.set_parameters = adev_set_parameters;
+    adev->device.get_parameters = adev_get_parameters;
+    adev->device.get_input_buffer_size = adev_get_input_buffer_size;
+    adev->device.open_output_stream = adev_open_output_stream;
+    adev->device.close_output_stream = adev_close_output_stream;
+    adev->device.open_input_stream = adev_open_input_stream;
+    adev->device.close_input_stream = adev_close_input_stream;
+    adev->device.dump = adev_dump;
+    adev->device.create_audio_patch = adev_create_audio_patch;
+    adev->device.release_audio_patch = adev_release_audio_patch;
+    adev->device.get_audio_port = adev_get_audio_port;
+    adev->device.set_audio_port_config = adev_set_audio_port_config;
+
+    pthread_mutex_init(&adev->lock, NULL);
+    adev->card = (unsigned int)property_get_int32(PROP_CARD, 0);
+    adev->pcm_device = (unsigned int)property_get_int32(PROP_DEVICE, 0);
+    adev->mode = AUDIO_MODE_NORMAL;
+    adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
+
+    ALOGI("ef60 audio HAL opened: card %u, pcm device %u (capture is a stub)",
+          adev->card, adev->pcm_device);
+    *device = &adev->device.common;
+    return 0;
+}
+
+static struct hw_module_methods_t hal_module_methods = {
+    .open = adev_open,
+};
+
+struct audio_module HAL_MODULE_INFO_SYM = {
+    .common = {
+        .tag = HARDWARE_MODULE_TAG,
+        .module_api_version = AUDIO_MODULE_API_VERSION_0_1,
+        .hal_api_version = HARDWARE_HAL_API_VERSION,
+        .id = AUDIO_HARDWARE_MODULE_ID,
+        .name = "Pantech ef60 primary audio HAL",
+        .author = "The LineageOS Project",
+        .methods = &hal_module_methods,
+    },
+};
