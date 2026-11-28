@@ -1,7 +1,8 @@
 # 2026-11-29 policy round 1 (device still permissive; rules from observed denials only).
 
-# Bluetooth HAL: rfkill
-allow hal_bluetooth_default rfkill_device:chr_file rw_file_perms;
+# Bluetooth HAL: /dev/rfkill (the platform policy has no type for it)
+type ef60_rfkill_device, dev_type;
+allow hal_bluetooth_default ef60_rfkill_device:chr_file rw_file_perms;
 
 # suspend service lists the wakeup sources below the fuel gauge's power supply
 r_dir_file(system_suspend, sysfs_batteryinfo)
