@@ -28,7 +28,7 @@ on init
 
 on fs
     mount_all /vendor/etc/fstab.ef60 --early
-    restorecon_recursive /mnt/vendor/persist
+    # /mnt/vendor/persist is mounted read-only with a context= option (see fstab): no restorecon.
     # No metadata partition on ef60: keep /metadata (aconfig flag storage, apex/ota/watchdog
     # state) in a directory of the cache partition. Must exist before post-fs (aconfigd).
     mkdir /cache/metadata 0771 root root
