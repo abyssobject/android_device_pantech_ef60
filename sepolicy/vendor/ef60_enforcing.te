@@ -1,0 +1,16 @@
+# Rules from the first boot with SELinux enforcing (RAM boot trial, 2026-11-29).
+
+# software codec <-> app / system_server message queues (see file.te)
+type_transition mediaswcodec tmpfs:file ef60_mediaswcodec_tmpfs;
+allow mediaswcodec ef60_mediaswcodec_tmpfs:file { getattr read write map };
+allow { appdomain system_server } ef60_mediaswcodec_tmpfs:file { getattr read write map };
+
+# the non-secure KeyMint HAL reads ro.serialno for the attestation IDs
+get_prop(hal_keymint_default, serialno_prop)
+
+# init.ef60.rc: write /proc/sys/vm/swappiness 100
+allow vendor_init ef60_proc_swappiness:file w_file_perms;
+
+# audioserver looks up a property of the catch-all vendor label (as surfaceflinger does, for
+# which the platform policy has the same dontaudit); nothing depends on the value
+dontaudit audioserver vendor_default_prop:file read;
