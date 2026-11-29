@@ -1,8 +1,8 @@
 /*
  * IRadioVoice of the EF60 radio HAL: circuit-switched call control over the QMI VOICE service.
  * Dial / answer / reject / hang up, call list, hold and conference (GSM supplementary services),
- * DTMF. Call audio is a separate matter (no voice path on the mainline ADSP yet), so a connected
- * call is silent for now.
+ * DTMF, USSD, call waiting, call forwarding status / (de)activation. Call audio is the audio
+ * HAL's part (q6voice "CS-Voice" in mode IN_CALL).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -18,6 +18,8 @@ class RadioVoice : public ::aidl::android::hardware::radio::voice::BnRadioVoice 
   public:
     explicit RadioVoice(std::shared_ptr<Modem> modem) : mModem(std::move(modem)) {}
 
+    /** registers the USSD / supplementary service indications (once, at start) */
+    void setup();
     /** VOICE indications, called on the QMUX reader thread (no QMI requests from there). */
     void onIndication(uint16_t msg, const qmi::Tlvs& tlvs);
 
@@ -91,6 +93,8 @@ class RadioVoice : public ::aidl::android::hardware::radio::voice::BnRadioVoice 
         uint8_t presentation = 0;
     };
     std::vector<CallEntry> calls();
+    /** USSD indications: network request / notification, release, result of our request */
+    void onUssdIndication(uint16_t msg, const qmi::Tlvs& tlvs);
     /** VOICE manage calls (supplementary service); 0 = done, QMI error otherwise */
     bool manageCalls(uint8_t supsType, int callId = -1);
     /** end every call in one of the given QMI states */
@@ -104,6 +108,7 @@ class RadioVoice : public ::aidl::android::hardware::radio::voice::BnRadioVoice 
     std::shared_ptr<::aidl::android::hardware::radio::voice::IRadioVoiceIndication> mIndication;
     bool mMuted = false;
     uint16_t mLastEndReason = 0;
+    bool mUssdSession = false;  // the network expects a reply (sendUssd answers it)
 };
 
 }  // namespace android::hardware::radio::ef60

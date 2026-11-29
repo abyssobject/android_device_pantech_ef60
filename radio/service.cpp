@@ -87,6 +87,7 @@ void main() {
     modem->qmux.request(qmi::DMS, kDmsSetEventReport, qmi::Tlvs().u8(0x14, 1));
     modem->qmux.request(qmi::UIM, kUimEventRegistration, qmi::Tlvs().u32(0x01, 0x1));
     messaging->setup();
+    voice->setup();
 
     publish<minimal::RadioConfig>(config, "default");
     for (const std::shared_ptr<minimal::RadioSlotBase>& hal :

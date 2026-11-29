@@ -3,6 +3,9 @@
  */
 #include "RadioVoice.h"
 
+#include <algorithm>
+#include <optional>
+
 #include <aidl/android/hardware/radio/RadioIndicationType.h>
 #include <android-base/logging.h>
 #include <libminradio/response.h>
@@ -30,6 +33,86 @@ constexpr uint16_t kStopContDtmf = 0x002a;
 constexpr uint16_t kAllCallStatusInd = 0x002e;
 constexpr uint16_t kGetAllCallInfo = 0x002f;
 constexpr uint16_t kManageCalls = 0x0031;
+constexpr uint16_t kIndicationRegister = 0x0003;
+constexpr uint16_t kSetSupsService = 0x0033;
+constexpr uint16_t kGetCallWaiting = 0x0034;
+constexpr uint16_t kGetCallForwarding = 0x0038;
+constexpr uint16_t kAnswerUssd = 0x003b;
+constexpr uint16_t kCancelUssd = 0x003c;
+constexpr uint16_t kReleaseUssdInd = 0x003d;
+constexpr uint16_t kUssdInd = 0x003e;
+constexpr uint16_t kOrigUssdNoWait = 0x0043;  // request and its result indication
+
+// USS data coding schemes, user action (QMI VOICE)
+constexpr uint8_t kUssAscii = 0x01, kUss8bit = 0x02, kUssUcs2 = 0x03;
+constexpr uint8_t kUserActionRequired = 0x02;
+// supplementary service actions / reasons (QMI VOICE "set supplementary service")
+constexpr uint8_t kSupsActivate = 0x01, kSupsDeactivate = 0x02, kSupsErase = 0x04;
+constexpr uint8_t kSupsReasonCallWaiting = 0x0f;
+
+/** UTF-16 code units -> UTF-8 */
+std::string utf16ToUtf8(const std::vector<uint16_t>& u) {
+    std::string out;
+    for (size_t i = 0; i < u.size(); i++) {
+        uint32_t c = u[i];
+        if (c >= 0xd800 && c < 0xdc00 && i + 1 < u.size() && u[i + 1] >= 0xdc00 &&
+            u[i + 1] < 0xe000) {
+            c = 0x10000 + ((c - 0xd800) << 10) + (u[i + 1] - 0xdc00);
+            i++;
+        }
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else if (c < 0x800) {
+            out += static_cast<char>(0xc0 | c >> 6);
+            out += static_cast<char>(0x80 | (c & 0x3f));
+        } else if (c < 0x10000) {
+            out += static_cast<char>(0xe0 | c >> 12);
+            out += static_cast<char>(0x80 | (c >> 6 & 0x3f));
+            out += static_cast<char>(0x80 | (c & 0x3f));
+        } else {
+            out += static_cast<char>(0xf0 | c >> 18);
+            out += static_cast<char>(0x80 | (c >> 12 & 0x3f));
+            out += static_cast<char>(0x80 | (c >> 6 & 0x3f));
+            out += static_cast<char>(0x80 | (c & 0x3f));
+        }
+    }
+    return out;
+}
+
+/**
+ * USSD text of an indication: the UTF-16 TLV (host order, element count first) if the modem
+ * sent one, else the "USS data" TLV (dcs, len, bytes): ASCII / 8 bit as is, UCS2 big endian.
+ */
+std::optional<std::string> ussText(const qmi::Tlvs& tlvs, uint8_t ussType, uint8_t utf16Type) {
+    if (const auto w = tlvs.find(utf16Type); w && !w->empty()) {
+        const size_t n = std::min<size_t>((*w)[0], (w->size() - 1) / 2);
+        std::vector<uint16_t> u(n);
+        for (size_t i = 0; i < n; i++) u[i] = (*w)[1 + 2 * i] | (*w)[2 + 2 * i] << 8;
+        return utf16ToUtf8(u);
+    }
+    const auto d = tlvs.find(ussType);
+    if (!d || d->size() < 2) return std::nullopt;
+    const uint8_t dcs = (*d)[0];
+    const size_t len = std::min<size_t>((*d)[1], d->size() - 2);
+    const uint8_t* p = d->data() + 2;
+    if (dcs == kUssUcs2) {
+        std::vector<uint16_t> u(len / 2);
+        for (size_t i = 0; i < u.size(); i++) u[i] = p[2 * i] << 8 | p[2 * i + 1];
+        return utf16ToUtf8(u);
+    }
+    std::string s;
+    for (size_t i = 0; i < len; i++) {
+        // 8 bit data is taken as Latin-1
+        if (p[i] < 0x80 || dcs == kUssAscii) {
+            s += static_cast<char>(p[i] & 0x7f);
+        } else {
+            s += static_cast<char>(0xc0 | p[i] >> 6);
+            s += static_cast<char>(0x80 | (p[i] & 0x3f));
+        }
+    }
+    (void)kUss8bit;
+    return s;
+}
 
 // QMI call states
 constexpr uint8_t kOrigination = 1, kIncoming = 2, kConversation = 3, kCcInProgress = 4,
@@ -70,7 +153,56 @@ std::shared_ptr<aidl::IRadioVoiceIndication> RadioVoice::indicate() {
     return mIndication;
 }
 
+void RadioVoice::setup() {
+    // USSD and supplementary service notifications are off by default
+    qmi::Tlvs tlvs;
+    tlvs.u8(0x12, 1);  // supplementary service notification events
+    tlvs.u8(0x16, 1);  // USSD notification events
+    uint16_t error = 0;
+    if (!mModem->qmux.request(kVoice, kIndicationRegister, tlvs, &error)) {
+        LOG(WARNING) << "VOICE indication register: QMI error " << error;
+    }
+}
+
+void RadioVoice::onUssdIndication(uint16_t msg, const qmi::Tlvs& tlvs) {
+    const auto ind = indicate();
+    aidl::UssdModeType mode = aidl::UssdModeType::NOTIFY;
+    std::string text;
+    if (msg == kReleaseUssdInd) {
+        std::lock_guard lock(mGuard);
+        mUssdSession = false;
+        mode = aidl::UssdModeType::NW_RELEASE;
+    } else if (msg == kUssdInd) {
+        // network initiated, or a further step of our session
+        const bool reply = tlvs.u8(0x01).value_or(0) == kUserActionRequired;
+        text = ussText(tlvs, 0x10, 0x11).value_or("");
+        std::lock_guard lock(mGuard);
+        mUssdSession = reply;
+        mode = reply ? aidl::UssdModeType::REQUEST : aidl::UssdModeType::NOTIFY;
+    } else {  // result of our "originate USSD no wait"
+        const auto err = tlvs.find(0x10);
+        const auto t = ussText(tlvs, 0x12, 0x14);
+        std::lock_guard lock(mGuard);
+        if ((err && err->size() >= 2 && ((*err)[0] | (*err)[1] << 8) != 0) || !t) {
+            mUssdSession = false;
+            mode = aidl::UssdModeType::NOT_SUPPORTED;
+        } else {
+            // the network's answer; it may still expect a reply (menus), so keep the session
+            // open until the network releases it or the user cancels
+            text = *t;
+            mUssdSession = true;
+            mode = aidl::UssdModeType::REQUEST;
+        }
+    }
+    LOG(INFO) << "USSD indication " << msg << " mode " << static_cast<int>(mode);
+    if (ind) ind->onUssd(RadioIndicationType::UNSOLICITED, mode, text);
+}
+
 void RadioVoice::onIndication(uint16_t msg, const qmi::Tlvs& tlvs) {
+    if (msg == kUssdInd || msg == kReleaseUssdInd || msg == kOrigUssdNoWait) {
+        onUssdIndication(msg, tlvs);
+        return;
+    }
     if (msg != kAllCallStatusInd) return;
     bool ringing = false;
     if (const auto info = tlvs.find(0x01); info && !info->empty()) {
@@ -418,19 +550,78 @@ ScopedAStatus RadioVoice::setResponseFunctions(
 // ---- not supported yet -------------------------------------------------------------------
 
 ScopedAStatus RadioVoice::cancelPendingUssd(int32_t serial) {
-    if (const auto r = respond()) r->cancelPendingUssdResponse(notSupported(serial));
+    const bool done = mModem->qmux.request(kVoice, kCancelUssd, qmi::Tlvs(), nullptr, 20000)
+                              .has_value();
+    {
+        std::lock_guard lock(mGuard);
+        mUssdSession = false;
+    }
+    if (const auto r = respond()) {
+        r->cancelPendingUssdResponse(done ? noError(serial)
+                                          : errorResponse(serial, RadioError::GENERIC_FAILURE));
+    }
     return ok();
 }
 ScopedAStatus RadioVoice::exitEmergencyCallbackMode(int32_t serial) {
     if (const auto r = respond()) r->exitEmergencyCallbackModeResponse(noError(serial));
     return ok();
 }
-ScopedAStatus RadioVoice::getCallForwardStatus(int32_t serial, const aidl::CallForwardInfo&) {
-    if (const auto r = respond()) r->getCallForwardStatusResponse(notSupported(serial), {});
+ScopedAStatus RadioVoice::getCallForwardStatus(int32_t serial, const aidl::CallForwardInfo& in) {
+    std::vector<aidl::CallForwardInfo> list;
+    bool done = false;
+    if (in.reason >= 0 && in.reason <= 5) {
+        qmi::Tlvs tlvs;
+        tlvs.u8(0x01, static_cast<uint8_t>(in.reason + 1));  // 27.007 reason -> QMI reason
+        if (in.serviceClass > 0) tlvs.u8(0x10, static_cast<uint8_t>(in.serviceClass));
+        uint16_t error = 0;
+        const auto resp = mModem->qmux.request(kVoice, kGetCallForwarding, tlvs, &error, 30000);
+        done = resp.has_value();
+        if (!done) LOG(WARNING) << "VOICE get call forwarding: QMI error " << error;
+        // forwarding info: num(1), per entry: active(1) class(1) len(1) number timer(1)
+        if (resp) {
+            if (const auto info = resp->find(0x10); info && !info->empty()) {
+                size_t o = 1;
+                for (size_t i = 0; i < (*info)[0] && o + 3 <= info->size(); i++) {
+                    const size_t len = std::min<size_t>((*info)[o + 2], info->size() - o - 3);
+                    aidl::CallForwardInfo cf{};
+                    cf.status = (*info)[o] ? 1 : 0;
+                    cf.reason = in.reason;
+                    cf.serviceClass = (*info)[o + 1];
+                    cf.number.assign(info->begin() + o + 3, info->begin() + o + 3 + len);
+                    cf.toa = (!cf.number.empty() && cf.number[0] == '+') ? 145 : 129;
+                    cf.timeSeconds = o + 3 + len < info->size() ? (*info)[o + 3 + len] : 0;
+                    list.push_back(cf);
+                    o += 4 + len;
+                }
+            }
+            if (list.empty()) {
+                aidl::CallForwardInfo cf{};
+                cf.status = 0;
+                cf.reason = in.reason;
+                cf.serviceClass = in.serviceClass;
+                list.push_back(cf);
+            }
+        }
+    }
+    if (const auto r = respond()) {
+        r->getCallForwardStatusResponse(
+                done ? noError(serial) : errorResponse(serial, RadioError::GENERIC_FAILURE), list);
+    }
     return ok();
 }
-ScopedAStatus RadioVoice::getCallWaiting(int32_t serial, int32_t) {
-    if (const auto r = respond()) r->getCallWaitingResponse(notSupported(serial), false, 0);
+ScopedAStatus RadioVoice::getCallWaiting(int32_t serial, int32_t serviceClass) {
+    qmi::Tlvs tlvs;
+    if (serviceClass > 0) tlvs.u8(0x10, static_cast<uint8_t>(serviceClass));
+    uint16_t error = 0;
+    const auto resp = mModem->qmux.request(kVoice, kGetCallWaiting, tlvs, &error, 30000);
+    if (!resp) LOG(WARNING) << "VOICE get call waiting: QMI error " << error;
+    // service class bit mask of the classes for which call waiting is active (0: off)
+    const int active = resp ? resp->u8(0x10).value_or(0) : 0;
+    if (const auto r = respond()) {
+        r->getCallWaitingResponse(
+                resp ? noError(serial) : errorResponse(serial, RadioError::GENERIC_FAILURE),
+                active != 0, active);
+    }
     return ok();
 }
 ScopedAStatus RadioVoice::getClip(int32_t serial) {
@@ -449,16 +640,77 @@ ScopedAStatus RadioVoice::sendCdmaFeatureCode(int32_t serial, const std::string&
     if (const auto r = respond()) r->sendCdmaFeatureCodeResponse(notSupported(serial));
     return ok();
 }
-ScopedAStatus RadioVoice::sendUssd(int32_t serial, const std::string&) {
-    if (const auto r = respond()) r->sendUssdResponse(notSupported(serial));
+ScopedAStatus RadioVoice::sendUssd(int32_t serial, const std::string& ussd) {
+    // Only reached on a user action (dialer code or a reply in the USSD dialog). Codes and
+    // replies are ASCII digits / * / #; anything else is refused. The text is not logged.
+    const bool ascii = !ussd.empty() && ussd.size() <= 182 &&
+                       std::all_of(ussd.begin(), ussd.end(),
+                                   [](char c) { return c > 0 && static_cast<unsigned char>(c) < 0x80; });
+    bool done = false;
+    if (ascii) {
+        std::vector<uint8_t> uss = {kUssAscii, static_cast<uint8_t>(ussd.size())};
+        uss.insert(uss.end(), ussd.begin(), ussd.end());
+        bool session;
+        {
+            std::lock_guard lock(mGuard);
+            session = mUssdSession;
+        }
+        uint16_t error = 0;
+        // a reply within a session the network keeps open, else a new request; the network's
+        // answer comes as an indication (see onUssdIndication)
+        done = mModem->qmux.request(kVoice, session ? kAnswerUssd : kOrigUssdNoWait,
+                                    qmi::Tlvs().add(0x01, uss.data(), uss.size()), &error, 30000)
+                       .has_value();
+        LOG(INFO) << "USSD " << (session ? "answer" : "request") << (done ? " sent" : " failed ")
+                  << (done ? "" : std::to_string(error));
+    }
+    if (const auto r = respond()) {
+        r->sendUssdResponse(done    ? noError(serial)
+                            : ascii ? errorResponse(serial, RadioError::GENERIC_FAILURE)
+                                    : errorResponse(serial, RadioError::INVALID_ARGUMENTS));
+    }
     return ok();
 }
-ScopedAStatus RadioVoice::setCallForward(int32_t serial, const aidl::CallForwardInfo&) {
-    if (const auto r = respond()) r->setCallForwardResponse(notSupported(serial));
+ScopedAStatus RadioVoice::setCallForward(int32_t serial, const aidl::CallForwardInfo& cf) {
+    // Activate / deactivate / erase an existing forwarding. Registering a new number needs the
+    // number TLV of "set supplementary service", whose layout is not verified: not supported.
+    uint8_t action = 0;
+    switch (cf.status) {
+        case 0: action = kSupsDeactivate; break;
+        case 1: action = cf.number.empty() ? kSupsActivate : 0; break;
+        case 4: action = kSupsErase; break;
+        default: break;
+    }
+    bool done = false;
+    const bool supported = action != 0 && cf.reason >= 0 && cf.reason <= 5;
+    if (supported) {
+        const uint8_t info[] = {action, static_cast<uint8_t>(cf.reason + 1)};
+        qmi::Tlvs tlvs;
+        tlvs.add(0x01, info, sizeof(info));
+        if (cf.serviceClass > 0) tlvs.u8(0x10, static_cast<uint8_t>(cf.serviceClass));
+        uint16_t error = 0;
+        done = mModem->qmux.request(kVoice, kSetSupsService, tlvs, &error, 30000).has_value();
+        if (!done) LOG(WARNING) << "VOICE set call forwarding: QMI error " << error;
+    }
+    if (const auto r = respond()) {
+        r->setCallForwardResponse(done        ? noError(serial)
+                                  : supported ? errorResponse(serial, RadioError::GENERIC_FAILURE)
+                                              : notSupported(serial));
+    }
     return ok();
 }
-ScopedAStatus RadioVoice::setCallWaiting(int32_t serial, bool, int32_t) {
-    if (const auto r = respond()) r->setCallWaitingResponse(notSupported(serial));
+ScopedAStatus RadioVoice::setCallWaiting(int32_t serial, bool enable, int32_t serviceClass) {
+    const uint8_t info[] = {enable ? kSupsActivate : kSupsDeactivate, kSupsReasonCallWaiting};
+    qmi::Tlvs tlvs;
+    tlvs.add(0x01, info, sizeof(info));
+    if (serviceClass > 0) tlvs.u8(0x10, static_cast<uint8_t>(serviceClass));
+    uint16_t error = 0;
+    const bool done = mModem->qmux.request(kVoice, kSetSupsService, tlvs, &error, 30000).has_value();
+    if (!done) LOG(WARNING) << "VOICE set call waiting: QMI error " << error;
+    if (const auto r = respond()) {
+        r->setCallWaitingResponse(done ? noError(serial)
+                                       : errorResponse(serial, RadioError::GENERIC_FAILURE));
+    }
     return ok();
 }
 
