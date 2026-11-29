@@ -12,3 +12,6 @@ genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8
 genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd900100.display-controller/uevent u:object_r:sysfs_gpu:s0
 # UDC of the chipidea controller: gadget state (framework gadget monitor) and speed (gadget HAL)
 genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/udc u:object_r:sysfs_udc:s0
+# wakeup sources listed by the suspend service
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-detect@900/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply/battery/wakeup8 u:object_r:sysfs_wakeup:s0

@@ -11,7 +11,7 @@
 # ro + noload = no journal replay and no superblock update; no "check" (e2fsck opens the device
 # for writing); labelled by the mount so that nothing has to relabel files on it.
 # (Until 2026-11-29 this was a read-write mount with fsck and a restorecon at every boot.)
-/dev/block/by-name/persist              /mnt/vendor/persist    ext4   ro,noload,noatime,nosuid,nodev,context=u:object_r:mnt_vendor_file:s0 wait
+/dev/block/by-name/persist              /mnt/vendor/persist    ext4   ro,noload,noatime,nosuid,nodev,context=u:object_r:ef60_persist_file:s0 wait
 /dev/block/by-name/modem                /firmware              vfat   ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 wait
 
 /devices/platform/soc/f9a55000.usb/ci_hdrc.0/usb*   auto       auto   defaults                                                  voldmanaged=usb:auto

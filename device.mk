@@ -59,8 +59,10 @@ PRODUCT_VENDOR_PROPERTIES += \
 # softpipe drew it at 1080x1920; with max_graphics 540x960 and no shader-cache priming the cost is
 # about a quarter of that.
 
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.config.avoid_gfx_accel=false
+
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.config.avoid_gfx_accel=false \
     ro.lmk.use_minfree_levels=false \
     ro.lmk.use_psi=true \
     ro.lmk.swap_free_low_percentage=10 \
@@ -113,7 +115,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # RenderEngine::primeCache() draws every shader variant once at boot; on softpipe that kept the
 # RenderEngine thread at 100% for many minutes and SurfaceFlinger composed nothing (black panel,
 # empty screencap). Skip the priming; shaders compile lazily on first use.
-PRODUCT_VENDOR_PROPERTIES += \
+PRODUCT_SYSTEM_PROPERTIES += \
     service.sf.prime_shader_cache=0
 
 # OpenGL ES 3.0 (Adreno 330 / freedreno a3xx) — no Vulkan (turnip does not support a3xx)

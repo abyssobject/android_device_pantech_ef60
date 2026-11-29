@@ -9,8 +9,7 @@ allow ef60_sns_regd self:qipcrtr_socket create_socket_perms_no_ioctl;
 allow ef60_sns_regd sensors_vendor_data_file:dir rw_dir_perms;
 allow ef60_sns_regd sensors_vendor_data_file:file create_file_perms;
 # seed sources, read-only: /mnt/vendor/persist/sensors/sns.reg, /vendor/etc/sensors/sns.reg
-allow ef60_sns_regd mnt_vendor_file:dir r_dir_perms;
-allow ef60_sns_regd mnt_vendor_file:file r_file_perms;
+allow ef60_sns_regd mnt_vendor_file:dir search;
 allow ef60_sns_regd vendor_configs_file:dir r_dir_perms;
 allow ef60_sns_regd vendor_configs_file:file r_file_perms;
 

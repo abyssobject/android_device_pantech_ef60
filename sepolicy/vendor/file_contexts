@@ -39,6 +39,8 @@
 /(vendor|system/vendor)/lib/libgallium_dri\.so                                                  u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib/libgbm_mesa\.so                                                     u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib/dri_gbm\.so                                                         u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/libui\.so                                                           u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/android\.hardware\.graphics\.allocator@4\.0\.so                    u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib/libexpat\.so                                                        u:object_r:same_process_hal_file:s0
 # /vendor is a directory of the system partition here: the platform's odm selinux file rules
 # (/(odm|vendor/odm)/etc/selinux/...) do not match /system/vendor/odm/...
