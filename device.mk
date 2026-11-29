@@ -124,6 +124,8 @@ PRODUCT_COPY_FILES += \
 
 # ---- Bring-up diagnostics ----
 PRODUCT_PACKAGES += ef60-secheck ef60-btaddr
+# test tools, debuggable builds only
+PRODUCT_PACKAGES_DEBUG += ef60-light-test
 
 # ---- Health / power / lights / vibrator ----
 PRODUCT_PACKAGES += \
