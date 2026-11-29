@@ -63,6 +63,10 @@ on boot
     # Turn on zRAM swap (2048 MB) once userdata is available
     swapon_all /vendor/etc/fstab.ef60
 
+    # charging state attribute of the smb347 driver, written by ef60-chargerd
+    chown system system /sys/devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode
+    chmod 0664 /sys/devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode
+
     # Touch/LED/backlight permissions
     chown system system /sys/class/backlight/fd922800.dsi.0/brightness
     chmod 0664 /sys/class/backlight/fd922800.dsi.0/brightness
@@ -140,3 +144,12 @@ service ef60-btaddr /vendor/bin/ef60-btaddr
     stdio_to_kmsg
     disabled
     oneshot
+
+# Charging policy (tools/chargerd): battery temperature zones and, when
+# persist.vendor.ef60.charger.ac=1, the high-current states for a wall charger. The property is
+# not set by default: those states have not been verified with a wall charger yet
+# (docs/CHARGER_STOCK.md). Without it a wall charger is charged from at 500 mA as before.
+service ef60-chargerd /vendor/bin/ef60-chargerd
+    class late_start
+    user system
+    group system

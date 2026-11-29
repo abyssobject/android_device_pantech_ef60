@@ -1,0 +1,13 @@
+# ef60-chargerd: charging policy for the SMB347 (tools/chargerd)
+type ef60_chargerd, domain;
+type ef60_chargerd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(ef60_chargerd)
+
+# the charging state it sets
+allow ef60_chargerd ef60_sysfs_charge_mode:file rw_file_perms;
+allow vendor_init ef60_sysfs_charge_mode:file { getattr setattr };
+# what it decides from: power source and battery temperature, USB device controller state,
+# SoC temperature
+r_dir_file(ef60_chargerd, sysfs_batteryinfo)
+r_dir_file(ef60_chargerd, sysfs_udc)
+r_dir_file(ef60_chargerd, sysfs_thermal)

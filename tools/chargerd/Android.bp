@@ -1,0 +1,8 @@
+// ef60: charging policy daemon for the SMB347 (see chargerd.c, policy.h)
+cc_binary {
+    name: "ef60-chargerd",
+    srcs: ["chargerd.c"],
+    vendor: true,
+    shared_libs: ["liblog"],
+    cflags: ["-Wall", "-Werror"],
+}
