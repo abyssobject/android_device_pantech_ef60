@@ -1,26 +1,50 @@
 #!/system/bin/sh
-# ef60 one-shot guard for unattended tests of RAM-booted kernels (userdebug only).
-# A test script on the PC writes the number of seconds into /data/local/tmp/ef60-adbguard right
-# before "fastboot boot <test image>". On the next boot this script removes the file first (so
-# it can only ever fire once) and, if no USB host has the gadget configured with adbd running
-# after that time, reboots: a normal reboot starts the kernel in the boot partition again.
-# Without the file it does nothing.
+# ef60 one-shot guard for unattended tests that may cost the adb connection (userdebug only).
+#
+# It is always started by init (never from an adb shell: adbd's children die when init restarts
+# adbd, which is exactly what happens in USB tests), in two ways:
+#   boot     if /data/local/tmp/ef60-adbguard exists at post-fs-data (armed by a PC script before
+#            "fastboot boot <test image>" or before a ROM install)
+#   runtime  setprop sys.ef60.adbguard arm   (the same file must exist)
+# The file holds:  <seconds> [reboot|recovery]
+# It is removed first, so the guard can only fire once. After <seconds> (min 60), if no USB host
+# has the gadget configured with adbd running:
+#   - /data/local/tmp/ef60-adbguard-undo.sh, if present, is run once (as root) and removed: a test
+#     that changed files puts its own "put everything back" commands there;
+#   - then "reboot" (default: starts the kernel of the boot partition again) or "reboot recovery"
+#     (the installed LineageOS recovery has adb and can reinstall the ROM).
+# When adb is fine after the time, the undo script is removed without being run.
 F=/data/local/tmp/ef60-adbguard
+U=/data/local/tmp/ef60-adbguard-undo.sh
+k() { echo "<3>ef60-adbguard: $*" > /dev/kmsg; }
 [ -f $F ] || exit 0
-T=$(cat $F)
+read -r T MODE < $F
 rm -f $F
 sync
 case "$T" in ''|*[!0-9]*) T=240 ;; esac
 [ "$T" -lt 60 ] && T=60
-k() { echo "<3>ef60-adbguard: $*" > /dev/kmsg; }
-k "armed for $T s ($(uname -v))"
+[ "$MODE" = recovery ] || MODE=reboot
+k "armed for $T s, then $MODE ($(uname -v))"
 sleep $T
 udc="$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)"
 if [ "$udc" = "configured" ] && [ "$(getprop init.svc.adbd)" = "running" ]; then
 	k "adb host attached (udc=$udc), nothing to do"
+	rm -f $U
+	setprop sys.ef60.adbguard idle
 	exit 0
 fi
-k "no adb host after $T s (udc=$udc adbd=$(getprop init.svc.adbd) usb=$(getprop sys.usb.state)) - rebooting to the installed kernel"
+k "no adb host after $T s (udc=$udc adbd=$(getprop init.svc.adbd) usb=$(getprop sys.usb.state))"
+if [ -f $U ]; then
+	k "running the undo script"
+	/system/bin/sh $U > /dev/kmsg 2>&1
+	rm -f $U
+fi
 sync
 sleep 1
-reboot
+if [ "$MODE" = recovery ]; then
+	k "rebooting to recovery"
+	reboot recovery
+else
+	k "rebooting to the installed kernel"
+	reboot
+fi

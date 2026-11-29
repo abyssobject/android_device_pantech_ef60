@@ -154,7 +154,7 @@ PRODUCT_PACKAGES += \
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.example \
-    android.hardware.usb.gadget-service.example
+    android.hardware.usb.gadget-service.ef60
 
 # ---- Bluetooth (WCNSS BT via btqcomsmd → HCI socket) ----
 PRODUCT_PACKAGES += \

@@ -48,4 +48,5 @@
 /system/vendor/odm/etc/selinux/odm_property_contexts                                            u:object_r:property_contexts_file:s0
 /system/vendor/odm/etc/selinux/odm_seapp_contexts                                               u:object_r:seapp_contexts_file:s0
 /system/vendor/odm/etc/selinux/odm_mac_permissions\.xml                                         u:object_r:mac_perms_file:s0
-/dev/rfkill                                                                                     u:object_r:ef60_rfkill_device:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.usb\.gadget-service\.ef60                     u:object_r:hal_usb_gadget_default_exec:s0
+/dev/rfkill                                                                                  u:object_r:ef60_rfkill_device:s0

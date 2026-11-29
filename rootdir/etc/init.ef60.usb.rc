@@ -27,6 +27,16 @@ on early-boot
     mkdir /dev/usb-ffs/ptp 0770 mtp mtp
     mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
     mount functionfs ptp /dev/usb-ffs/ptp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
+    # The USB gadget HAL (user system, groups shell + mtp) switches the functions later:
+    # it needs the UDC and idProduct attributes, the configuration name and the config
+    # directory (function symlinks).
+    chown system shell /config/usb_gadget/g1/UDC
+    chmod 0664 /config/usb_gadget/g1/UDC
+    chown system shell /config/usb_gadget/g1/idProduct
+    chmod 0664 /config/usb_gadget/g1/idProduct
+    chown system shell /config/usb_gadget/g1/configs/b.1
+    chown system shell /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
+    chmod 0664 /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
     setprop sys.usb.mtp.device_type 3
     # configfs=1: init (init.usb.configfs.rc) binds the functions itself, so ADB works before
     # system_server is up (bring-up; the gadget HAL path is configfs=2)
