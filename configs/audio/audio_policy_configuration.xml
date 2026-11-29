@@ -16,6 +16,8 @@
                 <item>Speaker</item>
                 <item>Earpiece</item>
                 <item>Built-In Mic</item>
+                <item>Telephony Tx</item>
+                <item>Telephony Rx</item>
             </attachedDevices>
             <defaultOutputDevice>Speaker</defaultOutputDevice>
             <mixPorts>
@@ -55,19 +57,31 @@
                              samplingRates="48000"
                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
                 </devicePort>
+                <!-- Voice call: the modem's audio goes through the ADSP (q6voice, PCM
+                     "CS-Voice"); the framework routes it with device-to-device patches. -->
+                <devicePort tagName="Telephony Tx" type="AUDIO_DEVICE_OUT_TELEPHONY_TX" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="8000" channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
+                </devicePort>
+                <devicePort tagName="Telephony Rx" type="AUDIO_DEVICE_IN_TELEPHONY_RX" role="source">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="8000" channelMasks="AUDIO_CHANNEL_IN_MONO"/>
+                </devicePort>
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker"
-                       sources="primary output"/>
+                       sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="Earpiece"
-                       sources="primary output"/>
+                       sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="Wired Headset"
-                       sources="primary output"/>
+                       sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="Wired Headphones"
-                       sources="primary output"/>
+                       sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="Line Out"
                        sources="primary output"/>
                 <route type="mix" sink="primary input"
+                       sources="Built-In Mic,Wired Headset Mic"/>
+                <route type="mix" sink="Telephony Tx"
                        sources="Built-In Mic,Wired Headset Mic"/>
             </routes>
         </module>

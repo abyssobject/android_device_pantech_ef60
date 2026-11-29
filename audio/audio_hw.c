@@ -63,6 +63,15 @@
 #define PROP_CARD   "ro.vendor.ef60.audio.card"
 #define PROP_DEVICE "ro.vendor.ef60.audio.device"
 #define PROP_CAPTURE_DEVICE "ro.vendor.ef60.audio.capture_device"
+#define PROP_VOICE_DEVICE "ro.vendor.ef60.audio.voice_device"
+
+/* Voice call front end "CS-Voice" (kernel q6voice-dai): the DSP moves the
+ * audio between the modem and the AFE ports; the PCM only has to be open and
+ * prepared, no samples pass through it. Geometry within the kernel limits
+ * (2048..4096 byte periods, 2..4 periods, 8 kHz mono S16_LE). */
+#define VOICE_RATE          8000
+#define VOICE_PERIOD_SIZE   1024
+#define VOICE_PERIOD_COUNT  2
 
 #define OUT_SAMPLE_RATE   48000
 #define OUT_CHANNEL_MASK  AUDIO_CHANNEL_OUT_STEREO
@@ -201,6 +210,25 @@ static const struct route_ctl headset_mic_off[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 0 },
 };
 
+/* Voice call: the q6voice mixers. The codec part of the route is the same as
+ * for media (same SLIMbus ports), minus the MultiMedia front end mixers. */
+static const struct route_ctl voice_fe_on[] = {
+    { "SLIMBUS_0_RX Voice Mixer CS-Voice", NULL, 1 },
+    { "CS-Voice Capture Mixer SLIMBUS_0_TX", NULL, 1 },
+};
+
+static const struct route_ctl voice_fe_off[] = {
+    { "SLIMBUS_0_RX Voice Mixer CS-Voice", NULL, 0 },
+    { "CS-Voice Capture Mixer SLIMBUS_0_TX", NULL, 0 },
+};
+
+/* Microphone mute during a call: decimator gain to the minimum (the
+ * capture path itself stays up, so the DSP session is not disturbed). */
+static const struct route_ctl voice_mic_mute[] = {
+    { "DEC4 Volume", NULL, 0 },
+    { "DEC5 Volume", NULL, 0 },
+};
+
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 enum out_route {
@@ -222,6 +250,7 @@ struct ef60_audio_device {
     unsigned int card;
     unsigned int pcm_device;
     unsigned int capture_device;
+    unsigned int voice_device;     /* "CS-Voice" PCM */
     struct mixer *mixer;           /* shared; open while mixer_refs > 0 */
     unsigned int mixer_refs;       /* one per stream with an applied route */
     struct ef60_stream_out *out;   /* the (single) primary output, or NULL */
@@ -230,6 +259,15 @@ struct ef60_audio_device {
     bool mic_mute;
     audio_patch_handle_t next_patch_handle;
     audio_patch_handle_t out_patch; /* patch currently routing the output */
+
+    /* voice call (mode IN_CALL) */
+    bool voice_active;             /* PCMs open, route applied, holds a mixer reference */
+    struct pcm *voice_rx;          /* CS-Voice playback (downlink) */
+    struct pcm *voice_tx;          /* CS-Voice capture (uplink) */
+    enum out_route voice_route;    /* requested downlink route (from the telephony patch) */
+    bool voice_headset_mic;        /* requested uplink microphone */
+    enum out_route voice_active_route;
+    bool voice_active_headset_mic;
 };
 
 struct ef60_stream_out {
@@ -296,10 +334,23 @@ static void mixer_apply_ctl(struct mixer *mixer, const struct route_ctl *rc)
     }
 }
 
+/* Set while a voice call route is being applied: the MultiMedia front end
+ * mixers in the shared route tables are skipped (adev->lock held). */
+static bool route_skip_media_fe;
+
+static bool is_media_fe_ctl(const char *name)
+{
+    return strncmp(name, "SLIMBUS_0_RX Audio Mixer ", 25) == 0 ||
+           strncmp(name, "MultiMedia", 10) == 0;
+}
+
 static void mixer_apply_route(struct mixer *mixer, const struct route_ctl *route, size_t count)
 {
-    for (size_t i = 0; i < count; i++)
+    for (size_t i = 0; i < count; i++) {
+        if (route_skip_media_fe && is_media_fe_ctl(route[i].name))
+            continue;
         mixer_apply_ctl(mixer, &route[i]);
+    }
 }
 
 /* Takes a reference on the shared mixer, opening it if needed. */
@@ -412,6 +463,159 @@ static const char *mic_name(bool headset_mic)
 }
 
 /* ------------------------------------------------------------------ */
+/* Voice call (adev->lock held everywhere)                             */
+/* ------------------------------------------------------------------ */
+
+static void mic_route_apply(struct mixer *mixer, bool headset_mic, bool on)
+{
+    if (headset_mic && on)
+        mixer_apply_route(mixer, headset_mic_on, ARRAY_LEN(headset_mic_on));
+    else if (headset_mic)
+        mixer_apply_route(mixer, headset_mic_off, ARRAY_LEN(headset_mic_off));
+    else if (on)
+        mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
+    else
+        mixer_apply_route(mixer, mic_off, ARRAY_LEN(mic_off));
+}
+
+/* Codec route + q6voice mixers of the call, without touching the media
+ * front end mixers. */
+static void voice_route_apply(struct ef60_audio_device *adev, bool on)
+{
+    route_skip_media_fe = true;
+    if (on) {
+        out_route_apply(adev->mixer, adev->voice_active_route, true);
+        mic_route_apply(adev->mixer, adev->voice_active_headset_mic, true);
+        mixer_apply_route(adev->mixer, voice_fe_on, ARRAY_LEN(voice_fe_on));
+        if (adev->mic_mute)
+            mixer_apply_route(adev->mixer, voice_mic_mute, ARRAY_LEN(voice_mic_mute));
+    } else {
+        mixer_apply_route(adev->mixer, voice_fe_off, ARRAY_LEN(voice_fe_off));
+        mic_route_apply(adev->mixer, adev->voice_active_headset_mic, false);
+        out_route_apply(adev->mixer, adev->voice_active_route, false);
+    }
+    route_skip_media_fe = false;
+}
+
+/* A media stream changed the shared codec controls: put the call's back. */
+static void voice_fixup(struct ef60_audio_device *adev)
+{
+    if (adev->voice_active && adev->mixer)
+        voice_route_apply(adev, true);
+}
+
+static void voice_close_pcms(struct ef60_audio_device *adev)
+{
+    if (adev->voice_rx) {
+        pcm_close(adev->voice_rx);
+        adev->voice_rx = NULL;
+    }
+    if (adev->voice_tx) {
+        pcm_close(adev->voice_tx);
+        adev->voice_tx = NULL;
+    }
+}
+
+static struct pcm *voice_open_pcm(struct ef60_audio_device *adev, unsigned int flags)
+{
+    struct pcm_config config = {
+        .channels = 1,
+        .rate = VOICE_RATE,
+        .period_size = VOICE_PERIOD_SIZE,
+        .period_count = VOICE_PERIOD_COUNT,
+        .format = PCM_FORMAT_S16_LE,
+    };
+    struct pcm *pcm = pcm_open(adev->card, adev->voice_device, flags, &config);
+
+    if (!pcm || !pcm_is_ready(pcm)) {
+        ALOGE("voice: cannot open PCM %u,%u %s: %s", adev->card, adev->voice_device,
+              (flags & PCM_IN) ? "capture" : "playback",
+              pcm ? pcm_get_error(pcm) : "no memory");
+        if (pcm)
+            pcm_close(pcm);
+        return NULL;
+    }
+    /* prepare starts the back end (AFE port); no trigger, no data */
+    if (pcm_prepare(pcm) != 0) {
+        ALOGE("voice: cannot prepare PCM %u,%u: %s", adev->card, adev->voice_device,
+              pcm_get_error(pcm));
+        pcm_close(pcm);
+        return NULL;
+    }
+    return pcm;
+}
+
+static void voice_stop(struct ef60_audio_device *adev)
+{
+    if (!adev->voice_active)
+        return;
+    /* q6voice stops the DSP path when the first of the two PCMs closes */
+    voice_close_pcms(adev);
+    voice_route_apply(adev, false);
+    adev->voice_active = false;
+
+    /* the call route also cleared controls that an active media stream uses */
+    route_skip_media_fe = true;
+    if (adev->out && adev->out->route_active)
+        out_route_apply(adev->mixer, adev->out->active_route, true);
+    if (adev->in && adev->in->route_active)
+        mic_route_apply(adev->mixer, adev->in->active_headset_mic, true);
+    route_skip_media_fe = false;
+
+    adev_mixer_put(adev);
+    ALOGI("voice call audio stopped");
+}
+
+static int voice_start(struct ef60_audio_device *adev)
+{
+    if (adev->voice_active)
+        return 0;
+    if (!adev_mixer_get(adev)) {
+        ALOGE("voice: cannot open mixer of card %u", adev->card);
+        return -ENODEV;
+    }
+    adev->voice_active = true;
+    adev->voice_active_route = adev->voice_route;
+    adev->voice_active_headset_mic = adev->voice_headset_mic;
+
+    /* the DAPM paths must exist before the front end is opened */
+    voice_route_apply(adev, true);
+
+    /* q6voice starts the call path once both directions are open */
+    adev->voice_rx = voice_open_pcm(adev, PCM_OUT);
+    adev->voice_tx = adev->voice_rx ? voice_open_pcm(adev, PCM_IN) : NULL;
+    if (!adev->voice_rx || !adev->voice_tx) {
+        voice_stop(adev);
+        return -EIO;
+    }
+    ALOGI("voice call audio started: PCM %u,%u, %s route, %s", adev->card, adev->voice_device,
+          route_name(adev->voice_active_route), mic_name(adev->voice_active_headset_mic));
+    return 0;
+}
+
+/* The telephony patch picked another earpiece/speaker/headset or mic. */
+static void voice_select(struct ef60_audio_device *adev, enum out_route route, bool headset_mic)
+{
+    adev->voice_route = route;
+    adev->voice_headset_mic = headset_mic;
+    if (!adev->voice_active)
+        return;
+    if (route == adev->voice_active_route && headset_mic == adev->voice_active_headset_mic)
+        return;
+
+    ALOGI("voice: %s/%s -> %s/%s", route_name(adev->voice_active_route),
+          mic_name(adev->voice_active_headset_mic), route_name(route), mic_name(headset_mic));
+    /* codec controls only: the DSP session stays up */
+    route_skip_media_fe = true;
+    out_route_apply(adev->mixer, adev->voice_active_route, false);
+    mic_route_apply(adev->mixer, adev->voice_active_headset_mic, false);
+    route_skip_media_fe = false;
+    adev->voice_active_route = route;
+    adev->voice_active_headset_mic = headset_mic;
+    voice_route_apply(adev, true);
+}
+
+/* ------------------------------------------------------------------ */
 /* Output start / standby                                              */
 /* ------------------------------------------------------------------ */
 
@@ -428,6 +632,7 @@ static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_ou
         adev_mixer_put(adev);
         out->route_active = false;
         ALOGI("output standby (%s route reset)", route_name(out->active_route));
+        voice_fixup(adev);
     }
 }
 
@@ -467,6 +672,7 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
 
     ALOGI("output started: card %u device %u, %s route (device 0x%x)",
           adev->card, adev->pcm_device, route_name(out->active_route), out->device);
+    voice_fixup(adev);
     return 0;
 }
 
@@ -730,6 +936,7 @@ static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in 
         adev_mixer_put(adev);
         in->route_active = false;
         ALOGI("input standby (%s route reset)", mic_name(in->active_headset_mic));
+        voice_fixup(adev);
     }
 }
 
@@ -795,6 +1002,7 @@ static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
     ALOGI("input started: card %u device %u, %s (device 0x%x), %s",
           adev->card, adev->capture_device, mic_name(in->active_headset_mic), in->device,
           in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono (left channel)" : "stereo");
+    voice_fixup(adev);
     return 0;
 }
 
@@ -1091,9 +1299,11 @@ static int adev_init_check(const struct audio_hw_device *dev __unused)
     return 0;
 }
 
-static int adev_set_voice_volume(struct audio_hw_device *dev __unused, float volume __unused)
+static int adev_set_voice_volume(struct audio_hw_device *dev __unused, float volume)
 {
-    return -ENOSYS;
+    /* Not implemented yet: the call plays at the fixed gain of the route. */
+    ALOGV("set_voice_volume %f (fixed gain)", volume);
+    return 0;
 }
 
 static int adev_set_master_volume(struct audio_hw_device *dev __unused, float volume __unused)
@@ -1121,7 +1331,13 @@ static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
     struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
 
     pthread_mutex_lock(&adev->lock);
+    if (mode != adev->mode)
+        ALOGI("mode %d -> %d", adev->mode, mode);
     adev->mode = mode;
+    if (mode == AUDIO_MODE_IN_CALL)
+        voice_start(adev);
+    else
+        voice_stop(adev);
     pthread_mutex_unlock(&adev->lock);
     return 0;
 }
@@ -1132,6 +1348,8 @@ static int adev_set_mic_mute(struct audio_hw_device *dev, bool state)
 
     pthread_mutex_lock(&adev->lock);
     adev->mic_mute = state;
+    /* during a call: decimator gain down (mute) or back to the route's value */
+    voice_fixup(adev);
     pthread_mutex_unlock(&adev->lock);
     return 0;
 }
@@ -1266,9 +1484,53 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
     const bool is_input = num_sources >= 1 && num_sinks >= 1 &&
                           sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
                           sinks[0].type == AUDIO_PORT_TYPE_MIX;
+    /* voice call: telephony RX -> earpiece/speaker/headset, mic -> telephony TX */
+    const bool is_voice_rx = num_sources >= 1 && num_sinks >= 1 &&
+                             sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+                             sources[0].ext.device.type == AUDIO_DEVICE_IN_TELEPHONY_RX &&
+                             sinks[0].type == AUDIO_PORT_TYPE_DEVICE;
+    const bool is_voice_tx = num_sources >= 1 && num_sinks >= 1 &&
+                             sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+                             sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
+                             sinks[0].ext.device.type == AUDIO_DEVICE_OUT_TELEPHONY_TX;
 
     if (!handle || num_sources < 1 || num_sinks < 1)
         return -EINVAL;
+
+    if (is_voice_rx || is_voice_tx) {
+        pthread_mutex_lock(&adev->lock);
+        if (*handle == AUDIO_PATCH_HANDLE_NONE) {
+            if (++adev->next_patch_handle <= AUDIO_PATCH_HANDLE_NONE)
+                adev->next_patch_handle = 1;
+            *handle = adev->next_patch_handle;
+        }
+        if (is_voice_rx) {
+            bool earpiece = false, speaker = false, wired = false;
+
+            for (unsigned int i = 0; i < num_sinks; i++) {
+                if (sinks[i].type != AUDIO_PORT_TYPE_DEVICE)
+                    continue;
+                if (sinks[i].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
+                    earpiece = true;
+                else if (out_device_is_wired(sinks[i].ext.device.type))
+                    wired = true;
+                else
+                    speaker = true;
+            }
+            route = out_route_select(earpiece, speaker, wired);
+            ALOGI("create_audio_patch: handle %d, voice downlink -> device 0x%x, %s route",
+                  *handle, sinks[0].ext.device.type, route_name(route));
+            voice_select(adev, route, adev->voice_headset_mic);
+        } else {
+            const bool headset_mic = sources[0].ext.device.type == AUDIO_DEVICE_IN_WIRED_HEADSET;
+
+            ALOGI("create_audio_patch: handle %d, voice uplink <- device 0x%x (%s)",
+                  *handle, sources[0].ext.device.type, mic_name(headset_mic));
+            voice_select(adev, adev->voice_route, headset_mic);
+        }
+        pthread_mutex_unlock(&adev->lock);
+        return 0;
+    }
 
     if (is_output) {
         bool earpiece = false, speaker = false, wired = false;
@@ -1380,6 +1642,10 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
             "mic mute %d, mixer %s (%u users), output patch %d\n",
             adev->card, adev->pcm_device, adev->capture_device, adev->mode, adev->mic_mute,
             adev->mixer ? "open" : "closed", adev->mixer_refs, adev->out_patch);
+    dprintf(fd, "  voice: %s, PCM %u, route %s, %s\n",
+            adev->voice_active ? "active" : "off", adev->voice_device,
+            route_name(adev->voice_active ? adev->voice_active_route : adev->voice_route),
+            mic_name(adev->voice_active ? adev->voice_active_headset_mic : adev->voice_headset_mic));
     out = adev->out;
     if (out)
         out_dump(&out->stream.common, fd);
@@ -1398,6 +1664,9 @@ static int adev_close(hw_device_t *device)
 {
     struct ef60_audio_device *adev = (struct ef60_audio_device *)device;
 
+    pthread_mutex_lock(&adev->lock);
+    voice_stop(adev);
+    pthread_mutex_unlock(&adev->lock);
     if (adev->mixer)
         mixer_close(adev->mixer);
     pthread_mutex_destroy(&adev->lock);
@@ -1447,6 +1716,9 @@ static int adev_open(const hw_module_t *module, const char *name, hw_device_t **
     adev->card = (unsigned int)property_get_int32(PROP_CARD, 0);
     adev->pcm_device = (unsigned int)property_get_int32(PROP_DEVICE, 0);
     adev->capture_device = (unsigned int)property_get_int32(PROP_CAPTURE_DEVICE, 1);
+    adev->voice_device = (unsigned int)property_get_int32(PROP_VOICE_DEVICE, 4);
+    adev->voice_route = OUT_ROUTE_EARPIECE;
+    adev->voice_active_route = OUT_ROUTE_EARPIECE;
     adev->mode = AUDIO_MODE_NORMAL;
     adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
 
