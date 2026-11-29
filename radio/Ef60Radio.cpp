@@ -42,6 +42,19 @@ constexpr uint16_t kUimGetCardStatus = 0x002f;
 constexpr uint16_t kNasGetSignalStrength = 0x0020;
 constexpr uint16_t kNasGetServingSystem = 0x0024;
 
+constexpr uint16_t kUimReadTransparent = 0x0020;
+constexpr uint16_t kUimReadRecord = 0x0021;
+constexpr uint16_t kUimGetFileAttributes = 0x0024;
+
+// UIM session types
+constexpr uint8_t kSessionPrimaryGw = 0;  // files of the GSM/UMTS subscription (ADF, 7FFF)
+constexpr uint8_t kSessionCardSlot1 = 6;  // files addressed from the MF of the card in slot 1
+
+// SIM commands of IRadioSim.iccIoForApp (3GPP TS 51.011 instruction bytes)
+constexpr int kCommandReadBinary = 0xb0;
+constexpr int kCommandReadRecord = 0xb2;
+constexpr int kCommandGetResponse = 0xc0;
+
 constexpr uint8_t kModeOnline = 0;
 constexpr uint8_t kModeLowPower = 1;
 
@@ -83,6 +96,30 @@ int cardStateForFramework(const CardInfo& card) {
     // A slot without a card answers "error, no ATR received" on this modem: that is "absent".
     if (!card.valid || card.cardState != 1) return aidlSim::CardStatus::STATE_ABSENT;
     return aidlSim::CardStatus::STATE_PRESENT;
+}
+
+/**
+ * Session and file TLVs of a UIM file request. pathHex is the framework's path, e.g. "3F007FFF":
+ * QMI wants each 16-bit file id of the path little-endian.
+ */
+qmi::Tlvs uimFileRequest(uint8_t session, int fileId, const std::string& pathHex) {
+    qmi::Tlvs tlvs;
+    const uint8_t sessionInfo[] = {session, 0 /* no AID */};
+    tlvs.add(0x01, sessionInfo, sizeof(sessionInfo));
+    qmi::Bytes file = {static_cast<uint8_t>(fileId), static_cast<uint8_t>(fileId >> 8), 0};
+    for (size_t i = 0; i + 4 <= pathHex.size(); i += 4) {
+        const unsigned id = strtoul(pathHex.substr(i, 4).c_str(), nullptr, 16);
+        file.push_back(id & 0xff);
+        file.push_back(id >> 8);
+    }
+    file[2] = file.size() - 3;
+    tlvs.add(0x02, file.data(), file.size());
+    return tlvs;
+}
+
+bool containsIgnoreCase(const std::string& haystack, const std::string& needle) {
+    return std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(),
+                       [](char a, char b) { return toupper(a) == toupper(b); }) != haystack.end();
 }
 
 /** dBm to the 0..31 scale of 3GPP TS 27.007 (99 = unknown). */
@@ -145,16 +182,46 @@ CardInfo Modem::cardInfo() {
     return card;
 }
 
+std::string Modem::iccid(const CardInfo& card) {
+    std::lock_guard lock(mIccidGuard);
+    if (!card.valid || card.cardState != 1) {
+        mIccid.clear();
+        return "";
+    }
+    if (!mIccid.empty()) return mIccid;
+    // EF_ICCID (2FE2) under the MF: 10 bytes, BCD with swapped nibbles, padded with F
+    auto req = uimFileRequest(kSessionCardSlot1, 0x2fe2, "3F00");
+    const uint8_t whole[] = {0, 0, 0, 0};  // offset 0, length 0 = the whole file
+    req.add(0x03, whole, sizeof(whole));
+    const auto resp = qmux.request(qmi::UIM, kUimReadTransparent, req);
+    const auto data = resp ? resp->find(0x11) : std::nullopt;
+    if (!data || data->size() < 2) return "";
+    std::string iccid;
+    bool padding = false;
+    for (size_t i = 2; i < data->size() && !padding; i++) {
+        for (const int nibble : {(*data)[i] & 0xf, (*data)[i] >> 4}) {
+            if (nibble > 9) {
+                padding = true;
+                break;
+            }
+            iccid += static_cast<char>('0' + nibble);
+        }
+    }
+    mIccid = iccid;
+    return mIccid;
+}
+
 // ---- IRadioConfig --------------------------------------------------------------------------
 
 ScopedAStatus RadioConfig::getSimSlotsStatus(int32_t serial) {
     LOG_CALL;
+    const CardInfo card = mModem->cardInfo();
     aidlConfig::SimSlotStatus slot{
-            .cardState = cardStateForFramework(mModem->cardInfo()),
+            .cardState = cardStateForFramework(card),
             .atr = "",
             .eid = "",
             .portInfo = {{
-                    .iccId = "",
+                    .iccId = mModem->iccid(card),
                     .logicalSlotId = 0,
                     .portActive = true,
             }},
@@ -266,7 +333,7 @@ ScopedAStatus RadioSim::getIccCardStatus(int32_t serial) {
             });
         }
         status.gsmUmtsSubscriptionAppIndex = card.gwAppIndex;
-        status.iccid = getIccid().value_or("");
+        status.iccid = mModem->iccid(card);
     }
     LOG(INFO) << "Card: " << (card.valid ? "" : "no answer, ") << "state "
               << static_cast<int>(card.cardState) << " error " << static_cast<int>(card.errorCode)
@@ -282,6 +349,78 @@ ScopedAStatus RadioSim::getImsiForApp(int32_t serial, const std::string& aid) {
     respond()->getImsiForAppResponse(
             imsi ? noError(serial) : errorResponse(serial, RadioError::SIM_ABSENT),
             imsi.value_or(""));
+    return ok();
+}
+
+ScopedAStatus RadioSim::iccIoForApp(int32_t serial, const aidlSim::IccIo& iccIo) {
+    // File contents are subscriber data: only the command and the file id are logged.
+    LOG_CALL << std::hex << iccIo.command << " file " << iccIo.fileId << " path " << iccIo.path
+             << std::dec << " p1 " << iccIo.p1 << " p2 " << iccIo.p2 << " p3 " << iccIo.p3;
+
+    // Files of the USIM/SIM application (ADF 7FFF, or an AID given) belong to the primary
+    // GSM/UMTS provisioning session; files reached from the MF (ICCID, DF_TELECOM) to the card.
+    const bool provisioning = !iccIo.aid.empty() || containsIgnoreCase(iccIo.path, "7FFF");
+    auto req = uimFileRequest(provisioning ? kSessionPrimaryGw : kSessionCardSlot1, iccIo.fileId,
+                              iccIo.path);
+    uint16_t message = 0;
+    switch (iccIo.command) {
+        case kCommandGetResponse:
+            message = kUimGetFileAttributes;
+            break;
+        case kCommandReadBinary: {
+            const uint16_t offset = (iccIo.p1 & 0xff) << 8 | (iccIo.p2 & 0xff);
+            const uint8_t read[] = {static_cast<uint8_t>(offset), static_cast<uint8_t>(offset >> 8),
+                                    static_cast<uint8_t>(iccIo.p3), 0};
+            req.add(0x03, read, sizeof(read));
+            message = kUimReadTransparent;
+            break;
+        }
+        case kCommandReadRecord: {
+            const uint8_t read[] = {static_cast<uint8_t>(iccIo.p1), 0,
+                                    static_cast<uint8_t>(iccIo.p3), 0};
+            req.add(0x03, read, sizeof(read));
+            message = kUimReadRecord;
+            break;
+        }
+        default:
+            // nothing is written to the card (UPDATE BINARY / UPDATE RECORD and the rest)
+            LOG(WARNING) << "iccIoForApp: command 0x" << std::hex << iccIo.command
+                         << " is not supported";
+            respond()->iccIoForAppResponse(
+                    errorResponse(serial, RadioError::REQUEST_NOT_SUPPORTED), {});
+            return ok();
+    }
+
+    uint16_t qmiError = 0;
+    const auto resp = mModem->qmux.request(qmi::UIM, message, req, &qmiError);
+    if (!resp) {
+        // The framework probes many optional files: answer like a card would, "file not found".
+        LOG(INFO) << "iccIoForApp: file " << std::hex << iccIo.fileId << " QMI error " << qmiError;
+        respond()->iccIoForAppResponse(noError(serial), {.sw1 = 0x6a, .sw2 = 0x82, .simResponse = ""});
+        return ok();
+    }
+
+    aidlSim::IccIoResult result{.sw1 = 0x90, .sw2 = 0x00, .simResponse = ""};
+    if (const auto sw = resp->find(0x10); sw && sw->size() >= 2) {
+        result.sw1 = (*sw)[0];
+        result.sw2 = (*sw)[1];
+    }
+    if (const auto v = resp->find(0x11)) {
+        if (message == kUimGetFileAttributes) {
+            // file_size(2) file_id(2) file_type(1) rec_size(2) rec_count(2), five security
+            // attributes of (1 + 2) bytes, then raw_len(2) and the card's own response (FCP)
+            constexpr size_t kRawLen = 9 + 5 * 3;
+            if (v->size() >= kRawLen + 2) {
+                const size_t n = std::min<size_t>((*v)[kRawLen] | (*v)[kRawLen + 1] << 8,
+                                                  v->size() - kRawLen - 2);
+                result.simResponse = toHex(v->data() + kRawLen + 2, n);
+            }
+        } else if (v->size() >= 2) {
+            const size_t n = std::min<size_t>((*v)[0] | (*v)[1] << 8, v->size() - 2);
+            result.simResponse = toHex(v->data() + 2, n);
+        }
+    }
+    respond()->iccIoForAppResponse(noError(serial), result);
     return ok();
 }
 

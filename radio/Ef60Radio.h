@@ -44,6 +44,16 @@ class Modem {
     int operatingMode();
     bool setOperatingMode(uint8_t mode);
     CardInfo cardInfo();
+
+    /**
+     * ICCID of the card (EF 2FE2), read once per card and cached; empty without a card.
+     * Handed to the framework only, never logged.
+     */
+    std::string iccid(const CardInfo& card);
+
+  private:
+    std::mutex mIccidGuard;
+    std::string mIccid;
 };
 
 class RadioConfig : public minimal::RadioConfig {
@@ -85,6 +95,10 @@ class RadioSim : public minimal::RadioSim {
   protected:
     ::ndk::ScopedAStatus getIccCardStatus(int32_t serial) override;
     ::ndk::ScopedAStatus getImsiForApp(int32_t serial, const std::string& aid) override;
+    // SIM files come from the real card (UIM read transparent / read record / get file
+    // attributes), not from libminradio's in-memory file system.
+    ::ndk::ScopedAStatus iccIoForApp(
+            int32_t serial, const ::aidl::android::hardware::radio::sim::IccIo& iccIo) override;
 
   private:
     std::shared_ptr<Modem> mModem;
