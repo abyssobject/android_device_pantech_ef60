@@ -19,8 +19,3 @@ type ef60_proc_firmware_config, fs_type, proc_type;
 
 # /proc/sys/vm/swappiness, set by init.ef60.rc for zRAM (nothing in the platform reads the file)
 type ef60_proc_swappiness, fs_type, proc_type;
-# Fast message queues created by the software codec service. Without ashmem (mainline kernel)
-# they are memfds; mediaswcodec has no tmpfs type of its own, so they were plain "tmpfs" at
-# level s0, which an app (s0:cNNN,cNNN) may not write under MLS: every software decode started
-# from an app failed with SELinux enforcing.
-type ef60_mediaswcodec_tmpfs, file_type, mlstrustedobject;
