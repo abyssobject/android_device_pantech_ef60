@@ -26,6 +26,7 @@ enum Service : uint8_t {
     WDS = 0x01,
     DMS = 0x02,
     NAS = 0x03,
+    WMS = 0x05,
     UIM = 0x0b,
 };
 

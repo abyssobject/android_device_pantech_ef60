@@ -10,6 +10,11 @@
         <version>4</version>
     </hal>
     <hal format="aidl">
+        <name>android.hardware.radio.messaging</name>
+        <fqname>IRadioMessaging/slot1</fqname>
+        <version>4</version>
+    </hal>
+    <hal format="aidl">
         <name>android.hardware.radio.modem</name>
         <fqname>IRadioModem/slot1</fqname>
         <version>4</version>

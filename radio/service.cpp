@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "Ef60Radio.h"
+#include "RadioMessaging.h"
 
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
@@ -55,6 +56,7 @@ void main() {
     auto sim = ndk::SharedRefBase::make<RadioSim>(context, modem);
     auto network = ndk::SharedRefBase::make<RadioNetwork>(context, modem);
     auto data = ndk::SharedRefBase::make<RadioData>(context, modem);
+    auto messaging = ndk::SharedRefBase::make<RadioMessaging>(modem);
 
     // Indications arrive on the QMUX reader thread: only notify the framework here, it asks
     // for the new state through the HAL (a QMI request from this thread would wait for itself).
@@ -65,6 +67,8 @@ void main() {
             sim->onCardStatusChanged();
         } else if (svc == qmi::NAS && (msg == kNasServingSystemInd || msg == kNasEventReportInd)) {
             network->onNetworkStateChanged();
+        } else if (svc == qmi::WMS) {
+            messaging->onIndication(msg, tlvs);
         }
     };
     // The port goes away with the modem (stopped or restarted): start over through init.
@@ -78,6 +82,7 @@ void main() {
     LOG(INFO) << "Modem operating mode " << modem->operatingMode();
     modem->qmux.request(qmi::DMS, kDmsSetEventReport, qmi::Tlvs().u8(0x14, 1));
     modem->qmux.request(qmi::UIM, kUimEventRegistration, qmi::Tlvs().u32(0x01, 0x1));
+    messaging->setup();
 
     publish<minimal::RadioConfig>(config, "default");
     for (const std::shared_ptr<minimal::RadioSlotBase>& hal :
@@ -88,6 +93,7 @@ void main() {
     publish<minimal::RadioModem>(radioModem, "slot1");
     publish<minimal::RadioNetwork>(network, "slot1");
     publish<minimal::RadioSim>(sim, "slot1");
+    publish<RadioMessaging>(messaging, "slot1");
 
     context->setConnected();
     LOG(INFO) << "EF60 radio HAL is operational";

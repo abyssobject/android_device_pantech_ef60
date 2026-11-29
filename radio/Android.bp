@@ -13,6 +13,7 @@ cc_defaults {
     shared_libs: [
         "android.hardware.radio.config-V4-ndk",
         "android.hardware.radio.data-V4-ndk",
+        "android.hardware.radio.messaging-V4-ndk",
         "android.hardware.radio.modem-V4-ndk",
         "android.hardware.radio.network-V4-ndk",
         "android.hardware.radio.sim-V4-ndk",
@@ -61,6 +62,7 @@ cc_binary {
     srcs: [
         "Ef60Radio.cpp",
         "Qmux.cpp",
+        "RadioMessaging.cpp",
         "service.cpp",
     ],
 }
