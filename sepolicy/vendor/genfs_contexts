@@ -15,3 +15,11 @@ genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/udc u:object_r:sysfs
 # wakeup sources listed by the suspend service
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-detect@900/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply/battery/wakeup8 u:object_r:sysfs_wakeup:s0
+# more wakeup sources (suspend service): power key, RTC, charger, thermal, ADSP, gpio keys
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:pon@800/fc4cf000.spmi:pm8941@0:pon@800:pwrkey/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/rtc/rtc0/alarmtimer.0.auto/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/wakeup5 u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/fc4a9000.thermal-sensor/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/fe200000.remoteproc/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0

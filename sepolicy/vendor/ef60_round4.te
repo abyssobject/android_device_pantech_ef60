@@ -1,0 +1,11 @@
+# 2026-11-29 policy round 4 (device still permissive; from device-logs/avc_all-p19.txt)
+
+# memfd without ashmem (see round 3): message queues between audioserver, system_server and apps
+allow audioserver { tmpfs appdomain_tmpfs }:file { getattr read write map };
+allow platform_app audioserver_tmpfs:file { getattr read write map };
+allow { system_server platform_app } tmpfs:file { getattr read write map };
+
+# devtmpfs: the kernel creates and removes the device nodes itself
+allow kernel device:dir { write add_name remove_name };
+allow kernel device:chr_file { create setattr unlink };
+allow kernel device:blk_file { create setattr unlink };
