@@ -1,0 +1,4 @@
+AIDL GNSS HAL of the Android emulator (device/generic/goldfish/hals/gnss and
+hals/lib/debug/debug.h, Apache-2.0, from the LineageOS 23.2 tree), unmodified except
+GnssHwConn.{h,cpp}: the NMEA source is the modem's location engine (QMI LOC, service 16,
+over QRTR) instead of the emulator's qemud pipe.

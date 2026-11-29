@@ -15,6 +15,7 @@
 /dev/block/platform/soc/f9824900\.mmc/by-name/fsg         u:object_r:ef60_modem_efs_block_device:s0
 /dev/block/platform/soc/f9824900\.mmc/by-name/fsc         u:object_r:ef60_modem_efs_block_device:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.radio-service\.ef60 u:object_r:rild_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.gnss-service\.ef60  u:object_r:hal_gnss_default_exec:s0
 /dev/dri(/.*)?                                             u:object_r:gpu_device:s0
 
 /vendor/bin/rmtfs                                          u:object_r:rmtfs_exec:s0

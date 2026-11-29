@@ -126,6 +126,10 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += ef60-secheck ef60-btaddr ef60-chargerd
 # Radio HAL (modem QMI over QMUX); only runs with persist.vendor.ef60.modem=1, see init.ef60.rc
 PRODUCT_PACKAGES += android.hardware.radio-service.ef60
+# GNSS HAL on the modem's location engine (QMI LOC over QRTR); runs with the modem
+PRODUCT_PACKAGES += android.hardware.gnss-service.ef60
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 # test tools, debuggable builds only
 PRODUCT_PACKAGES_DEBUG += ef60-light-test
 

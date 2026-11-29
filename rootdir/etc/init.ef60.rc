@@ -163,3 +163,4 @@ service ef60-chargerd /vendor/bin/ef60-chargerd
 on property:sys.boot_completed=1 && property:persist.vendor.ef60.modem=1
     start rmtfs
     start vendor.radio-ef60
+    start vendor.gnss-ef60

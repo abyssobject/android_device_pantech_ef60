@@ -1,0 +1,2 @@
+# GNSS HAL: QMI LOC client of the modem over QRTR
+allow hal_gnss_default self:qipcrtr_socket create_socket_perms_no_ioctl;
