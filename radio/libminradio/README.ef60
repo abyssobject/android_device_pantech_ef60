@@ -1,0 +1,3 @@
+Unmodified copy of hardware/interfaces/radio/aidl/minradio/libminradio (Apache-2.0, AOSP),
+taken from the LineageOS 23.2 tree. Copied because the AOSP module is built with the address
+and undefined-behaviour sanitizers; device/pantech/ef60/radio/Android.bp builds it without.

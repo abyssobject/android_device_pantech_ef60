@@ -11,6 +11,9 @@ firmware_directories /vendor/firmware/ /firmware/image/
 
 # Remote processors / QRTR / RMTFS
 /dev/qcom_rmtfs_mem1      0660   system     system
+# modem control ports (CONFIG_RPMSG_WWAN_CTRL): QMUX and AT
+/dev/wwan0qmi0            0660   radio      radio
+/dev/wwan0at*             0660   radio      radio
 /dev/rpmsg_ctrl*          0660   system     system
 /dev/rpmsg*               0660   system     system
 

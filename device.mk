@@ -124,6 +124,8 @@ PRODUCT_COPY_FILES += \
 
 # ---- Bring-up diagnostics ----
 PRODUCT_PACKAGES += ef60-secheck ef60-btaddr ef60-chargerd
+# Radio HAL (modem QMI over QMUX); only runs with persist.vendor.ef60.modem=1, see init.ef60.rc
+PRODUCT_PACKAGES += android.hardware.radio-service.ef60
 # test tools, debuggable builds only
 PRODUCT_PACKAGES_DEBUG += ef60-light-test
 

@@ -89,11 +89,15 @@ on property:sys.boot_completed=1
     write /sys/block/mmcblk0/queue/read_ahead_kb 512
 
 # ---- Modem helper daemons for the mainline q6v5-mss driver ----
-service rmtfs /vendor/bin/rmtfs -r -P -s
+# EFS server of the modem. -r: read-only - the partitions are opened O_RDONLY and what the
+# modem writes stays in memory (and the SELinux policy gives rmtfs no write permission on
+# them). -P -o: the partitions by name. -s: start the modem remoteproc once the server is up.
+service rmtfs /vendor/bin/rmtfs -r -P -o /dev/block/by-name -s
     class core
     user root
     group system
     disabled
+    oneshot
 
 service watchdogd /system/bin/watchdogd 10 20
     class core
@@ -153,3 +157,9 @@ service ef60-chargerd /vendor/bin/ef60-chargerd
     class late_start
     user system
     group system
+
+# Modem (docs/MODEM.md in the project tree). Off unless persist.vendor.ef60.modem=1: the radio
+# HAL is new (SIM state, registration, signal; no data, SMS or calls yet).
+on property:sys.boot_completed=1 && property:persist.vendor.ef60.modem=1
+    start rmtfs
+    start vendor.radio-ef60

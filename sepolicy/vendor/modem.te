@@ -7,7 +7,17 @@ type rmtfs, domain;
 type rmtfs_exec, exec_type, vendor_file_type, file_type;
 init_daemon_domain(rmtfs)
 allow rmtfs rmtfs_mem_device:chr_file rw_file_perms;
-allow rmtfs modem_block_device:blk_file rw_file_perms;
+# The modem's EFS partitions (modemst1, modemst2, fsg, fsc): READ ONLY. rmtfs runs with -r and
+# must never be able to write them, whatever its command line says.
+type ef60_modem_efs_block_device, dev_type;
+allow rmtfs ef60_modem_efs_block_device:blk_file r_file_perms;
+allow rmtfs block_device:lnk_file r_file_perms;
+# rmtfs -s starts and stops the modem remoteproc
+type ef60_sysfs_modem_rproc, fs_type, sysfs_type;
+allow rmtfs ef60_sysfs_modem_rproc:dir r_dir_perms;
+allow rmtfs ef60_sysfs_modem_rproc:file rw_file_perms;
+allow rmtfs ef60_sysfs_modem_rproc:lnk_file r_file_perms;
+allow rmtfs sysfs:dir r_dir_perms;
 allow rmtfs block_device:dir search;
 allow rmtfs rmtfs_data_file:dir create_dir_perms;
 allow rmtfs rmtfs_data_file:file create_file_perms;

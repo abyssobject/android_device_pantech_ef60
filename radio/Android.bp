@@ -1,0 +1,63 @@
+// EF60 radio HAL: QMI over the modem's QMUX control port (see Ef60Radio.h)
+cc_defaults {
+    name: "ef60-radio-defaults",
+    vendor: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-DANDROID_UTILS_REF_BASE_DISABLE_IMPLICIT_CONSTRUCTION",
+        // binder_to_string.h uses the deprecated codecvt_utf8_utf16
+        "-D_LIBCPP_DISABLE_DEPRECATION_WARNINGS",
+    ],
+    shared_libs: [
+        "android.hardware.radio.config-V4-ndk",
+        "android.hardware.radio.data-V4-ndk",
+        "android.hardware.radio.modem-V4-ndk",
+        "android.hardware.radio.network-V4-ndk",
+        "android.hardware.radio.sim-V4-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libutils",
+    ],
+}
+
+cc_library_static {
+    name: "ef60-libminradio",
+    defaults: ["ef60-radio-defaults"],
+    export_include_dirs: ["libminradio/include"],
+    srcs: [
+        "libminradio/RadioSlotBase.cpp",
+        "libminradio/ResponseTracker.cpp",
+        "libminradio/SlotContext.cpp",
+        "libminradio/config/RadioConfig.cpp",
+        "libminradio/data/RadioData.cpp",
+        "libminradio/modem/RadioModem.cpp",
+        "libminradio/network/RadioNetwork.cpp",
+        "libminradio/network/RadioNetworkResponseTracker.cpp",
+        "libminradio/network/structs.cpp",
+        "libminradio/response.cpp",
+        "libminradio/sim/App.cpp",
+        "libminradio/sim/AppManager.cpp",
+        "libminradio/sim/Filesystem.cpp",
+        "libminradio/sim/IccUtils.cpp",
+        "libminradio/sim/RadioSim.cpp",
+        "libminradio/sim/apps/AraM.cpp",
+        "libminradio/sim/apps/FilesystemApp.cpp",
+        "libminradio/sim/apps/tlv.cpp",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.radio-service.ef60",
+    defaults: ["ef60-radio-defaults"],
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.radio-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.radio-service.ef60.xml"],
+    static_libs: ["ef60-libminradio"],
+    srcs: [
+        "Ef60Radio.cpp",
+        "Qmux.cpp",
+        "service.cpp",
+    ],
+}
