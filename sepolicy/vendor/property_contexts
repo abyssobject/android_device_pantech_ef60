@@ -1,1 +1,4 @@
 ro.ef60.bpf_allow_arm32    u:object_r:vendor_ef60_bpf_prop:s0 exact bool
+vendor.mesa.               u:object_r:vendor_ef60_gfx_prop:s0
+vendor.minigbm.            u:object_r:vendor_ef60_gfx_prop:s0
+persist.vendor.ef60.gpu    u:object_r:vendor_ef60_gfx_prop:s0 exact string
