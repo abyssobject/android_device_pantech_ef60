@@ -12,3 +12,12 @@ set_prop(vendor_init, vendor_ef60_bpf_prop)
 
 # DRM device identification by libdrm in GL clients
 allow { appdomain surfaceflinger bootanim mediaswcodec } sysfs_gpu:file r_file_perms;
+
+# USB gadget HAL (usb/gadget): configfs gadget g1, FunctionFS readiness, UDC speed
+allow hal_usb_gadget_default configfs:dir rw_dir_perms;
+allow hal_usb_gadget_default configfs:file rw_file_perms;
+allow hal_usb_gadget_default configfs:lnk_file create_file_perms;
+allow hal_usb_gadget_default functionfs:dir r_dir_perms;
+allow hal_usb_gadget_default functionfs:file getattr;
+get_prop(hal_usb_gadget_default, ffs_control_prop)
+r_dir_file(hal_usb_gadget_default, sysfs_udc)

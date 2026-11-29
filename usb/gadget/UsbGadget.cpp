@@ -12,6 +12,8 @@
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 
+#include <errno.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -45,9 +47,13 @@ std::string functionLink(int index) {
     return std::string(kConfig) + "f" + std::to_string(index);
 }
 
-// A FunctionFS instance can be bound once its user space side has written the descriptors:
-// the endpoint files then exist next to ep0.
+// A FunctionFS instance can be bound once its user space side has written the descriptors.
+//  - adb: adbd reports that in sys.usb.ffs.ready (its FunctionFS root is mounted 0500 for
+//    shell only, so the endpoint files cannot be looked at from here - doing that anyway made
+//    the first version of this HAL see "not ready" forever and re-enumerate in a loop);
+//  - mtp/ptp (mounted rmode=0770, group mtp): the endpoint files exist next to ep0.
 bool ffsReady(const char* name) {
+    if (!strcmp(name, "adb")) return GetProperty("sys.usb.ffs.ready", "0") == "1";
     return exists(std::string("/dev/usb-ffs/") + name + "/ep1");
 }
 
@@ -156,11 +162,20 @@ bool UsbGadget::bind(int64_t functions, int64_t timeoutMs) {
     if ((functions & GadgetFunction::PTP) && !link("ffs.ptp")) return false;
     if ((functions & GadgetFunction::ADB) && !link("ffs.adb")) return false;
 
-    if (!WriteStringToFile(mUdc, std::string(kGadget) + "UDC")) {
-        PLOG(ERROR) << "bind to " << mUdc;
-        return false;
+    // After an unbind adbd closes its FunctionFS files and opens them again; until it has
+    // written the descriptors again the bind is refused (and sys.usb.ffs.ready may still show
+    // the old "1" for a moment). Retry for the rest of the time allowed.
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    const std::string udcFile = std::string(kGadget) + "UDC";
+    for (;;) {
+        if (WriteStringToFile(mUdc, udcFile)) return true;
+        const int err = errno;
+        if (std::chrono::steady_clock::now() >= end) {
+            LOG(ERROR) << "bind to " << mUdc << ": " << strerror(err);
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    return true;
 }
 
 ScopedAStatus UsbGadget::setCurrentUsbFunctions(int64_t functions,
