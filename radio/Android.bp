@@ -17,6 +17,7 @@ cc_defaults {
         "android.hardware.radio.modem-V4-ndk",
         "android.hardware.radio.network-V4-ndk",
         "android.hardware.radio.sim-V4-ndk",
+        "android.hardware.radio.voice-V4-ndk",
         "libbase",
         "libbinder_ndk",
         "libutils",
@@ -63,6 +64,7 @@ cc_binary {
         "Ef60Radio.cpp",
         "Qmux.cpp",
         "RadioMessaging.cpp",
+        "RadioVoice.cpp",
         "service.cpp",
     ],
 }

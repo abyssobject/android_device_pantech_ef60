@@ -5,6 +5,7 @@
  */
 #include "Ef60Radio.h"
 #include "RadioMessaging.h"
+#include "RadioVoice.h"
 
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
@@ -57,6 +58,7 @@ void main() {
     auto network = ndk::SharedRefBase::make<RadioNetwork>(context, modem);
     auto data = ndk::SharedRefBase::make<RadioData>(context, modem);
     auto messaging = ndk::SharedRefBase::make<RadioMessaging>(modem);
+    auto voice = ndk::SharedRefBase::make<RadioVoice>(modem);
 
     // Indications arrive on the QMUX reader thread: only notify the framework here, it asks
     // for the new state through the HAL (a QMI request from this thread would wait for itself).
@@ -69,6 +71,8 @@ void main() {
             network->onNetworkStateChanged();
         } else if (svc == qmi::WMS) {
             messaging->onIndication(msg, tlvs);
+        } else if (svc == 0x09 /* VOICE */) {
+            voice->onIndication(msg, tlvs);
         }
     };
     // The port goes away with the modem (stopped or restarted): start over through init.
@@ -94,6 +98,7 @@ void main() {
     publish<minimal::RadioNetwork>(network, "slot1");
     publish<minimal::RadioSim>(sim, "slot1");
     publish<RadioMessaging>(messaging, "slot1");
+    publish<RadioVoice>(voice, "slot1");
 
     context->setConnected();
     LOG(INFO) << "EF60 radio HAL is operational";

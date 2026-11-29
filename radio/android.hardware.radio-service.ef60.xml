@@ -29,4 +29,9 @@
         <fqname>IRadioSim/slot1</fqname>
         <version>4</version>
     </hal>
+    <hal format="aidl">
+        <name>android.hardware.radio.voice</name>
+        <fqname>IRadioVoice/slot1</fqname>
+        <version>4</version>
+    </hal>
 </manifest>
