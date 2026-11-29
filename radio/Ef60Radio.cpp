@@ -8,6 +8,7 @@
 #include <aidl/android/hardware/radio/sim/CardStatus.h>
 #include <android-base/stringprintf.h>
 #include <libminradio/debug.h>
+#include <libnetdevice/libnetdevice.h>
 #include <libminradio/network/structs.h>
 #include <libminradio/response.h>
 
@@ -540,14 +541,155 @@ ScopedAStatus RadioNetwork::getSignalStrength(int32_t serial) {
 
 // ---- IRadioData ----------------------------------------------------------------------------
 
+namespace {
+
+constexpr char kDataInterface[] = "wwan0";  // BAM-DMUX channel 0 = the modem's A2_MUX_RMNET0
+
+constexpr uint8_t kServiceWda = 0x1a;
+constexpr uint16_t kWdaSetDataFormat = 0x0020;
+constexpr uint16_t kWdsStartNetwork = 0x0020;
+constexpr uint16_t kWdsStopNetwork = 0x0021;
+constexpr uint16_t kWdsGetRuntimeSettings = 0x002d;
+constexpr uint16_t kWdsBindDataPort = 0x0089;
+constexpr uint16_t kSioPortA2MuxRmnet0 = 0x0e04;
+
+/** QMI carries an IPv4 address as a little-endian 32-bit integer of the host-order value. */
+std::string ipv4(const qmi::Bytes& v) {
+    if (v.size() < 4) return "";
+    return StringPrintf("%u.%u.%u.%u", v[3], v[2], v[1], v[0]);
+}
+
+}  // namespace
+
+RadioData::RadioData(std::shared_ptr<minimal::SlotContext> context, std::shared_ptr<Modem> modem)
+    : minimal::RadioData(context), mModem(std::move(modem)) {}
+
+/** Once per modem start: raw IP on the data path, WDS bound to the first multiplexed port. */
+bool RadioData::preparePort() {
+    if (mPortPrepared) return true;
+    uint16_t error = 0;
+    // link layer protocol 2 = raw IP (what the BAM-DMUX network devices carry)
+    if (!mModem->qmux.request(kServiceWda, kWdaSetDataFormat, qmi::Tlvs().u32(0x11, 2), &error)) {
+        LOG(WARNING) << "WDA set data format failed: " << error << " (continuing)";
+    }
+    const uint8_t port[] = {kSioPortA2MuxRmnet0 & 0xff, kSioPortA2MuxRmnet0 >> 8};
+    if (!mModem->qmux.request(qmi::WDS, kWdsBindDataPort, qmi::Tlvs().add(0x01, port, 2), &error)) {
+        LOG(ERROR) << "WDS bind data port failed: " << error;
+        return false;
+    }
+    mPortPrepared = true;
+    return true;
+}
+
 ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware::radio::AccessNetwork,
-                                       const aidlData::DataProfileInfo&, bool,
+                                       const aidlData::DataProfileInfo& dataProfileInfo, bool,
                                        aidlData::DataRequestReason,
                                        const std::vector<aidlData::LinkAddress>&,
                                        const std::vector<std::string>&, int32_t,
                                        const std::optional<aidlData::SliceInfo>&, bool) {
-    LOG_NOT_SUPPORTED;
-    respond()->setupDataCallResponse(errorResponse(serial, RadioError::REQUEST_NOT_SUPPORTED), {});
+    LOG_CALL << "apn " << dataProfileInfo.apn;
+    const std::lock_guard lock(mGuard);
+    const auto fail = [&](RadioError error) {
+        respond()->setupDataCallResponse(errorResponse(serial, error), {});
+        return ok();
+    };
+    if (!mPacketDataHandles.empty()) {
+        LOG(WARNING) << "Only one data call is supported";
+        return fail(RadioError::NO_RESOURCES);
+    }
+    if (!preparePort()) return fail(RadioError::MODEM_ERR);
+
+    uint16_t error = 0;
+    qmi::Tlvs start;
+    start.add(0x14, dataProfileInfo.apn.data(), dataProfileInfo.apn.size());
+    start.u8(0x19, 4);  // IPv4
+    const auto started = mModem->qmux.request(qmi::WDS, kWdsStartNetwork, start, &error, 60000);
+    const auto handle = started ? started->find(0x01) : std::nullopt;
+    if (!handle || handle->size() < 4) {
+        LOG(ERROR) << "WDS start network failed: QMI error " << error;
+        return fail(RadioError::MODEM_ERR);
+    }
+    const uint32_t packetDataHandle =
+            (*handle)[0] | (*handle)[1] << 8 | (*handle)[2] << 16 | (*handle)[3] << 24;
+    const auto stop = [&] {
+        mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, packetDataHandle));
+    };
+
+    // requested settings: DNS (bit 4), IP address (bit 8), gateway (bit 9), MTU (bit 13)
+    const auto settings = mModem->qmux.request(qmi::WDS, kWdsGetRuntimeSettings,
+                                               qmi::Tlvs().u32(0x10, 0x2310), &error);
+    const auto address = settings ? settings->find(0x1e) : std::nullopt;
+    if (!address) {
+        LOG(ERROR) << "WDS runtime settings without an address: QMI error " << error;
+        stop();
+        return fail(RadioError::MODEM_ERR);
+    }
+    int prefix = 0;
+    if (const auto mask = settings->find(0x21); mask && mask->size() >= 4) {
+        for (const uint8_t b : *mask) prefix += __builtin_popcount(b);
+    }
+    if (prefix <= 0 || prefix > 30) prefix = 30;
+    const std::string ip = ipv4(*address);
+    if (!netdevice::setAddr4(kDataInterface, ip, prefix) || !netdevice::up(kDataInterface)) {
+        LOG(ERROR) << "Cannot configure " << kDataInterface;
+        stop();
+        return fail(RadioError::INTERNAL_ERR);
+    }
+
+    aidlData::SetupDataCallResult result{
+            .cause = aidlData::DataCallFailCause::NONE,
+            .suggestedRetryTime = RadioConst::VALUE_UNAVAILABLE_LONG,
+            .cid = setupDataCallCid(),
+            .active = aidlData::SetupDataCallResult::DATA_CONNECTION_STATUS_ACTIVE,
+            .type = aidlData::PdpProtocolType::IP,
+            .ifname = kDataInterface,
+            .addresses = {{
+                    .address = StringPrintf("%s/%d", ip.c_str(), prefix),
+                    .addressProperties = 0,
+                    .deprecationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
+                    .expirationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
+            }},
+            .dnses = {},
+            .gateways = {},
+            .pcscf = {},
+            .mtuV4 = 0,
+            .mtuV6 = 0,
+            .defaultQos = {},
+            .qosSessions = {},
+            .handoverFailureMode = aidlData::SetupDataCallResult::HANDOVER_FAILURE_MODE_LEGACY,
+            .pduSessionId = 0,
+            .sliceInfo = std::nullopt,
+            .trafficDescriptors = {},
+    };
+    for (const uint8_t type : {0x15, 0x16}) {
+        if (const auto dns = settings->find(type); dns && ipv4(*dns) != "0.0.0.0") {
+            result.dnses.push_back(ipv4(*dns));
+        }
+    }
+    if (const auto gateway = settings->find(0x20)) result.gateways.push_back(ipv4(*gateway));
+    if (const auto mtu = settings->find(0x29); mtu && mtu->size() >= 4) {
+        result.mtuV4 = (*mtu)[0] | (*mtu)[1] << 8;
+    }
+    mPacketDataHandles[result.cid] = packetDataHandle;
+    LOG(INFO) << "Data call " << result.cid << " up on " << kDataInterface << ", prefix /" << prefix
+              << ", " << result.dnses.size() << " DNS, mtu " << result.mtuV4;
+
+    setupDataCallBase(result);
+    respond()->setupDataCallResponse(noError(serial), result);
+    return ok();
+}
+
+ScopedAStatus RadioData::deactivateDataCall(int32_t serial, int32_t cid,
+                                            aidlData::DataRequestReason reason) {
+    LOG_CALL << cid << " reason " << static_cast<int>(reason);
+    const std::lock_guard lock(mGuard);
+    if (const auto it = mPacketDataHandles.find(cid); it != mPacketDataHandles.end()) {
+        mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, it->second));
+        netdevice::down(kDataInterface);
+        mPacketDataHandles.erase(it);
+    }
+    deactivateDataCallBase(cid);
+    respond()->deactivateDataCallResponse(noError(serial));
     return ok();
 }
 

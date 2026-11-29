@@ -15,6 +15,9 @@
 #include <libminradio/network/RadioNetwork.h>
 #include <libminradio/sim/RadioSim.h>
 
+#include <map>
+#include <mutex>
+
 namespace android::hardware::radio::ef60 {
 
 /** What the QMI UIM service reports about the card in slot 1. */
@@ -119,11 +122,19 @@ class RadioNetwork : public minimal::RadioNetwork {
     std::shared_ptr<Modem> mModem;
 };
 
+/**
+ * Mobile data: one IPv4 data call. QMI WDS starts the network on the modem's first multiplexed
+ * data port; the kernel's BAM-DMUX driver carries it as the raw-IP network device wwan0, which
+ * gets the address the network assigned.
+ */
 class RadioData : public minimal::RadioData {
   public:
-    using minimal::RadioData::RadioData;
+    RadioData(std::shared_ptr<minimal::SlotContext> context, std::shared_ptr<Modem> modem);
 
   protected:
+    ::ndk::ScopedAStatus deactivateDataCall(
+            int32_t serial, int32_t cid,
+            ::aidl::android::hardware::radio::data::DataRequestReason reason) override;
     ::ndk::ScopedAStatus setupDataCall(
             int32_t serial, ::aidl::android::hardware::radio::AccessNetwork accessNetwork,
             const ::aidl::android::hardware::radio::data::DataProfileInfo& dataProfileInfo,
@@ -132,6 +143,14 @@ class RadioData : public minimal::RadioData {
             const std::vector<std::string>& dnses, int32_t pduSessionId,
             const std::optional<::aidl::android::hardware::radio::data::SliceInfo>& sliceInfo,
             bool matchAllRuleAllowed) override;
+
+  private:
+    bool preparePort();
+
+    std::shared_ptr<Modem> mModem;
+    std::mutex mGuard;
+    bool mPortPrepared = false;
+    std::map<int32_t, uint32_t> mPacketDataHandles;  // data call id -> WDS packet data handle
 };
 
 }  // namespace android::hardware::radio::ef60

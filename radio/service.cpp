@@ -54,7 +54,7 @@ void main() {
     auto radioModem = ndk::SharedRefBase::make<RadioModem>(context, modem);
     auto sim = ndk::SharedRefBase::make<RadioSim>(context, modem);
     auto network = ndk::SharedRefBase::make<RadioNetwork>(context, modem);
-    auto data = ndk::SharedRefBase::make<RadioData>(context);
+    auto data = ndk::SharedRefBase::make<RadioData>(context, modem);
 
     // Indications arrive on the QMUX reader thread: only notify the framework here, it asks
     // for the new state through the HAL (a QMI request from this thread would wait for itself).

@@ -54,7 +54,10 @@ cc_binary {
     relative_install_path: "hw",
     init_rc: ["android.hardware.radio-service.ef60.rc"],
     vintf_fragments: ["android.hardware.radio-service.ef60.xml"],
-    static_libs: ["ef60-libminradio"],
+    static_libs: [
+        "ef60-libminradio",
+        "libnetdevice",
+    ],
     srcs: [
         "Ef60Radio.cpp",
         "Qmux.cpp",
