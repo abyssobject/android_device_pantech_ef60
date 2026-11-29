@@ -24,3 +24,4 @@ genfscon sysfs /devices/platform/soc/fc4a9000.thermal-sensor/wakeup u:object_r:s
 genfscon sysfs /devices/platform/soc/fe200000.remoteproc/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/queue/discard_max_bytes u:object_r:ef60_sysfs_emmc:s0
+genfscon proc /sys/kernel/firmware_config u:object_r:ef60_proc_firmware_config:s0

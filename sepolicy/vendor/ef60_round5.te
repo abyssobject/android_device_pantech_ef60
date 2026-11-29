@@ -2,3 +2,5 @@
 allow init ef60_sysfs_emmc:file w_file_perms;
 # init.ef60.rc: mkdir /cache/metadata (no metadata partition on this device)
 allow vendor_init cache_file:dir search;
+# init.ef60.rc: write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
+allow vendor_init ef60_proc_firmware_config:file w_file_perms;
