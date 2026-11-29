@@ -37,8 +37,9 @@ BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
 BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
 BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
-# Bring-up: permissive until the mainline sepolicy is complete (see docs/PROJECT_STATUS.md)
-BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
+# SELinux is enforcing since 2026-11-29 (four RAM boot trials without the permissive argument:
+# docs/PROJECT_STATUS.md). For a bring-up experiment add androidboot.selinux=permissive to a
+# test boot image (scripts/mk_diag_boot.sh), not here.
 # Same arguments as the verified release images (gpu60..): diagnostics buffer, panic reboot,
 # VDD_GFX corner vote, GPU hang dump, Krait CPUFreq (stock table values only).
 BOARD_KERNEL_CMDLINE += log_buf_len=2M panic=10 softlockup_panic=1
