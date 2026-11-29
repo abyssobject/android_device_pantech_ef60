@@ -4,8 +4,8 @@
 type ef60_rfkill_device, dev_type;
 allow hal_bluetooth_default ef60_rfkill_device:chr_file rw_file_perms;
 
-# suspend service lists the wakeup sources below the fuel gauge's power supply
-r_dir_file(system_suspend, sysfs_batteryinfo)
+# (system_suspend reads the wakeup sources below the fuel gauge's power supply; its type is
+# private to the platform policy, so that denial cannot be handled from the vendor policy)
 
 # vendor_init sets the device's own property (ro.ef60.bpf_allow_arm32)
 set_prop(vendor_init, vendor_ef60_bpf_prop)
