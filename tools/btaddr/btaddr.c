@@ -116,6 +116,44 @@ static int set_address(const uint8_t addr[6], char *msg, size_t len) {
     return -1;
 }
 
+/*
+ * Is the WCNSS Bluetooth core answering yet? Setting the public address makes the kernel power
+ * the controller on at once (HCI Reset first). When WCNSS is not ready for that, the Reset times
+ * out after 2 s ("Bluetooth: hci0: Opcode 0x0c03 failed: -110"), the controller is left in its
+ * configuration stage for the rest of the boot - in neither mgmt index list, a second
+ * SET_PUBLIC_ADDRESS gets EINVAL - and the Bluetooth HAL waits for it forever (seen on 2 of 4
+ * boots on 2026-11-29; an HCIDEVUP minutes later worked, so the controller was only late).
+ * So probe first: on the HCI user channel (allowed for an unconfigured controller) send an HCI
+ * Reset ourselves and wait for its Command Complete. 0 = answered.
+ */
+#define HCI_CHANNEL_USER 1
+
+static int probe_reset(void) {
+    int fd = socket(PF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
+    if (fd < 0) return -1;
+    struct sockaddr_hci sa = { .hci_family = AF_BLUETOOTH, .hci_dev = 0,
+                               .hci_channel = HCI_CHANNEL_USER };
+    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+        close(fd);
+        return -1;
+    }
+    static const uint8_t reset[] = { 0x01, 0x03, 0x0c, 0x00 }; /* H4 command, opcode 0x0c03 */
+    int ok = -1;
+    if (write(fd, reset, sizeof(reset)) == (ssize_t)sizeof(reset)) {
+        struct pollfd p = { .fd = fd, .events = POLLIN };
+        for (int tries = 0; tries < 8 && ok != 0 && poll(&p, 1, 1500) > 0; tries++) {
+            uint8_t ev[64];
+            ssize_t n = read(fd, ev, sizeof(ev));
+            /* H4 event 0x04, Command Complete 0x0e, len, ncmd, opcode lo/hi, status */
+            if (n >= 7 && ev[0] == 0x04 && ev[1] == 0x0e && ev[4] == 0x03 && ev[5] == 0x0c &&
+                ev[6] == 0x00)
+                ok = 0;
+        }
+    }
+    close(fd); /* closes the controller again */
+    return ok;
+}
+
 int main(void) {
     uint8_t addr[6];
     char msg[128];
@@ -140,6 +178,19 @@ int main(void) {
      * Bluetooth HAL then blocks in waitHciDev() and the Bluetooth app aborts
      * over and over (seen 11-28, "write failed"). Retry for up to a minute.
      */
+    int ready = -1;
+    for (int i = 1; i <= 30 && ready != 0; i++) {
+        ready = probe_reset();
+        if (ready != 0) sleep(1);
+        if (ready == 0 || i == 30) {
+            snprintf(msg, sizeof(msg), "controller %s to HCI Reset (probe %d)",
+                     ready == 0 ? "answers" : "did NOT answer", i);
+            klog(msg);
+        }
+    }
+    /* let the kernel finish closing the controller after the probe */
+    usleep(300000);
+
     for (int attempt = 1; attempt <= 60; attempt++) {
         int r = set_address(addr, msg, sizeof(msg));
         if (r == 0 || attempt == 1 || attempt % 10 == 0 || attempt == 60) klog(msg);
