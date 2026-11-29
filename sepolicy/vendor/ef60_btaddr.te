@@ -11,4 +11,4 @@ allow ef60_btaddr mnt_vendor_file:dir search;
 allow ef60_btaddr ef60_persist_file:dir search;
 allow ef60_btaddr ef60_persist_file:file r_file_perms;
 # stdout/stderr are /dev/kmsg (stdio_to_kmsg in init.ef60.rc)
-allow ef60_btaddr kmsg_device:chr_file { getattr write };
+allow ef60_btaddr { kmsg_device kmsg_debug_device }:chr_file { getattr write };
