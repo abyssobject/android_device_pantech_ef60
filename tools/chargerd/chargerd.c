@@ -10,7 +10,6 @@
  * If the daemon dies the kernel still returns to the 500 mA state when the charger is removed.
  */
 #define LOG_TAG "ef60-chargerd"
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <log/log.h>
@@ -56,20 +55,16 @@ static int write_mode(const char *mode) {
 }
 
 static void find_soc_zone(char *path, size_t len) {
+    /* by number: /sys/class/thermal itself is a generic sysfs directory this domain may not list */
     path[0] = 0;
-    DIR *d = opendir("/sys/class/thermal");
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d))) {
+    for (int i = 0; i < 32; i++) {
         char p[128], type[64];
-        if (strncmp(e->d_name, "thermal_zone", 12)) continue;
-        snprintf(p, sizeof(p), "/sys/class/thermal/%s/type", e->d_name);
+        snprintf(p, sizeof(p), "/sys/class/thermal/thermal_zone%d/type", i);
         if (read_line(p, type, sizeof(type)) == 0 && !strcmp(type, SOC_ZONE_TYPE)) {
-            snprintf(path, len, "/sys/class/thermal/%s/temp", e->d_name);
+            snprintf(path, len, "/sys/class/thermal/thermal_zone%d/temp", i);
             break;
         }
     }
-    closedir(d);
 }
 
 static bool ac_allowed(void) {
