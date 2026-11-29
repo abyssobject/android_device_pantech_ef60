@@ -1,0 +1,4 @@
+# V4L2 Codec2 service (mediacodec domain) on the Venus device nodes
+allow mediacodec video_device:chr_file rw_file_perms;
+allow mediacodec sysfs:dir r_dir_perms;
+allow mediacodec gpu_device:dir search;

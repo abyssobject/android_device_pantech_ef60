@@ -11,6 +11,8 @@ firmware_directories /vendor/firmware/ /firmware/image/
 
 # Remote processors / QRTR / RMTFS
 /dev/qcom_rmtfs_mem1      0660   system     system
+# Venus video codec (V4L2 mem2mem), used by the V4L2 Codec2 service
+/dev/video*               0660   media      media
 # modem control ports (CONFIG_RPMSG_WWAN_CTRL): QMUX and AT
 /dev/wwan0qmi0            0660   radio      radio
 /dev/wwan0at*             0660   radio      radio
