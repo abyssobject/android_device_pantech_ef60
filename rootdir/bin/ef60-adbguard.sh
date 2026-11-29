@@ -5,7 +5,7 @@
 # adbd, which is exactly what happens in USB tests), in two ways:
 #   boot     if /data/local/tmp/ef60-adbguard exists at post-fs-data (armed by a PC script before
 #            "fastboot boot <test image>" or before a ROM install)
-#   runtime  setprop sys.ef60.adbguard arm   (the same file must exist)
+#   runtime  setprop vendor.ef60.adbguard arm   (the same file must exist)
 # The file holds:  <seconds> [reboot|recovery]
 # It is removed first, so the guard can only fire once. After <seconds> (min 60), if no USB host
 # has the gadget configured with adbd running:
@@ -30,7 +30,7 @@ udc="$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)"
 if [ "$udc" = "configured" ] && [ "$(getprop init.svc.adbd)" = "running" ]; then
 	k "adb host attached (udc=$udc), nothing to do"
 	rm -f $U
-	setprop sys.ef60.adbguard idle
+	setprop vendor.ef60.adbguard idle
 	exit 0
 fi
 k "no adb host after $T s (udc=$udc adbd=$(getprop init.svc.adbd) usb=$(getprop sys.usb.state))"

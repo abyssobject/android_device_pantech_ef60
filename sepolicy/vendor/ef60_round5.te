@@ -1,0 +1,4 @@
+# Round 5 (p22 denials)
+allow init ef60_sysfs_emmc:file w_file_perms;
+# init.ef60.rc: mkdir /cache/metadata (no metadata partition on this device)
+allow vendor_init cache_file:dir search;
