@@ -154,6 +154,12 @@ PRODUCT_PACKAGES += \
     android.hardware.gatekeeper@1.0-service.software
 
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----
+# bring-up: adb enabled by default on debuggable builds
+ifneq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_SYSTEM_PROPERTIES += \
+    persist.sys.usb.config=adb
+endif
+
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.example \
     android.hardware.usb.gadget-service.ef60
