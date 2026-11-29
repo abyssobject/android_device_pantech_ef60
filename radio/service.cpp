@@ -68,7 +68,11 @@ void main() {
         }
     };
     // The port goes away with the modem (stopped or restarted): start over through init.
-    const auto onDisconnect = [] { LOG(FATAL) << "Modem control port lost, restarting"; };
+    // A plain exit, not an abort: this is an expected event and should not leave a tombstone.
+    const auto onDisconnect = [] {
+        LOG(ERROR) << "Modem control port lost, restarting";
+        _exit(1);
+    };
     CHECK(modem->qmux.start(kQmuxPort, onIndication, onDisconnect));
 
     LOG(INFO) << "Modem operating mode " << modem->operatingMode();
