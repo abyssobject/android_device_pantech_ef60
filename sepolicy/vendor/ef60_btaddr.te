@@ -1,0 +1,14 @@
+# ef60-btaddr: one-shot at boot, sets the public address of the WCNSS Bluetooth controller
+# (tools/btaddr). Reads the stock address from persist, talks to the kernel over the Bluetooth
+# management and HCI user channel sockets.
+type ef60_btaddr, domain;
+type ef60_btaddr_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(ef60_btaddr)
+allow ef60_btaddr self:global_capability_class_set net_admin;
+allow ef60_btaddr self:bluetooth_socket create_socket_perms_no_ioctl;
+# /mnt/vendor/persist/.bt_nv.bin (read only; the partition is mounted read-only)
+allow ef60_btaddr mnt_vendor_file:dir search;
+allow ef60_btaddr ef60_persist_file:dir search;
+allow ef60_btaddr ef60_persist_file:file r_file_perms;
+# stdout/stderr are /dev/kmsg (stdio_to_kmsg in init.ef60.rc)
+allow ef60_btaddr kmsg_device:chr_file { getattr write };
