@@ -25,10 +25,17 @@ case "$T" in ''|*[!0-9]*) T=240 ;; esac
 [ "$T" -lt 60 ] && T=60
 [ "$MODE" = recovery ] || MODE=reboot
 k "armed for $T s, then $MODE ($(uname -v))"
+# Stay awake until the check: "sleep" does not advance while the phone is in suspend. The USB
+# wakeup source is released when the gadget is unbound (adbd restart, "not attached"), so a
+# phone that lost its USB connection could fall asleep and the guard would never fire
+# (2026-11-30 18:20: phone gone from the bus after an adbd restart, unreachable for hours).
+# The lock expires by itself (timeout in ns) if this script dies.
+echo "ef60-adbguard $(( (T + 60) * 1000000000 ))" > /sys/power/wake_lock 2>/dev/null
 sleep $T
 udc="$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)"
 if [ "$udc" = "configured" ] && [ "$(getprop init.svc.adbd)" = "running" ]; then
 	k "adb host attached (udc=$udc), nothing to do"
+	echo ef60-adbguard > /sys/power/wake_unlock 2>/dev/null
 	rm -f $U
 	setprop vendor.ef60.adbguard idle
 	exit 0
