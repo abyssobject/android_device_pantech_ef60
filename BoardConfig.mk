@@ -36,6 +36,9 @@ BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
 BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
 BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
+# Venus probes before its firmware is reachable; without this its failed probe keeps mmcc from
+# sync_state and the GPU then starts on a never-collapsed oxili GDSC and the SoC resets (11-30)
+BOARD_KERNEL_CMDLINE += fw_devlink.sync_state=timeout
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # SELinux is enforcing since 2026-11-29 (four RAM boot trials without the permissive argument:
 # docs/PROJECT_STATUS.md). For a bring-up experiment add androidboot.selinux=permissive to a

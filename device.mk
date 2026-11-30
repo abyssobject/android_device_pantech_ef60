@@ -260,8 +260,10 @@ PRODUCT_SOONG_NAMESPACES += \
     external/v4l2_codec2
 
 # ---- Venus hardware video decoder: V4L2 Codec2 service (docs/VIDEO_DECODER.md) ----
-# Without a Venus device node the service registers an empty component store. The codec list
-# entry (configs/media/media_codecs_v4l2.xml) is not included before the decoder is verified.
+# The service is an AIDL Codec2 store: the framework only uses AIDL stores with
+# media.c2.hal.selection=aidl. The store declares only the components named by the
+# ro.vendor.v4l2_codec2.*.supported.* properties: H.264 decoding (the hardware has no VP9/AV1;
+# HEVC/VP8 are not enabled in the kernel driver).
 PRODUCT_PACKAGES += \
     android.hardware.media.c2-service-v4l2 \
     libc2plugin_store
@@ -269,6 +271,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/media/codec2.vendor.ext.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/android.hardware.media.c2-extended-seccomp_policy \
     $(LOCAL_PATH)/configs/media/media_codecs_v4l2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_v4l2.xml
 PRODUCT_VENDOR_PROPERTIES += \
+    media.c2.hal.selection=aidl \
+    ro.vendor.v4l2_codec2.decoder.supported.h264=true \
     ro.vendor.v4l2_codec2.decode_concurrent_instances=1 \
     ro.vendor.v4l2_codec2.encode_concurrent_instances=1 \
     debug.stagefright.c2-poolmask=0xfc0000

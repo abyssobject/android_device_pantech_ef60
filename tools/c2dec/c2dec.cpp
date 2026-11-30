@@ -10,6 +10,7 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +83,19 @@ int main(int argc, char** argv) {
     size_t r;
     while ((r = fread(chunk, 1, sizeof(chunk), in)) > 0) bs.insert(bs.end(), chunk, chunk + r);
     fclose(in);
+
+    /*
+     * A codec service hands its output buffers over with a call INTO this process (buffer pool
+     * client manager). An app has binder threads for that; a plain command line process has none
+     * and the service then blocks on its first output buffer. Start the thread pool (looked up at
+     * run time: the tool only links libmediandk).
+     */
+    if (void* nb = dlopen("libbinder_ndk.so", RTLD_NOW)) {
+        if (auto start = (void (*)())dlsym(nb, "ABinderProcess_startThreadPool")) start();
+        else printf("no ABinderProcess_startThreadPool\n");
+    } else {
+        printf("no libbinder_ndk.so: %s\n", dlerror());
+    }
 
     AMediaCodec* codec = AMediaCodec_createCodecByName(name);
     if (!codec) {
@@ -171,6 +185,10 @@ int main(int argc, char** argv) {
             }
             if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) out_eos = true;
             AMediaCodec_releaseOutputBuffer(codec, oi, false);
+        } else if (oi < AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+            /* not "try again"/"changed": the codec failed (e.g. its service died) */
+            printf("dequeueOutputBuffer error %zd after %d frames\n", oi, got);
+            break;
         }
     }
     const long ms = now_ms() - t0;

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- Pantech ef60: software Codec2 only (msm8974 Venus is not supported by mainline Linux) -->
+<!-- Pantech ef60: the Venus H.264 hardware decoder (V4L2 Codec2, listed first so that it is
+     preferred) and the software Codec2 codecs for everything else -->
 <MediaCodecs>
+    <Include href="media_codecs_v4l2.xml" />
     <Include href="media_codecs_google_c2.xml" />
 </MediaCodecs>

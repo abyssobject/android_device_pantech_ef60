@@ -15,3 +15,7 @@ pselect6: 1
 statfs64: 1
 sysinfo: 1
 ugetrlimit: 1
+# output buffers: shared memory regions are memfd-based ashmem (libcutils), which checks the
+# kernel version (uname) and labels the memfd (fsetxattr security.selinux)
+uname: 1
+fsetxattr: 1

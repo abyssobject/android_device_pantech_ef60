@@ -158,6 +158,13 @@ service ef60-chargerd /vendor/bin/ef60-chargerd
     user system
     group system
 
+# Venus video codec (docs/VIDEO_DECODER.md): the kernel probes it before /vendor is mounted, so
+# the firmware request fails then (and fw_devlink.sync_state=timeout keeps that from holding the
+# multimedia clock/power domains). Bind it again once the firmware (/vendor/firmware/venus.*) can
+# be loaded through ueventd.
+on boot
+    write /sys/bus/platform/drivers/qcom-venus/bind fdc00000.video-codec
+
 # Modem (docs/MODEM.md in the project tree). Off unless persist.vendor.ef60.modem=1: the radio
 # HAL is new (SIM state, registration, signal; no data, SMS or calls yet).
 on property:sys.boot_completed=1 && property:persist.vendor.ef60.modem=1
