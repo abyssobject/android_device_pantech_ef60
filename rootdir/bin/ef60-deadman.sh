@@ -19,14 +19,24 @@ read -r LIMIT < $F
 case "$LIMIT" in ''|*[!0-9]*) LIMIT=300 ;; esac
 [ "$LIMIT" -lt 120 ] && LIMIT=120
 touch $K
-k "armed: reboot when the keepalive is older than $LIMIT s ($(uname -v | cut -c1-30))"
+k "armed: reboot when the keepalive is not touched for $LIMIT s ($(uname -v | cut -c1-30))"
 echo ef60-deadman > /sys/power/wake_lock 2>/dev/null
+# No wall clock here: the phone boots with the clock in 1970 and Android sets it half a minute
+# later. Comparing "now" with the file time rebooted two RAM boots after 37 s (2026-12-01). Count
+# the time during which the file's timestamp did not change instead.
+seen=$(stat -c %y $K 2>/dev/null)
+idle=0
 while [ -f $F ]; do
 	sleep 20
-	now=$(date +%s)
-	last=$(stat -c %Y $K 2>/dev/null || echo 0)
-	if [ $((now - last)) -gt "$LIMIT" ]; then
-		k "no keepalive for $((now - last)) s (adbd=$(getprop init.svc.adbd) udc=$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)) - rebooting"
+	cur=$(stat -c %y $K 2>/dev/null)
+	if [ "$cur" != "$seen" ]; then
+		seen=$cur
+		idle=0
+		continue
+	fi
+	idle=$((idle + 20))
+	if [ "$idle" -gt "$LIMIT" ]; then
+		k "no keepalive for $idle s (adbd=$(getprop init.svc.adbd) udc=$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)) - rebooting"
 		rm -f $F
 		sync
 		sleep 1
