@@ -42,6 +42,14 @@ on late-fs
 on property:vendor.ef60.adbguard=arm && property:ro.debuggable=1
     exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-adbguard.sh
 
+# Unattended experiments that take USB away (userdebug only): the PC pushes
+# /data/local/tmp/ef60-devrun.sh and sets vendor.ef60.devrun to a new value. The script then is a
+# child of init, not of adbd - a script started from an adb shell is killed together with adbd
+# the moment the USB functions are switched off, before it can switch them on again (2026-12-01:
+# a standby test left the phone without adb until it was rebooted by hand).
+on property:vendor.ef60.devrun=* && property:ro.debuggable=1
+    exec_background u:r:su:s0 root root -- /system/bin/sh /data/local/tmp/ef60-devrun.sh
+
 on post-fs-data && property:ro.debuggable=1
     # unattended kernel tests: one-shot "reboot if adb does not come back" guard (does nothing
     # unless a test script armed it, see the script)
