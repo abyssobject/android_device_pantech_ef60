@@ -1,0 +1,7 @@
+// Test tool (not in PRODUCT_PACKAGES): decode through NDK AMediaCodec by codec name.
+cc_binary {
+    name: "ef60_c2dec",
+    srcs: ["c2dec.cpp"],
+    shared_libs: ["libmediandk"],
+    cflags: ["-Wall", "-Werror"],
+}
