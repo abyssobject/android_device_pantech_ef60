@@ -24,17 +24,9 @@ namespace gnss {
 namespace implementation {
 
 ndk::ScopedAStatus GnssDebug::getDebugData(DebugData* debugData) {
-    PositionDebug positionDebug = {.valid = true,
-                                   .latitudeDegrees = 37.4219999,
-                                   .longitudeDegrees = -122.0840575,
-                                   .altitudeMeters = 1.60062531,
-                                   .speedMetersPerSec = 0,
-                                   .bearingDegrees = 0,
-                                   .horizontalAccuracyMeters = 5,
-                                   .verticalAccuracyMeters = 5,
-                                   .speedAccuracyMetersPerSecond = 1,
-                                   .bearingAccuracyDegrees = 90,
-                                   .ageSeconds = 0.99};
+    // ef60: no debug position is kept. The emulator HAL reported a fixed "valid" position in
+    // Mountain View here.
+    PositionDebug positionDebug = {.valid = false};
 
     TimeDebug timeDebug = {.timeEstimateMs = 1519930775453L,
                            .timeUncertaintyNs = 1000,

@@ -33,12 +33,8 @@ ndk::ScopedAStatus GnssPowerIndication::setCallback(
         const std::shared_ptr<IGnssPowerIndicationCallback>& callback) {
     mCb = callback;
 
-    callback->setCapabilitiesCb(IGnssPowerIndicationCallback::CAPABILITY_TOTAL |
-                                IGnssPowerIndicationCallback::CAPABILITY_SINGLEBAND_TRACKING |
-                                IGnssPowerIndicationCallback::CAPABILITY_MULTIBAND_TRACKING |
-                                IGnssPowerIndicationCallback::CAPABILITY_SINGLEBAND_ACQUISITION |
-                                IGnssPowerIndicationCallback::CAPABILITY_MULTIBAND_ACQUISITION |
-                                IGnssPowerIndicationCallback::CAPABILITY_OTHER_MODES);
+    // ef60: the engine's energy use is not measured; the emulator's invented numbers are gone.
+    callback->setCapabilitiesCb(0);
 
     return ndk::ScopedAStatus::ok();
 }
@@ -55,24 +51,11 @@ ndk::ScopedAStatus GnssPowerIndication::doRequestGnssPowerStats(
         IGnssPowerIndicationCallback& cb) {
     GnssPowerStats gnssPowerStats;
 
-    const double d = mGetRunningTime();
-
-    if (d > 0.0) {
-        ElapsedRealtime elapsedRealtime = {
-                .flags = ElapsedRealtime::HAS_TIMESTAMP_NS |
-                         ElapsedRealtime::HAS_TIME_UNCERTAINTY_NS,
-                .timestampNs = ::android::elapsedRealtimeNano(),
-                .timeUncertaintyNs = 1000,
-        };
-
-        gnssPowerStats.elapsedRealtime = elapsedRealtime;
-        gnssPowerStats.totalEnergyMilliJoule = 1.500e+3 + d * 22.0;
-        gnssPowerStats.singlebandTrackingModeEnergyMilliJoule = 0.0;
-        gnssPowerStats.multibandTrackingModeEnergyMilliJoule = 1.28e+2 + d * 4.0;
-        gnssPowerStats.singlebandAcquisitionModeEnergyMilliJoule = 0.0;
-        gnssPowerStats.multibandAcquisitionModeEnergyMilliJoule = 3.65e+2 + d * 15.0;
-        gnssPowerStats.otherModesEnergyMilliJoule = {1.232e+2, 3.234e+3};
-    }
+    // no measurement: zeroes with a valid timestamp (capabilities = 0)
+    gnssPowerStats.elapsedRealtime = {
+            .flags = ElapsedRealtime::HAS_TIMESTAMP_NS,
+            .timestampNs = ::android::elapsedRealtimeNano(),
+    };
 
     cb.gnssPowerStatsCb(gnssPowerStats);
 

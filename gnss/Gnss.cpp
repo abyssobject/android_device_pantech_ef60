@@ -55,8 +55,9 @@ ndk::ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callb
         return ndk::ScopedAStatus::fromExceptionCode(FAILURE(IGnss::ERROR_INVALID_ARGUMENT));
     }
 
-    callback->gnssSetCapabilitiesCb(IGnssCallback::CAPABILITY_MEASUREMENTS |
-                                    IGnssCallback::CAPABILITY_SCHEDULING);
+    // No CAPABILITY_MEASUREMENTS: raw measurements are not read from the modem (the emulator
+    // HAL this one started from served a fixed table of seven made-up satellites).
+    callback->gnssSetCapabilitiesCb(IGnssCallback::CAPABILITY_SCHEDULING);
 
     callback->gnssSetSystemInfoCb({.yearOfHw = 2014, .name = kGnssDeviceName});
 
