@@ -70,8 +70,9 @@ static int32_t fmt_int(AMediaFormat* f, const char* key, int32_t def) {
     return AMediaFormat_getInt32(f, key, &v) ? v : def;
 }
 
-/* one rendered frame from the ImageReader: visible w x h as I420 into |frame| */
-static bool read_image(AImageReader* reader, int w, int h, std::vector<uint8_t>& frame) {
+/* one rendered frame from the ImageReader: its visible rectangle as I420 into |frame| (resized
+ * to that picture; the size changes in the middle of an adaptive stream) */
+static bool read_image(AImageReader* reader, std::vector<uint8_t>& frame, int* last_w, int* last_h) {
     AImage* img = nullptr;
     const long t0 = now_ms();
     while (AImageReader_acquireNextImage(reader, &img) != AMEDIA_OK || !img) {
@@ -79,8 +80,22 @@ static bool read_image(AImageReader* reader, int w, int h, std::vector<uint8_t>&
         struct timespec ts = {0, 2000000};
         nanosleep(&ts, nullptr);
     }
-    AImageCropRect crop = {0, 0, w, h};
+    int32_t iw = 0, ih = 0;
+    AImage_getWidth(img, &iw);
+    AImage_getHeight(img, &ih);
+    AImageCropRect crop = {0, 0, iw, ih};
     AImage_getCropRect(img, &crop);
+    const int w = crop.right - crop.left, h = crop.bottom - crop.top;
+    if (w <= 0 || h <= 0) {
+        AImage_delete(img);
+        return false;
+    }
+    if (w != *last_w || h != *last_h) {
+        printf("image size %dx%d (buffer %dx%d)\n", w, h, iw, ih);
+        *last_w = w;
+        *last_h = h;
+    }
+    frame.resize((size_t)w * h * 3 / 2);
     bool ok = true;
     for (int plane = 0; plane < 3 && ok; plane++) {
         uint8_t* data = nullptr;
@@ -177,6 +192,8 @@ int main(int argc, char** argv) {
     int64_t pts = 0;
     const long t0 = now_ms();
     std::vector<uint8_t> frame((size_t)w * h * 3 / 2);
+    /* the visible size of the pictures being written; follows the output format / the images */
+    int cw = w, ch = h, img_w = 0, img_h = 0;
     while (!out_eos && now_ms() - t0 < 60000) {
         if (!in_eos) {
             ssize_t ii = AMediaCodec_dequeueInputBuffer(codec, 5000);
@@ -205,7 +222,13 @@ int main(int argc, char** argv) {
             stride = fmt_int(of, AMEDIAFORMAT_KEY_STRIDE, w);
             slice = fmt_int(of, AMEDIAFORMAT_KEY_SLICE_HEIGHT, h);
             color = fmt_int(of, AMEDIAFORMAT_KEY_COLOR_FORMAT, 0);
-            AMediaFormat_getRect(of, AMEDIAFORMAT_KEY_DISPLAY_CROP, &cl, &ct, &cr, &cb);
+            if (AMediaFormat_getRect(of, AMEDIAFORMAT_KEY_DISPLAY_CROP, &cl, &ct, &cr, &cb) &&
+                cr >= cl && cb >= ct && (cr - cl + 1 != cw || cb - ct + 1 != ch)) {
+                cw = cr - cl + 1;
+                ch = cb - ct + 1;
+                printf("picture size now %dx%d\n", cw, ch);
+                frame.resize((size_t)cw * ch * 3 / 2);
+            }
             printf("output format: %s\n", AMediaFormat_toString(of));
             AMediaFormat_delete(of);
         } else if (oi >= 0 && surface) {
@@ -213,7 +236,7 @@ int main(int argc, char** argv) {
             const bool picture = !eos || info.size > 0;
             AMediaCodec_releaseOutputBuffer(codec, oi, picture);
             if (picture) {
-                if (read_image(reader, w, h, frame)) {
+                if (read_image(reader, frame, &img_w, &img_h)) {
                     fwrite(frame.data(), 1, frame.size(), out);
                     got++;
                 } else {
@@ -230,19 +253,25 @@ int main(int argc, char** argv) {
                 const uint8_t* y = ob + info.offset + (size_t)ct * stride + cl;
                 const uint8_t* c = ob + info.offset + (size_t)stride * slice;
                 const bool planar = color == 19 /* YUV420Planar */;
-                for (int row = 0; row < h; row++) memcpy(&frame[(size_t)row * w], y + (size_t)row * stride, w);
-                uint8_t* u = &frame[(size_t)w * h];
-                uint8_t* v = u + (size_t)(w / 2) * (h / 2);
-                for (int row = 0; row < h / 2; row++) {
-                    for (int col = 0; col < w / 2; col++) {
+                if ((size_t)info.offset + (size_t)stride * slice * 3 / 2 > osz ||
+                    ct + ch > slice || cl + cw > stride) {
+                    printf("output buffer of %zu bytes too small for %dx%d (stride %d slice %d)\n",
+                           osz, cw, ch, stride, slice);
+                    break;
+                }
+                for (int row = 0; row < ch; row++) memcpy(&frame[(size_t)row * cw], y + (size_t)row * stride, cw);
+                uint8_t* u = &frame[(size_t)cw * ch];
+                uint8_t* v = u + (size_t)(cw / 2) * (ch / 2);
+                for (int row = 0; row < ch / 2; row++) {
+                    for (int col = 0; col < cw / 2; col++) {
                         if (planar) {
-                            u[row * (w / 2) + col] = c[(size_t)(row + ct / 2) * (stride / 2) + col + cl / 2];
-                            v[row * (w / 2) + col] = c[(size_t)(stride / 2) * (slice / 2) +
-                                                       (row + ct / 2) * (stride / 2) + col + cl / 2];
+                            u[row * (cw / 2) + col] = c[(size_t)(row + ct / 2) * (stride / 2) + col + cl / 2];
+                            v[row * (cw / 2) + col] = c[(size_t)(stride / 2) * (slice / 2) +
+                                                        (row + ct / 2) * (stride / 2) + col + cl / 2];
                         } else {
                             const uint8_t* p = c + (size_t)(row + ct / 2) * stride + (col + cl / 2) * 2;
-                            u[row * (w / 2) + col] = p[0];
-                            v[row * (w / 2) + col] = p[1];
+                            u[row * (cw / 2) + col] = p[0];
+                            v[row * (cw / 2) + col] = p[1];
                         }
                     }
                 }
