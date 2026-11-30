@@ -50,6 +50,15 @@ on property:vendor.ef60.adbguard=arm && property:ro.debuggable=1
 on property:vendor.ef60.devrun=* && property:ro.debuggable=1
     exec_background u:r:su:s0 root root -- /system/bin/sh /data/local/tmp/ef60-devrun.sh
 
+# Dead-man switch for unattended experiments (see ef60-deadman.sh): the PC writes the limit to
+# /data/local/tmp/ef60-deadman and sets vendor.ef60.deadman to a new value.
+on property:vendor.ef60.deadman=* && property:ro.debuggable=1
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-deadman.sh
+
+on post-fs-data && property:ro.debuggable=1
+    # a dead-man switch armed before a RAM boot stays armed in that boot
+    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-deadman.sh
+
 on post-fs-data && property:ro.debuggable=1
     # unattended kernel tests: one-shot "reboot if adb does not come back" guard (does nothing
     # unless a test script armed it, see the script)

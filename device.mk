@@ -232,6 +232,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-adbguard.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-adbguard.sh \
+    $(LOCAL_PATH)/rootdir/bin/ef60-deadman.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-deadman.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-sediag:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-sediag \
     $(LOCAL_PATH)/rootdir/bin/ef60-rproc.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-rproc.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-gpu-gate.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-gpu-gate.sh \
