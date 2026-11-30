@@ -3,10 +3,14 @@
  * AMediaCodec) with a codec chosen by name - for ef60 "c2.v4l2.avc.decoder", the V4L2 Codec2
  * service on top of the Venus kernel driver - and write the visible frames as I420, so that the
  * PC can compare them bit for bit with its software reference. Test tool, not part of the ROM.
- *   c2dec <codec name> <in.h264> <width> <height> <out.yuv>
+ *   c2dec <codec name> <in.h264> <width> <height> <out.yuv> [surface]
+ * With "surface" the codec renders into the Surface of an ImageReader (the buffer queue path a
+ * video player uses, without anything on the display) and the frames are read back from there.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <media/NdkImage.h>
+#include <media/NdkImageReader.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
@@ -66,11 +70,50 @@ static int32_t fmt_int(AMediaFormat* f, const char* key, int32_t def) {
     return AMediaFormat_getInt32(f, key, &v) ? v : def;
 }
 
+/* one rendered frame from the ImageReader: visible w x h as I420 into |frame| */
+static bool read_image(AImageReader* reader, int w, int h, std::vector<uint8_t>& frame) {
+    AImage* img = nullptr;
+    const long t0 = now_ms();
+    while (AImageReader_acquireNextImage(reader, &img) != AMEDIA_OK || !img) {
+        if (now_ms() - t0 > 1000) return false;
+        struct timespec ts = {0, 2000000};
+        nanosleep(&ts, nullptr);
+    }
+    AImageCropRect crop = {0, 0, w, h};
+    AImage_getCropRect(img, &crop);
+    bool ok = true;
+    for (int plane = 0; plane < 3 && ok; plane++) {
+        uint8_t* data = nullptr;
+        int len = 0;
+        int32_t row_stride = 0, pix_stride = 0;
+        if (AImage_getPlaneData(img, plane, &data, &len) != AMEDIA_OK || !data ||
+            AImage_getPlaneRowStride(img, plane, &row_stride) != AMEDIA_OK ||
+            AImage_getPlanePixelStride(img, plane, &pix_stride) != AMEDIA_OK) {
+            ok = false;
+            break;
+        }
+        const int pw = plane ? w / 2 : w, ph = plane ? h / 2 : h;
+        const int x0 = plane ? crop.left / 2 : crop.left, y0 = plane ? crop.top / 2 : crop.top;
+        uint8_t* dst = frame.data() + (plane == 0 ? 0 : (size_t)w * h + (plane == 2 ? (size_t)(w / 2) * (h / 2) : 0));
+        for (int row = 0; row < ph && ok; row++) {
+            const size_t off = (size_t)(row + y0) * row_stride + (size_t)x0 * pix_stride;
+            if (off + (size_t)(pw - 1) * pix_stride >= (size_t)len) {
+                ok = false;
+                break;
+            }
+            for (int col = 0; col < pw; col++) dst[(size_t)row * pw + col] = data[off + (size_t)col * pix_stride];
+        }
+    }
+    AImage_delete(img);
+    return ok;
+}
+
 int main(int argc, char** argv) {
     if (argc < 6) {
-        printf("usage: c2dec <codec name> <in.h264> <width> <height> <out.yuv>\n");
+        printf("usage: c2dec <codec name> <in.h264> <width> <height> <out.yuv> [surface]\n");
         return 2;
     }
+    const bool surface = argc > 6 && !strcmp(argv[6], "surface");
     const char* name = argv[1];
     const int w = atoi(argv[3]), h = atoi(argv[4]);
     FILE* in = fopen(argv[2], "rb");
@@ -107,7 +150,16 @@ int main(int argc, char** argv) {
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, w);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, h);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, 0x7f420888);  // YUV420Flexible
-    media_status_t st = AMediaCodec_configure(codec, fmt, nullptr, nullptr, 0);
+    AImageReader* reader = nullptr;
+    ANativeWindow* window = nullptr;
+    if (surface) {
+        if (AImageReader_new(w, h, AIMAGE_FORMAT_YUV_420_888, 6, &reader) != AMEDIA_OK ||
+            AImageReader_getWindow(reader, &window) != AMEDIA_OK) {
+            printf("RESULT C2DEC no ImageReader\n");
+            return 1;
+        }
+    }
+    media_status_t st = AMediaCodec_configure(codec, fmt, window, nullptr, 0);
     AMediaFormat_delete(fmt);
     if (st != AMEDIA_OK || AMediaCodec_start(codec) != AMEDIA_OK) {
         printf("RESULT C2DEC configure/start failed (%d)\n", st);
@@ -156,6 +208,20 @@ int main(int argc, char** argv) {
             AMediaFormat_getRect(of, AMEDIAFORMAT_KEY_DISPLAY_CROP, &cl, &ct, &cr, &cb);
             printf("output format: %s\n", AMediaFormat_toString(of));
             AMediaFormat_delete(of);
+        } else if (oi >= 0 && surface) {
+            const bool eos = info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
+            const bool picture = !eos || info.size > 0;
+            AMediaCodec_releaseOutputBuffer(codec, oi, picture);
+            if (picture) {
+                if (read_image(reader, w, h, frame)) {
+                    fwrite(frame.data(), 1, frame.size(), out);
+                    got++;
+                } else {
+                    printf("no image from the reader for output %d\n", got);
+                    if (!eos) break;
+                }
+            }
+            if (eos) out_eos = true;
         } else if (oi >= 0) {
             size_t osz;
             uint8_t* ob = AMediaCodec_getOutputBuffer(codec, oi, &osz);
