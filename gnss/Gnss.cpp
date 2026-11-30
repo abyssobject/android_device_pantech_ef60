@@ -37,7 +37,9 @@ namespace hardware {
 namespace gnss {
 namespace implementation {
 namespace {
-constexpr char kGnssDeviceName[] = "Android Studio Emulator GPS";
+// (the HAL is derived from the emulator's NMEA HAL; the position source is the modem's QMI
+// location service)
+constexpr char kGnssDeviceName[] = "Pantech IM-A900 (MSM8974 gpsOne, QMI LOC)";
 }  // namespace
 
 Gnss::Gnss()
@@ -56,7 +58,7 @@ ndk::ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callb
     callback->gnssSetCapabilitiesCb(IGnssCallback::CAPABILITY_MEASUREMENTS |
                                     IGnssCallback::CAPABILITY_SCHEDULING);
 
-    callback->gnssSetSystemInfoCb({.yearOfHw = 2023, .name = kGnssDeviceName});
+    callback->gnssSetSystemInfoCb({.yearOfHw = 2014, .name = kGnssDeviceName});
 
     std::lock_guard<std::mutex> lock(mMtx);
     mCallback = callback;
