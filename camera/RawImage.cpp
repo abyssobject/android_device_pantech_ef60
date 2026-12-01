@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <atomic>
 #include <thread>
 
 #include "RawImage.h"
@@ -24,7 +25,10 @@ constexpr unsigned kStatsRows = 48;
 constexpr int kClipped = 250;       // raw 8-bit value treated as saturated
 constexpr int kDark = 8;            // above black: too dark to carry colour
 constexpr unsigned kMaxThreads = 4; // quad Krait 400
-constexpr size_t kPixelsPerThread = 128 * 1024;
+// (a 640x480 output gets all four threads: reading the sensor frame sparsely costs about as
+// much per output pixel as a large output does - 5.4 ms on two threads, rawbench3)
+constexpr size_t kPixelsPerThread = 64 * 1024;
+constexpr unsigned kBandsPerThread = 8;
 
 // byte offset of pixel x inside a packed RAW10 line (high 8 bits)
 constexpr unsigned packedOffset(const unsigned x) {
@@ -50,17 +54,33 @@ const uint8_t* gammaTable() {
 
 // Runs f(firstRow, endRow) over [0, rows) on up to kMaxThreads threads; the
 // bands start on even rows (4:2:0 chroma rows are written from even rows).
+//
+// The rows are handed out in small bands that the threads take one after the
+// other, not as one fixed share per thread: with fixed quarters the picture was
+// done when the slowest thread was, and while a recording runs one of the four
+// cores is usually busy with something else - the two conversions of a request
+// then took 45-53 ms instead of the 14 ms they need on four free cores
+// (camyuv2 and rawbench2, 2026-12-01).
 template <class F> void forRowBands(const unsigned rows, const size_t pixels, const F& f) {
     const unsigned n = std::min<size_t>(kMaxThreads, std::max<size_t>(1, pixels / kPixelsPerThread));
-    const unsigned band = ((rows / n) + 1) & ~1U;
+    const unsigned band = std::max(2U, ((rows / (n * kBandsPerThread)) + 1) & ~1U);
+    std::atomic<unsigned> next{0};
+    const auto work = [&]() {
+        for (;;) {
+            const unsigned begin = next.fetch_add(band, std::memory_order_relaxed);
+            if (begin >= rows) {
+                break;
+            }
+            f(begin, std::min(begin + band, rows));
+        }
+    };
     std::thread threads[kMaxThreads];
     unsigned started = 0;
-    unsigned begin = 0;
 
-    for (; (started + 1 < n) && (begin + band < rows); ++started, begin += band) {
-        threads[started] = std::thread([&f, begin, band](){ f(begin, begin + band); });
+    for (; started + 1 < n; ++started) {
+        threads[started] = std::thread(work);
     }
-    f(begin, rows);
+    work();
 
     for (unsigned i = 0; i < started; ++i) {
         threads[i].join();
@@ -200,8 +220,14 @@ void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler
 }
 
 void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler& scaler,
-             const Tone& tone, const android_ycbcr& dst) {
+             const Tone& tone, const android_ycbcr& dst, const bool narrowRange) {
     const unsigned width = scaler.width;
+    // BT.601, 8-bit integer coefficients (x256): full range (JFIF) or narrow range
+    // (luma 16..235, chroma 16..240)
+    const int yr = narrowRange ? 66 : 77, yg = narrowRange ? 129 : 150, yb = narrowRange ? 25 : 29;
+    const int yOffset = narrowRange ? 16 : 0;
+    const int ur = narrowRange ? -38 : -43, ug = narrowRange ? -74 : -85, ub = narrowRange ? 112 : 128;
+    const int vr = narrowRange ? 112 : 128, vg = narrowRange ? -94 : -107, vb = narrowRange ? -18 : -21;
     const uint16_t* const colR = scaler.colR.data();
     const uint16_t* const colB = scaler.colB.data();
     const size_t chromaStep = dst.chroma_step;
@@ -235,11 +261,11 @@ void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scale
                 const int g = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
                 const int b = tone.b[rowB[cb]];
 
-                lumaOut[x] = (77 * r + 150 * g + 29 * b + 128) >> 8;
+                lumaOut[x] = ((yr * r + yg * g + yb * b + 128) >> 8) + yOffset;
                 if (chromaRow && !(x & 1)) {
-                    // (no rounding term: +128 would take the largest value to 256)
-                    const uint8_t u = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
-                    const uint8_t v = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
+                    // (no rounding term: +128 would take the largest full range value to 256)
+                    const uint8_t u = ((ur * r + ug * g + ub * b) >> 8) + 128;
+                    const uint8_t v = ((vr * r + vg * g + vb * b) >> 8) + 128;
                     if (semiPlanar) {
                         chromaOut[x + cbFirst] = u;
                         chromaOut[x + (cbFirst ^ 1)] = v;

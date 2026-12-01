@@ -10,6 +10,7 @@
 #define FAILURE_DEBUG_PREFIX "Ef60Camera"
 
 #include <math.h>
+#include <string.h>
 
 #include <algorithm>
 #include <memory>
@@ -17,6 +18,7 @@
 #include <linux/media-bus-format.h>
 #include <linux/videodev2.h>
 
+#include <cutils/properties.h>
 #include <log/log.h>
 #include <system/camera_metadata.h>
 #include <ui/GraphicBufferMapper.h>
@@ -200,9 +202,18 @@ Ef60Camera::overrideStreamParams(const PixelFormat format,
 
     switch (format) {
     case PixelFormat::IMPLEMENTATION_DEFINED:
+        // EXPERIMENT debug.ef60.camera.yuv=1: 4:2:0 for every such stream (preview, the
+        // app's GLES input). Writing into a gralloc buffer is what a request costs - about
+        // 0.4 GB/s per thread into that memory, 19-21 ms for the 7.7 MB of a 1600x1200 RGBA
+        // picture (camperf4) - and 4:2:0 is 1.5 bytes per pixel instead of 4.
+        // Narrow range BT.601 (BT601_625): Mesa samples a YUV buffer as narrow range whatever
+        // its dataspace says, and so does the default colour conversion of an MDP5 plane.
         if (usageTest(usage, BufferUsage::VIDEO_ENCODER)) {
             return {PixelFormat::YCBCR_420_888, usageOr(usage, kExtraUsage),
                     Dataspace::JFIF, 8};
+        } else if (property_get_bool("debug.ef60.camera.yuv", false)) {
+            return {PixelFormat::YCBCR_420_888, usageOr(usage, kExtraUsage),
+                    Dataspace::BT601_625, 4};
         } else {
             return {PixelFormat::RGBA_8888, usageOr(usage, kExtraUsage),
                     Dataspace::UNKNOWN, 4};
@@ -245,6 +256,7 @@ bool Ef60Camera::configure(const CameraMetadata& sessionParams,
         si.size.height = streams->height;
         si.blobBufferSize = streams->bufferSize;
         si.format = halStreams->overrideFormat;
+        si.narrowRange = (halStreams->overrideDataSpace == Dataspace::BT601_625);
 
         if ((si.size.width > mGeometry.width) || (si.size.height > mGeometry.height) ||
                 (si.size.width & 1) || (si.size.height & 1)) {
@@ -505,6 +517,36 @@ CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
     return serializeCameraMetadataMap(m).value_or(CameraMetadata());
 }
 
+// Packed RAW10 colour bars in the sensor's Bayer order: white, yellow, cyan, green, magenta,
+// red, blue, black from left to right at 75 % (the classic bars); the lowest eighth of the
+// picture has them in reverse order, which shows the orientation.
+const uint8_t* Ef60Camera::testPattern(const uint32_t bytesPerLine) const {
+    const size_t size = size_t(bytesPerLine) * mGeometry.height;
+    if (mPattern.size() == size) {
+        return mPattern.data();
+    }
+    mPattern.assign(size, 0);
+
+    const uint8_t on = mGeometry.black + uint8_t((255 - mGeometry.black) * 3 / 4);
+    const uint8_t off = mGeometry.black;
+    // bit 2 = red, bit 1 = green, bit 0 = blue
+    static const uint8_t kBars[8] = {7, 6, 3, 2, 5, 4, 1, 0};
+
+    for (unsigned y = 0; y < mGeometry.height; ++y) {
+        uint8_t* const line = mPattern.data() + size_t(y) * bytesPerLine;
+        const bool reversed = y >= mGeometry.height - mGeometry.height / 8U;
+        for (unsigned x = 0; x < mGeometry.width; ++x) {
+            const unsigned bar = std::min(x * 8U / mGeometry.width, 7U);
+            const uint8_t colour = kBars[reversed ? (7 - bar) : bar];
+            const bool redColumn = (x & 1) == mGeometry.redX;
+            const bool redRow = (y & 1) == mGeometry.redY;
+            const uint8_t channel = (redColumn && redRow) ? 4 : ((!redColumn && !redRow) ? 1 : 2);
+            line[(x >> 2) * 5 + (x & 3)] = (colour & channel) ? on : off;
+        }
+    }
+    return mPattern.data();
+}
+
 bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
                             const CamssPipeline::Frame& frame,
                             const raw::Tone& tone) const {
@@ -541,7 +583,7 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
             return FAILURE(false);
         }
         t2 = monotonicNs();
-        raw::toYCbCr(frame.data, frame.bytesPerLine, si.scaler, tone, ycbcr);
+        raw::toYCbCr(frame.data, frame.bytesPerLine, si.scaler, tone, ycbcr, si.narrowRange);
     }
     const int64_t t3 = monotonicNs();
 
@@ -605,6 +647,12 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                           std::move(outputBuffers), std::move(delayedOutputBuffers));
     }
     mFirstFrame = false;
+    // Debug only (debug.ef60.camera.pattern=1, never set by the ROM): the sensor's picture
+    // is replaced by colour bars, so that what the display path does to known colours can
+    // be read off a screenshot. The sensor still runs; exposure control sees the bars.
+    if (property_get_bool("debug.ef60.camera.pattern", false)) {
+        frame.data = testPattern(frame.bytesPerLine);
+    }
     const int64_t frameReadyNs = monotonicNs();
 
     const raw::Stats stats = raw::measure(mGeometry, frame.data, frame.bytesPerLine);
@@ -706,7 +754,8 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                   mSensor.pipeline.sensorEntity, mPerf.requests,
                   (long long)((endNs - mPerf.startNs) / 1000000),
                   n * 1e9f / float(endNs - mPerf.startNs),
-                  frame.sequence - mPerf.firstSequence + 1,
+                  // (the driver's sequence starts again when the stream is restarted)
+                  uint32_t(std::max<int32_t>(int32_t(frame.sequence - mPerf.firstSequence), 0)) + 1,
                   mPerf.waitNs / n / 1e6f, mPerf.copyNs / n / 1e6f, mPerf.prepareNs / n / 1e6f,
                   mPerf.fillNs / n / 1e6f, mPerf.fenceNs / n / 1e6f, mPerf.lockNs / n / 1e6f,
                   mPerf.convertNs / n / 1e6f, mPerf.unlockNs / n / 1e6f,

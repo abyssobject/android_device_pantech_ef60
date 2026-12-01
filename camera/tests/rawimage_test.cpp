@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <vector>
 
 #include "RawImage.h"
@@ -54,8 +55,20 @@ int main() {
                 t = nowMs();
                 for (int i = 0; i < 10; ++i) toRGBA(raw.data(), s.bpl, scaler, tone, rgba.data(), stride);
                 const double ms = (nowMs() - t) / 10;
-                fprintf(stderr, "toRGBA %4ux%-4u from %ux%u: %6.2f ms = %5.2f ms/Mpixel\n", z.w, z.h,
-                        s.geo.width, s.geo.height, ms, ms / (z.w * z.h / 1e6));
+                // ... and thirty runs paced like camera frames: one conversion, then idle
+                // until the next 33 ms tick (cores go idle, the governor sees a light load)
+                double paced = 0;
+                for (int i = 0; i < 30; ++i) {
+                    const double start = nowMs();
+                    toRGBA(raw.data(), s.bpl, scaler, tone, rgba.data(), stride);
+                    const double took = nowMs() - start;
+                    paced += took;
+                    if (took < 33) usleep(useconds_t((33 - took) * 1000));
+                }
+                paced /= 30;
+                fprintf(stderr, "toRGBA %4ux%-4u from %ux%u: back to back %6.2f ms (%5.2f ms/Mpixel), "
+                        "one per 33 ms %6.2f ms\n", z.w, z.h, s.geo.width, s.geo.height, ms,
+                        ms / (z.w * z.h / 1e6), paced);
                 continue;
             }
             fwrite(rgba.data(), 1, rgba.size(), stdout);

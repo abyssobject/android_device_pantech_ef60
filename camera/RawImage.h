@@ -64,9 +64,12 @@ struct Scaler {
 void toRGBA(const uint8_t* data, uint32_t bytesPerLine, const Scaler& scaler,
             const Tone& tone, uint8_t* dst, size_t dstBytesPerLine);
 
-// 4:2:0, any chroma_step; BT.601 full range (JFIF)
+// 4:2:0, any chroma_step; BT.601, full range (JFIF: the JPEG path) or narrow range (what a
+// display or a GLES consumer expects of a camera stream: Mesa samples every YUV buffer as
+// narrow range, whatever its dataspace says - a full range stream came out 7 % too bright,
+// camyuv1, 2026-12-01)
 void toYCbCr(const uint8_t* data, uint32_t bytesPerLine, const Scaler& scaler,
-             const Tone& tone, const android_ycbcr& dst);
+             const Tone& tone, const android_ycbcr& dst, bool narrowRange = false);
 
 }  // namespace raw
 }  // namespace implementation

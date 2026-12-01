@@ -77,6 +77,7 @@ private:
         int32_t id;
         uint32_t blobBufferSize;
         PixelFormat format;
+        bool narrowRange;       // 4:2:0 stream for a display/GLES consumer (BT601_625)
         Rect<uint16_t> size;
         raw::Scaler scaler;
     };
@@ -139,7 +140,7 @@ private:
         int64_t fillNs = 0;     // converting into the output buffers, made of:
         int64_t fenceNs = 0;    //   waiting for the buffer's acquire fence
         int64_t lockNs = 0;     //   mapping it
-        int64_t convertNs = 0;  //   the conversion itself
+        int64_t convertNs = 0;  //   the conversion (computing and writing into the buffer)
         int64_t unlockNs = 0;   //   unmapping it
         uint64_t pixels = 0;    // output pixels written
         uint32_t buffers = 0;
@@ -147,6 +148,10 @@ private:
         uint32_t firstSequence = 0;
     };
     mutable Perf mPerf;         // (fillBuffer() is const)
+
+    // debug.ef60.camera.pattern: colour bars instead of the sensor's picture
+    const uint8_t* testPattern(uint32_t bytesPerLine) const;
+    mutable std::vector<uint8_t> mPattern;
 };
 
 }  // namespace hw
