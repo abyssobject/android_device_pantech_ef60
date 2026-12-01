@@ -136,12 +136,17 @@ private:
         int64_t waitNs = 0;     // waiting for the sensor's frame
         int64_t copyNs = 0;     // copying it out of the V4L2 buffer
         int64_t prepareNs = 0;  // statistics, AE/AWB, result metadata
-        int64_t fillNs = 0;     // converting into the output buffers
+        int64_t fillNs = 0;     // converting into the output buffers, made of:
+        int64_t fenceNs = 0;    //   waiting for the buffer's acquire fence
+        int64_t lockNs = 0;     //   mapping it
+        int64_t convertNs = 0;  //   the conversion itself
+        int64_t unlockNs = 0;   //   unmapping it
         uint64_t pixels = 0;    // output pixels written
         uint32_t buffers = 0;
         uint32_t requests = 0;
         uint32_t firstSequence = 0;
-    } mPerf;
+    };
+    mutable Perf mPerf;         // (fillBuffer() is const)
 };
 
 }  // namespace hw

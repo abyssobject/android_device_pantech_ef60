@@ -513,9 +513,12 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
     const uint32_t usage = static_cast<uint32_t>(BufferUsage::CPU_WRITE_OFTEN);
     const ::android::Rect bounds(si.size.width, si.size.height);
 
+    const int64_t t0 = monotonicNs();
     if (!csb->waitAcquireFence(kFenceTimeoutMs)) {
         return FAILURE(false);
     }
+    const int64_t t1 = monotonicNs();
+    int64_t t2;
 
     if (si.format == PixelFormat::RGBA_8888) {
         size_t bytesPerLine = si.size.width * 4U;
@@ -529,6 +532,7 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
         if (gbm.lock(buffer, usage, bounds, &mem) != NO_ERROR) {
             return FAILURE(false);
         }
+        t2 = monotonicNs();
         raw::toRGBA(frame.data, frame.bytesPerLine, si.scaler, tone,
                     static_cast<uint8_t*>(mem), bytesPerLine);
     } else {
@@ -536,10 +540,17 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
         if (gbm.lockYCbCr(buffer, usage, bounds, &ycbcr) != NO_ERROR) {
             return FAILURE(false);
         }
+        t2 = monotonicNs();
         raw::toYCbCr(frame.data, frame.bytesPerLine, si.scaler, tone, ycbcr);
     }
+    const int64_t t3 = monotonicNs();
 
     LOG_ALWAYS_FATAL_IF(gbm.unlock(buffer) != NO_ERROR);
+    const int64_t t4 = monotonicNs();
+    mPerf.fenceNs += t1 - t0;
+    mPerf.lockNs += t2 - t1;
+    mPerf.convertNs += t3 - t2;
+    mPerf.unlockNs += t4 - t3;
     return true;
 }
 
@@ -690,13 +701,16 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
         if (++mPerf.requests >= kPerfRequests) {
             const float n = mPerf.requests;
             ALOGI("perf %s: %u requests in %lld ms (%.1f fps, %u sensor frames), per request: "
-                  "wait %.1f copy %.1f prepare %.1f fill %.1f ms, %.1f buffers, %.2f Mpixel",
+                  "wait %.1f copy %.1f prepare %.1f fill %.1f ms (fence %.1f lock %.1f "
+                  "convert %.1f unlock %.1f), %.1f buffers, %.2f Mpixel",
                   mSensor.pipeline.sensorEntity, mPerf.requests,
                   (long long)((endNs - mPerf.startNs) / 1000000),
                   n * 1e9f / float(endNs - mPerf.startNs),
                   frame.sequence - mPerf.firstSequence + 1,
                   mPerf.waitNs / n / 1e6f, mPerf.copyNs / n / 1e6f, mPerf.prepareNs / n / 1e6f,
-                  mPerf.fillNs / n / 1e6f, mPerf.buffers / n, mPerf.pixels / n / 1e6f);
+                  mPerf.fillNs / n / 1e6f, mPerf.fenceNs / n / 1e6f, mPerf.lockNs / n / 1e6f,
+                  mPerf.convertNs / n / 1e6f, mPerf.unlockNs / n / 1e6f,
+                  mPerf.buffers / n, mPerf.pixels / n / 1e6f);
             mPerf = Perf();
             mPerf.lastEndNs = endNs;
         }
