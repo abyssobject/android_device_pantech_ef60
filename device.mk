@@ -287,6 +287,13 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.v4l2_codec2.encode_concurrent_instances=1 \
     debug.stagefright.c2-poolmask=0xfc0000
 
+# Encoder input surfaces (video recording, screen recording): with only AIDL Codec2 stores and no
+# OMX service, MediaCodec.createPersistentInputSurface() fell back to OMX and failed ("Failed to
+# connect to OMX to create persistent input surface"; the camera app could not record). -1 = use
+# the Codec2 input surface of the first store that offers one (the software store).
+PRODUCT_VENDOR_PROPERTIES += \
+    debug.stagefright.c2inputsurface=-1
+
 # Firmware (modem/wcnss/adsp/a330 microcode) from the stock firmware partitions / vendor_pantech
 $(call inherit-product-if-exists, vendor/pantech/ef60-mainline/ef60-mainline-vendor.mk)
 
