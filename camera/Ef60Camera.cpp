@@ -90,8 +90,11 @@ constexpr float kAwbMaxGain = 4.0f;
 
 // Keep below kFatalDeadlineMs of CameraDeviceSession.cpp: a flush waits for the
 // request in progress.
-constexpr int kFirstFrameTimeoutMs = 2000;  // sensor power-up and stream start
+// (two attempts of at most this long each, plus the restart, stay below it)
+constexpr int kFirstFrameTimeoutMs = 1000;  // sensor power-up and stream start
 constexpr int kFrameTimeoutMs = 500;
+constexpr int kCaptureAttempts = 2;
+constexpr useconds_t kRestartPauseUs = 150000;  // rails and reset settle before the next power-up
 constexpr unsigned kFenceTimeoutMs = 100;
 
 // All sizes fit into the sensor image; other aspect ratios are centre crops.
@@ -550,10 +553,28 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     // The newest frame of the sensor, waiting for one if needed: the sensor's
     // 30 fps pace the requests, and frames that arrive while a request is being
     // processed are dropped here.
+    // A sensor that does not start, or stops delivering, gets one more chance
+    // with a full power cycle (pipeline closed and opened again). Seen with the
+    // front sensor when it is switched on again seconds after it was switched
+    // off: no answer on the control bus, or streaming without frames (p44,
+    // 2026-12-01: 2 of 4 recordings failed with a "serious device error").
     CamssPipeline::Frame frame;
-    if (!startStreaming() ||
-            !mPipeline.acquireNewestFrame(
-                &frame, mFirstFrame ? kFirstFrameTimeoutMs : kFrameTimeoutMs)) {
+    bool haveFrame = false;
+    for (int attempt = 0; (attempt < kCaptureAttempts) && !haveFrame; ++attempt) {
+        if (attempt > 0) {
+            ALOGW("%s: no frame from %s, restarting the sensor", __func__,
+                  mSensor.pipeline.sensorEntity);
+            mPipeline.close();
+            usleep(kRestartPauseUs);
+            if (!mPipeline.open(mSensor.pipeline)) {
+                break;
+            }
+        }
+        haveFrame = startStreaming() &&
+            mPipeline.acquireNewestFrame(
+                &frame, mFirstFrame ? kFirstFrameTimeoutMs : kFrameTimeoutMs);
+    }
+    if (!haveFrame) {
         for (CachedStreamBuffer* const csb : csbs) {
             LOG_ALWAYS_FATAL_IF(!csb);
             outputBuffers.push_back(csb->finish(false));
