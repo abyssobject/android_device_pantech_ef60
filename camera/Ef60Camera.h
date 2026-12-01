@@ -156,6 +156,8 @@ private:
         int64_t lockNs = 0;     //   mapping it
         int64_t convertNs = 0;  //   the conversion (computing and writing into the buffer)
         int64_t unlockNs = 0;   //   unmapping it
+        int64_t streamConvertNs[4] = {};    // conversion time per stream
+        uint32_t streamBuffers[4] = {};
         uint64_t pixels = 0;    // output pixels written
         uint32_t buffers = 0;
         uint32_t requests = 0;

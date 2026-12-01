@@ -122,16 +122,20 @@ int64_t monotonicNs() {
 
 // All sizes fit into the sensor image; other aspect ratios are centre crops.
 // 176x144 is the "low" camcorder profile of media_profiles_V1_0.xml.
+// (1600x1200 is a JPEG size only, see kRearStillResolutions: as a preview it cost 19-21 ms
+// per frame to write, and with the 1280x720 stream of a recording 46-58 ms - 15 fps - while
+// the camera app shows the preview on 786x1047 pixels of the panel)
 const Rect<uint16_t> kRearResolutions[] = {
-    {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1280, 960}, {1600, 1200},
+    {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1280, 960},
 };
 const Rect<uint16_t> kFrontResolutions[] = {
     {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1920, 1080},
 };
-// JPEG only, taken in the IMX135's full resolution mode (4208x3120, 24 fps): the
-// whole sensor and the 8 megapixel size of the same 4:3 shape.
+// JPEG only. 1600x1200 comes from the streaming mode's frame; the larger ones are
+// taken in the IMX135's full resolution mode (4208x3120, 24 fps): the whole sensor
+// and the 8 megapixel size of the same 4:3 shape.
 const Rect<uint16_t> kRearStillResolutions[] = {
-    {3264, 2448}, {4208, 3120},
+    {1600, 1200}, {3264, 2448}, {4208, 3120},
 };
 const Rect<uint16_t> kThumbnailSizes[] = {
     {0, 0}, {160, 120}, {320, 180}, {320, 240},
@@ -644,6 +648,12 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
     mPerf.lockNs += t2 - t1;
     mPerf.convertNs += t3 - t2;
     mPerf.unlockNs += t4 - t3;
+    // per stream (the first four of the configuration)
+    const size_t streamIndex = &si - mStreams.data();
+    if (streamIndex < 4) {
+        mPerf.streamConvertNs[streamIndex] += t3 - t2;
+        mPerf.streamBuffers[streamIndex]++;
+    }
     return true;
 }
 
@@ -937,6 +947,14 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                   mPerf.fillNs / n / 1e6f, mPerf.fenceNs / n / 1e6f, mPerf.lockNs / n / 1e6f,
                   mPerf.convertNs / n / 1e6f, mPerf.unlockNs / n / 1e6f,
                   mPerf.buffers / n, mPerf.pixels / n / 1e6f);
+            for (size_t i = 0; (i < 4) && (i < mStreams.size()); ++i) {
+                if (mPerf.streamBuffers[i]) {
+                    ALOGI("perf   stream %zu %ux%u format 0x%x: %u buffers, convert %.1f ms each", i,
+                          mStreams[i].size.width, mStreams[i].size.height,
+                          static_cast<unsigned>(mStreams[i].format), mPerf.streamBuffers[i],
+                          mPerf.streamConvertNs[i] / 1e6f / mPerf.streamBuffers[i]);
+                }
+            }
             mPerf = Perf();
             mPerf.lastEndNs = endNs;
         }
