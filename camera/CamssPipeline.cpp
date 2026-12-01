@@ -277,7 +277,7 @@ bool CamssPipeline::open(const Config& cfg) {
 
     struct v4l2_requestbuffers rb;
     memset(&rb, 0, sizeof(rb));
-    rb.count = kNumBuffers;
+    rb.count = cfg.numBuffers ? cfg.numBuffers : kNumBuffers;
     rb.type = kBufType;
     rb.memory = V4L2_MEMORY_MMAP;
     if ((ioctl(mVideoFd.get(), VIDIOC_REQBUFS, &rb) < 0) || (rb.count < 2)) {

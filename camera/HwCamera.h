@@ -112,9 +112,13 @@ struct HwCamera {
     virtual uint32_t getAvailableCapabilitiesBitmap() const;
     virtual Span<const PixelFormat> getSupportedPixelFormats() const = 0;
     virtual Span<const Rect<uint16_t>> getSupportedResolutions() const = 0;
+    // more sizes for BLOB (JPEG) streams only: stills taken in a sensor mode of their own
+    virtual Span<const Rect<uint16_t>> getSupportedStillResolutions() const;
     virtual float getMaxDigitalZoom() const;
     virtual int64_t getMinFrameDurationNs() const = 0;
     virtual int64_t getStallFrameDurationNs() const = 0;
+    // of the still resolutions (the sensor changes its mode and back)
+    virtual int64_t getStillStallDurationNs() const { return getStallFrameDurationNs(); }
     virtual int32_t getSensorOrientation() const = 0;
     virtual Rect<uint16_t> getSensorSize() const = 0;
     virtual std::pair<float, float> getSensorPhysicalSize() const = 0;  // mm

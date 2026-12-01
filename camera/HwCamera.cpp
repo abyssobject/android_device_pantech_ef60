@@ -68,6 +68,10 @@ std::pair<int, int> HwCamera::getSupportedFlashStrength() const {
     return {0, 0};
 }
 
+Span<const Rect<uint16_t>> HwCamera::getSupportedStillResolutions() const {
+    return {};
+}
+
 int32_t HwCamera::getJpegMaxSize() const {
     const Rect<uint16_t> size = getSensorSize();
     return int32_t(size.width) * int32_t(size.height) + sizeof(camera3_jpeg_blob);

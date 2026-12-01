@@ -54,6 +54,12 @@ struct Ef60Camera::Sensor {
     float aperture;
     float physicalWidth, physicalHeight;    // mm
     Span<const Rect<uint16_t>> resolutions;
+    // Full resolution mode, used for one frame when a JPEG larger than the
+    // streaming mode is asked for (stillWidth 0: the sensor has none)
+    uint32_t stillWidth, stillHeight;
+    int32_t stillMaxExposureLines;
+    double stillLineTimeNs;
+    Span<const Rect<uint16_t>> stillResolutions;    // JPEG sizes taken in that mode
 };
 
 namespace {
@@ -100,6 +106,14 @@ constexpr useconds_t kRestartPauseUs = 150000;  // rails and reset settle before
 constexpr unsigned kFenceTimeoutMs = 100;
 constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many requests
 
+// Still mode (a JPEG larger than the streaming mode): two V4L2 buffers of
+// 16.4 MB instead of four, the third frame after the mode change is the one
+// taken, and the whole detour is announced as the stall of those sizes (measured
+// on the device: see the "still" log line).
+constexpr uint32_t kStillBuffers = 2;
+constexpr int kStillSkipFrames = 2;
+constexpr int64_t kStillStallNs = 1500000000;
+
 int64_t monotonicNs() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -113,6 +127,11 @@ const Rect<uint16_t> kRearResolutions[] = {
 };
 const Rect<uint16_t> kFrontResolutions[] = {
     {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1920, 1080},
+};
+// JPEG only, taken in the IMX135's full resolution mode (4208x3120, 24 fps): the
+// whole sensor and the 8 megapixel size of the same 4:3 shape.
+const Rect<uint16_t> kRearStillResolutions[] = {
+    {3264, 2448}, {4208, 3120},
 };
 const Rect<uint16_t> kThumbnailSizes[] = {
     {0, 0}, {160, 120}, {320, 180}, {320, 240},
@@ -139,6 +158,11 @@ const Ef60Camera::Sensor kSensors[] = {
         .focalLength = 4.24f, .aperture = 2.2f,
         .physicalWidth = 4.71f, .physicalHeight = 3.49f,    // 1.12 um pixels
         .resolutions = kRearResolutions,
+        // the driver's second mode: frame length 3276 lines, pixel rate 359.68 MHz
+        .stillWidth = 4208, .stillHeight = 3120,
+        .stillMaxExposureLines = 3272,
+        .stillLineTimeNs = 4572 / 359.68e6 * 1e9,
+        .stillResolutions = kRearStillResolutions,
     },
     {   // Ef60Camera::kFront: Samsung S5K6B2YX
         .pipeline = {
@@ -183,6 +207,9 @@ Ef60Camera::Ef60Camera(const Id id)
         : mSensor(kSensors[id])
         , mGeometry{uint16_t(mSensor.pipeline.width), uint16_t(mSensor.pipeline.height),
                     mSensor.redX, mSensor.redY, uint8_t(mSensor.blackLevel >> 2)}
+        // (the driver declares the same Bayer order for both modes)
+        , mStillGeometry{uint16_t(mSensor.stillWidth), uint16_t(mSensor.stillHeight),
+                         mSensor.redX, mSensor.redY, uint8_t(mSensor.blackLevel >> 2)}
         , mLines(mSensor.maxExposureLines / 4)
         , mAeState(ANDROID_CONTROL_AE_STATE_SEARCHING)
         , mAwbState(ANDROID_CONTROL_AWB_STATE_SEARCHING) {}
@@ -258,12 +285,17 @@ bool Ef60Camera::configure(const CameraMetadata& sessionParams,
         si.format = halStreams->overrideFormat;
         si.narrowRange = (halStreams->overrideDataSpace == Dataspace::BT601_625);
 
-        if ((si.size.width > mGeometry.width) || (si.size.height > mGeometry.height) ||
+        // A JPEG larger than the streaming mode is taken in the still mode
+        si.still = (si.format == PixelFormat::BLOB) && (mStillGeometry.width > 0) &&
+                   ((si.size.width > mGeometry.width) || (si.size.height > mGeometry.height));
+        const raw::Geometry& geo = si.still ? mStillGeometry : mGeometry;
+
+        if ((si.size.width > geo.width) || (si.size.height > geo.height) ||
                 (si.size.width & 1) || (si.size.height & 1)) {
             return FAILURE_V(false, "stream %d: unsupported size %ux%u", si.id,
                              si.size.width, si.size.height);
         }
-        si.scaler = raw::Scaler(mGeometry, si.size.width, si.size.height);
+        si.scaler = raw::Scaler(geo, si.size.width, si.size.height);
     }
 
     {
@@ -520,26 +552,27 @@ CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
 // Packed RAW10 colour bars in the sensor's Bayer order: white, yellow, cyan, green, magenta,
 // red, blue, black from left to right at 75 % (the classic bars); the lowest eighth of the
 // picture has them in reverse order, which shows the orientation.
-const uint8_t* Ef60Camera::testPattern(const uint32_t bytesPerLine) const {
-    const size_t size = size_t(bytesPerLine) * mGeometry.height;
+const uint8_t* Ef60Camera::testPattern(const raw::Geometry& geo,
+                                       const uint32_t bytesPerLine) const {
+    const size_t size = size_t(bytesPerLine) * geo.height;
     if (mPattern.size() == size) {
-        return mPattern.data();
+        return mPattern.data();     // (the two modes differ in size)
     }
     mPattern.assign(size, 0);
 
-    const uint8_t on = mGeometry.black + uint8_t((255 - mGeometry.black) * 3 / 4);
-    const uint8_t off = mGeometry.black;
+    const uint8_t on = geo.black + uint8_t((255 - geo.black) * 3 / 4);
+    const uint8_t off = geo.black;
     // bit 2 = red, bit 1 = green, bit 0 = blue
     static const uint8_t kBars[8] = {7, 6, 3, 2, 5, 4, 1, 0};
 
-    for (unsigned y = 0; y < mGeometry.height; ++y) {
+    for (unsigned y = 0; y < geo.height; ++y) {
         uint8_t* const line = mPattern.data() + size_t(y) * bytesPerLine;
-        const bool reversed = y >= mGeometry.height - mGeometry.height / 8U;
-        for (unsigned x = 0; x < mGeometry.width; ++x) {
-            const unsigned bar = std::min(x * 8U / mGeometry.width, 7U);
+        const bool reversed = y >= geo.height - geo.height / 8U;
+        for (unsigned x = 0; x < geo.width; ++x) {
+            const unsigned bar = std::min(x * 8U / geo.width, 7U);
             const uint8_t colour = kBars[reversed ? (7 - bar) : bar];
-            const bool redColumn = (x & 1) == mGeometry.redX;
-            const bool redRow = (y & 1) == mGeometry.redY;
+            const bool redColumn = (x & 1) == geo.redX;
+            const bool redRow = (y & 1) == geo.redY;
             const uint8_t channel = (redColumn && redRow) ? 4 : ((!redColumn && !redRow) ? 1 : 2);
             line[(x >> 2) * 5 + (x & 3)] = (colour & channel) ? on : off;
         }
@@ -547,7 +580,25 @@ const uint8_t* Ef60Camera::testPattern(const uint32_t bytesPerLine) const {
     return mPattern.data();
 }
 
+// The stream of a buffer: cached in the buffer after the first lookup
+const Ef60Camera::StreamInfo* Ef60Camera::streamInfoOf(CachedStreamBuffer* const csb) const {
+    const StreamInfo* si = csb->getStreamInfo<StreamInfo>();
+    if (!si) {
+        const int32_t id = csb->getStreamId();
+        const auto sii = std::find_if(mStreams.begin(), mStreams.end(),
+                                      [id](const StreamInfo& s){ return id == s.id; });
+        if (sii == mStreams.end()) {
+            ALOGE("%s:%d: could not find stream=%d in the cache", __func__, __LINE__, id);
+            return nullptr;
+        }
+        si = &*sii;
+        csb->setStreamInfo(si);
+    }
+    return si;
+}
+
 bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
+                            const raw::Scaler& scaler,
                             const CamssPipeline::Frame& frame,
                             const raw::Tone& tone) const {
     GraphicBufferMapper& gbm = GraphicBufferMapper::get();
@@ -575,7 +626,7 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
             return FAILURE(false);
         }
         t2 = monotonicNs();
-        raw::toRGBA(frame.data, frame.bytesPerLine, si.scaler, tone,
+        raw::toRGBA(frame.data, frame.bytesPerLine, scaler, tone,
                     static_cast<uint8_t*>(mem), bytesPerLine);
     } else {
         android_ycbcr ycbcr;
@@ -583,7 +634,7 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
             return FAILURE(false);
         }
         t2 = monotonicNs();
-        raw::toYCbCr(frame.data, frame.bytesPerLine, si.scaler, tone, ycbcr, si.narrowRange);
+        raw::toYCbCr(frame.data, frame.bytesPerLine, scaler, tone, ycbcr, si.narrowRange);
     }
     const int64_t t3 = monotonicNs();
 
@@ -594,6 +645,161 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
     mPerf.convertNs += t3 - t2;
     mPerf.unlockNs += t4 - t3;
     return true;
+}
+
+// The output buffers of one request from one raw frame. stillFrame: the frame is
+// of the still mode (every stream is scaled from that geometry then).
+void Ef60Camera::fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline::Frame& frame,
+                             const bool stillFrame, const raw::Tone& tone,
+                             const CameraMetadata& resultMetadata,
+                             std::vector<StreamBuffer>* const outputBuffers,
+                             std::vector<DelayedStreamBuffer>* const delayedOutputBuffers,
+                             uint64_t* const pixels) const {
+    for (CachedStreamBuffer* const csb : csbs) {
+        LOG_ALWAYS_FATAL_IF(!csb);  // otherwise mNumBuffersInFlight will be hard
+
+        const StreamInfo* const si = streamInfoOf(csb);
+        if (!si || (si->still && !stillFrame)) {
+            outputBuffers->push_back(csb->finish(false));
+            continue;
+        }
+        *pixels += uint64_t(si->size.width) * si->size.height;
+
+        // a stream of the streaming mode in a still request: scaled from the still frame
+        raw::Scaler stillScaler;
+        if (stillFrame && !si->still) {
+            stillScaler = raw::Scaler(mStillGeometry, si->size.width, si->size.height);
+        }
+        const raw::Scaler& scaler = (stillFrame && !si->still) ? stillScaler : si->scaler;
+
+        if (si->format == PixelFormat::BLOB) {
+            // YCbCr 4:2:0 now, while the raw frame is here; the slow JPEG
+            // encoding runs on the session's delayed thread
+            const Rect<uint16_t> imageSize = si->size;
+            auto image = std::make_shared<std::vector<uint8_t>>(
+                yuv::NV21size(imageSize.width, imageSize.height));
+            const android_ycbcr imageYcbcr =
+                yuv::NV21init(imageSize.width, imageSize.height, image->data());
+            raw::toYCbCr(frame.data, frame.bytesPerLine, scaler, tone, imageYcbcr);
+
+            const size_t jpegBufferSize = si->blobBufferSize;
+            delayedOutputBuffers->push_back([image, imageYcbcr, csb, imageSize, jpegBufferSize,
+                                             metadata = resultMetadata]
+                                            (const bool ok) -> StreamBuffer {
+                return csb->finish(ok && csb->waitAcquireFence(kFenceTimeoutMs) &&
+                                   compressJpeg(imageSize, imageYcbcr, metadata,
+                                                csb->getBuffer(), jpegBufferSize));
+            });
+        } else {
+            outputBuffers->push_back(csb->finish(fillBuffer(csb, *si, scaler, frame, tone)));
+        }
+    }
+}
+
+// A request with a JPEG larger than the streaming mode. The sensor is restarted
+// in its full resolution mode with the exposure time and gain of the preview,
+// the third frame is taken (the first ones of a mode are not trusted), every
+// buffer of the request is made from it, and the streaming mode comes back.
+// The preview stands still for about a second.
+std::tuple<int64_t, int64_t, CameraMetadata,
+           std::vector<StreamBuffer>, std::vector<DelayedStreamBuffer>>
+Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
+    std::vector<StreamBuffer> outputBuffers;
+    std::vector<DelayedStreamBuffer> delayedOutputBuffers;
+    outputBuffers.reserve(csbs.size());
+    const int64_t startNs = monotonicNs();
+
+    // what the preview runs with right now, as a time
+    const int32_t previewLines = mLines;
+    const int64_t exposureNs = llround(previewLines * mSensor.lineTimeNs);
+    const int32_t stillLines = std::clamp<int32_t>(
+        lround(exposureNs / mSensor.stillLineTimeNs), 1, mSensor.stillMaxExposureLines);
+
+    CamssPipeline::Config cfg = mSensor.pipeline;
+    cfg.width = mSensor.stillWidth;
+    cfg.height = mSensor.stillHeight;
+    cfg.numBuffers = kStillBuffers;
+
+    CamssPipeline::Frame frame;
+    bool haveFrame = false;
+    for (int attempt = 0; (attempt < kCaptureAttempts) && !haveFrame; ++attempt) {
+        mPipeline.close();
+        usleep(kRestartPauseUs);
+        if (!mPipeline.open(cfg)) {
+            break;
+        }
+        // (the driver programs the control values at the stream start)
+        mPipeline.setSensorControl(V4L2_CID_EXPOSURE, stillLines);
+        if (mSensor.maxGainCode > 0) {
+            mPipeline.setSensorControl(V4L2_CID_ANALOGUE_GAIN, mGainCode);
+        }
+        haveFrame = mPipeline.start();
+        for (int i = 0; haveFrame && (i <= kStillSkipFrames); ++i) {
+            haveFrame = mPipeline.acquireNewestFrame(
+                &frame, (i == 0) ? kFirstFrameTimeoutMs : kFrameTimeoutMs);
+        }
+        if (!haveFrame) {
+            ALOGW("%s: no still frame from %s (attempt %d)", __func__,
+                  mSensor.pipeline.sensorEntity, attempt + 1);
+        }
+    }
+    const int64_t frameNs = monotonicNs();
+
+    CameraMetadata resultMetadata;
+    if (haveFrame) {
+        if (property_get_bool("debug.ef60.camera.pattern", false)) {
+            frame.data = testPattern(mStillGeometry, frame.bytesPerLine);
+        }
+
+        mShutterTimestampNs = std::max<int64_t>(
+            frame.timestampNs - llround(mSensor.stillHeight * mSensor.stillLineTimeNs) -
+                exposureNs,
+            mShutterTimestampNs + 1);
+
+        // white balance as the preview has it; exposure and gain are the preview's
+        const float wbScale = 1.0f / std::min({mWbR, mWbB, 1.0f});
+        const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
+        raw::Tone tone;
+        tone.set(mStillGeometry.black, wbGains[0], wbGains[1], wbGains[2]);
+        resultMetadata = makeResultMetadata({previewLines, mGainCode, 0}, wbGains);
+
+        uint64_t pixels = 0;
+        fillBuffers(csbs, frame, true, tone, resultMetadata,
+                    &outputBuffers, &delayedOutputBuffers, &pixels);
+        mPipeline.releaseFrame(frame);
+    } else {
+        for (CachedStreamBuffer* const csb : csbs) {
+            LOG_ALWAYS_FATAL_IF(!csb);
+            outputBuffers.push_back(csb->finish(false));
+        }
+    }
+    const int64_t filledNs = monotonicNs();
+
+    // Back to the streaming mode; the next request starts the stream (and gets
+    // the long first-frame timeout). When that fails the requests fail, as after
+    // any sensor that does not start.
+    mPipeline.close();
+    usleep(kRestartPauseUs);
+    if (!mPipeline.open(mSensor.pipeline)) {
+        ALOGE("%s: %s did not come back to the streaming mode", __func__,
+              mSensor.pipeline.sensorEntity);
+    }
+    mFirstFrame = true;
+
+    ALOGI("still %s: %ux%u frame %s, mode change + frame %lld ms, buffers %lld ms, back %lld ms "
+          "(exposure %d lines of the still mode = %lld us, gain code %d)",
+          mSensor.pipeline.sensorEntity, mSensor.stillWidth, mSensor.stillHeight,
+          haveFrame ? "taken" : "NOT taken", (long long)((frameNs - startNs) / 1000000),
+          (long long)((filledNs - frameNs) / 1000000),
+          (long long)((monotonicNs() - filledNs) / 1000000), stillLines,
+          (long long)(exposureNs / 1000), mGainCode);
+
+    if (!haveFrame) {
+        return make_tuple(FAILURE(int64_t(-1)), int64_t(0), CameraMetadata(),
+                          std::move(outputBuffers), std::move(delayedOutputBuffers));
+    }
+    return make_tuple(int64_t(1), exposureNs, std::move(resultMetadata),
+                      std::move(outputBuffers), std::move(delayedOutputBuffers));
 }
 
 std::tuple<int64_t, int64_t, CameraMetadata,
@@ -608,6 +814,15 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
 
     if (!metadataUpdate.metadata.empty()) {
         applySettings(metadataUpdate);
+    }
+
+    // A JPEG larger than the streaming mode: this request's frame comes from the
+    // sensor's still mode
+    for (CachedStreamBuffer* const csb : csbs) {
+        const StreamInfo* const si = csb ? streamInfoOf(csb) : nullptr;
+        if (si && si->still) {
+            return processStillRequest(csbs);
+        }
     }
 
     // The newest frame of the sensor, waiting for one if needed: the sensor's
@@ -651,7 +866,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     // is replaced by colour bars, so that what the display path does to known colours can
     // be read off a screenshot. The sensor still runs; exposure control sees the bars.
     if (property_get_bool("debug.ef60.camera.pattern", false)) {
-        frame.data = testPattern(frame.bytesPerLine);
+        frame.data = testPattern(mGeometry, frame.bytesPerLine);
     }
     const int64_t frameReadyNs = monotonicNs();
 
@@ -684,46 +899,8 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     const int64_t fillStartNs = monotonicNs();
     uint64_t pixels = 0;
 
-    for (CachedStreamBuffer* const csb : csbs) {
-        LOG_ALWAYS_FATAL_IF(!csb);  // otherwise mNumBuffersInFlight will be hard
-
-        const StreamInfo* si = csb->getStreamInfo<StreamInfo>();
-        if (!si) {
-            const int32_t id = csb->getStreamId();
-            const auto sii = std::find_if(mStreams.begin(), mStreams.end(),
-                                          [id](const StreamInfo& s){ return id == s.id; });
-            if (sii == mStreams.end()) {
-                ALOGE("%s:%d: could not find stream=%d in the cache", __func__, __LINE__, id);
-                outputBuffers.push_back(csb->finish(false));
-                continue;
-            }
-            si = &*sii;
-            csb->setStreamInfo(si);
-        }
-        pixels += uint64_t(si->size.width) * si->size.height;
-
-        if (si->format == PixelFormat::BLOB) {
-            // YCbCr 4:2:0 now, while the raw frame is here; the slow JPEG
-            // encoding runs on the session's delayed thread
-            const Rect<uint16_t> imageSize = si->size;
-            auto image = std::make_shared<std::vector<uint8_t>>(
-                yuv::NV21size(imageSize.width, imageSize.height));
-            const android_ycbcr imageYcbcr =
-                yuv::NV21init(imageSize.width, imageSize.height, image->data());
-            raw::toYCbCr(frame.data, frame.bytesPerLine, si->scaler, tone, imageYcbcr);
-
-            const size_t jpegBufferSize = si->blobBufferSize;
-            delayedOutputBuffers.push_back([image, imageYcbcr, csb, imageSize, jpegBufferSize,
-                                            metadata = resultMetadata]
-                                           (const bool ok) -> StreamBuffer {
-                return csb->finish(ok && csb->waitAcquireFence(kFenceTimeoutMs) &&
-                                   compressJpeg(imageSize, imageYcbcr, metadata,
-                                                csb->getBuffer(), jpegBufferSize));
-            });
-        } else {
-            outputBuffers.push_back(csb->finish(fillBuffer(csb, *si, frame, tone)));
-        }
-    }
+    fillBuffers(csbs, frame, false, tone, resultMetadata,
+                &outputBuffers, &delayedOutputBuffers, &pixels);
 
     mPipeline.releaseFrame(frame);
 
@@ -828,6 +1005,14 @@ Span<const Rect<uint16_t>> Ef60Camera::getSupportedResolutions() const {
     return mSensor.resolutions;
 }
 
+Span<const Rect<uint16_t>> Ef60Camera::getSupportedStillResolutions() const {
+    return mSensor.stillResolutions;
+}
+
+int64_t Ef60Camera::getStillStallDurationNs() const {
+    return kStillStallNs;
+}
+
 int64_t Ef60Camera::getMinFrameDurationNs() const {
     return kFrameDurationNs;
 }
@@ -841,6 +1026,11 @@ int32_t Ef60Camera::getSensorOrientation() const {
 }
 
 Rect<uint16_t> Ef60Camera::getSensorSize() const {
+    // the whole pixel array when there is a full resolution mode (the streaming
+    // mode of the IMX135 is that array binned 2x2)
+    if (mStillGeometry.width > 0) {
+        return {mStillGeometry.width, mStillGeometry.height};
+    }
     return {mGeometry.width, mGeometry.height};
 }
 

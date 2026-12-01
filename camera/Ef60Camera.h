@@ -55,8 +55,10 @@ struct Ef60Camera : public HwCamera {
     std::tuple<int32_t, int32_t, int32_t> getMaxNumOutputStreams() const override;
     Span<const PixelFormat> getSupportedPixelFormats() const override;
     Span<const Rect<uint16_t>> getSupportedResolutions() const override;
+    Span<const Rect<uint16_t>> getSupportedStillResolutions() const override;
     int64_t getMinFrameDurationNs() const override;
     int64_t getStallFrameDurationNs() const override;
+    int64_t getStillStallDurationNs() const override;
     int32_t getSensorOrientation() const override;
     Rect<uint16_t> getSensorSize() const override;
     std::pair<float, float> getSensorPhysicalSize() const override;
@@ -78,8 +80,9 @@ private:
         uint32_t blobBufferSize;
         PixelFormat format;
         bool narrowRange;       // 4:2:0 stream for a display/GLES consumer (BT601_625)
+        bool still;             // JPEG larger than the streaming mode: taken in the still mode
         Rect<uint16_t> size;
-        raw::Scaler scaler;
+        raw::Scaler scaler;     // from the streaming mode's frame (still: from the still mode's)
     };
 
     // an exposure setting and the first frame it shows in
@@ -95,13 +98,24 @@ private:
     void runAutoExposure(const raw::Stats& stats, const float wbGains[3], uint32_t sequence);
     void runAutoWhiteBalance(const raw::Stats& stats);
     CameraMetadata makeResultMetadata(const Exposure& exposure, const float wbGains[3]);
-    bool fillBuffer(CachedStreamBuffer* csb, const StreamInfo& si,
+    bool fillBuffer(CachedStreamBuffer* csb, const StreamInfo& si, const raw::Scaler& scaler,
                     const CamssPipeline::Frame& frame, const raw::Tone& tone) const;
+    const StreamInfo* streamInfoOf(CachedStreamBuffer* csb) const;
+    void fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline::Frame& frame,
+                     bool stillFrame, const raw::Tone& tone, const CameraMetadata& resultMetadata,
+                     std::vector<StreamBuffer>* outputBuffers,
+                     std::vector<DelayedStreamBuffer>* delayedOutputBuffers,
+                     uint64_t* pixels) const;
+    // one frame in the sensor's full resolution mode for a request with a still JPEG
+    std::tuple<int64_t, int64_t, CameraMetadata,
+               std::vector<StreamBuffer>, std::vector<DelayedStreamBuffer>>
+        processStillRequest(Span<CachedStreamBuffer*> csbs);
     float gainOf(int32_t gainCode) const;
     int32_t gainCodeOf(float gain) const;
 
     const Sensor& mSensor;
     const raw::Geometry mGeometry;
+    const raw::Geometry mStillGeometry;     // width 0: no still mode
     std::mutex mMutex;      // configure/close (binder threads) vs. the capture thread
     CamssPipeline mPipeline;
     std::vector<StreamInfo> mStreams;
@@ -150,7 +164,7 @@ private:
     mutable Perf mPerf;         // (fillBuffer() is const)
 
     // debug.ef60.camera.pattern: colour bars instead of the sensor's picture
-    const uint8_t* testPattern(uint32_t bytesPerLine) const;
+    const uint8_t* testPattern(const raw::Geometry& geo, uint32_t bytesPerLine) const;
     mutable std::vector<uint8_t> mPattern;
 };
 

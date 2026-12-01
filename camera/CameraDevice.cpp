@@ -261,6 +261,24 @@ ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* metadata) {
                         .add<int64_t>((fmt == PixelFormat::BLOB) ? stallFrameDurationNs : 0);
                 }
             }
+
+            // ef60: still sizes above the streaming mode of the sensor, JPEG only
+            for (const auto& res : mHwCamera->getSupportedStillResolutions()) {
+                const int32_t fmti = static_cast<int32_t>(PixelFormat::BLOB);
+
+                streamConfigurations
+                    .add<int32_t>(fmti)
+                    .add<int32_t>(res.width).add<int32_t>(res.height)
+                    .add<int32_t>(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT);
+                minFrameDurations
+                    .add<int64_t>(fmti)
+                    .add<int64_t>(res.width).add<int64_t>(res.height)
+                    .add<int64_t>(minFrameDurationNs);
+                stallDurations
+                    .add<int64_t>(fmti)
+                    .add<int64_t>(res.width).add<int64_t>(res.height)
+                    .add<int64_t>(mHwCamera->getStillStallDurationNs());
+            }
         }
 
         m[ANDROID_SCALER_CROPPING_TYPE] =

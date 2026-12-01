@@ -31,6 +31,7 @@ struct CamssPipeline {
         uint32_t height;
         uint32_t mbusCode;
         uint32_t fourcc;
+        uint32_t numBuffers;    // V4L2 buffers to ask for, 0: the default (4)
     };
 
     struct Frame {
