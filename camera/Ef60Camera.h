@@ -128,6 +128,20 @@ private:
     float mWbB = 1.0f;
     bool mAwbPrimed = false;
     uint8_t mAwbState;
+
+    // where the time of a request goes (logged every kPerfRequests requests)
+    struct Perf {
+        int64_t lastEndNs = 0;  // end of the previous request
+        int64_t startNs = 0;    // first request of the interval
+        int64_t waitNs = 0;     // waiting for the sensor's frame
+        int64_t copyNs = 0;     // copying it out of the V4L2 buffer
+        int64_t prepareNs = 0;  // statistics, AE/AWB, result metadata
+        int64_t fillNs = 0;     // converting into the output buffers
+        uint64_t pixels = 0;    // output pixels written
+        uint32_t buffers = 0;
+        uint32_t requests = 0;
+        uint32_t firstSequence = 0;
+    } mPerf;
 };
 
 }  // namespace hw

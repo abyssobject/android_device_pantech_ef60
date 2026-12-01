@@ -96,6 +96,13 @@ constexpr int kFrameTimeoutMs = 500;
 constexpr int kCaptureAttempts = 2;
 constexpr useconds_t kRestartPauseUs = 150000;  // rails and reset settle before the next power-up
 constexpr unsigned kFenceTimeoutMs = 100;
+constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many requests
+
+int64_t monotonicNs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
+}
 
 // All sizes fit into the sensor image; other aspect ratios are centre crops.
 // 176x144 is the "low" camcorder profile of media_profiles_V1_0.xml.
@@ -558,6 +565,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     // front sensor when it is switched on again seconds after it was switched
     // off: no answer on the control bus, or streaming without frames (p44,
     // 2026-12-01: 2 of 4 recordings failed with a "serious device error").
+    const int64_t requestStartNs = monotonicNs();
     CamssPipeline::Frame frame;
     bool haveFrame = false;
     for (int attempt = 0; (attempt < kCaptureAttempts) && !haveFrame; ++attempt) {
@@ -586,6 +594,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                           std::move(outputBuffers), std::move(delayedOutputBuffers));
     }
     mFirstFrame = false;
+    const int64_t frameReadyNs = monotonicNs();
 
     const raw::Stats stats = raw::measure(mGeometry, frame.data, frame.bytesPerLine);
 
@@ -613,6 +622,8 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2]);
 
     CameraMetadata resultMetadata = makeResultMetadata(exposure, wbGains);
+    const int64_t fillStartNs = monotonicNs();
+    uint64_t pixels = 0;
 
     for (CachedStreamBuffer* const csb : csbs) {
         LOG_ALWAYS_FATAL_IF(!csb);  // otherwise mNumBuffersInFlight will be hard
@@ -630,6 +641,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
             si = &*sii;
             csb->setStreamInfo(si);
         }
+        pixels += uint64_t(si->size.width) * si->size.height;
 
         if (si->format == PixelFormat::BLOB) {
             // YCbCr 4:2:0 now, while the raw frame is here; the slow JPEG
@@ -655,6 +667,40 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     }
 
     mPipeline.releaseFrame(frame);
+
+    // Where the time goes, once per kPerfRequests requests: the frame rate of a
+    // stream is 1 / (wait + copy + prepare + fill), and frames of the sensor
+    // that arrive meanwhile are dropped ("sensor frames").
+    {
+        const int64_t endNs = monotonicNs();
+        if (requestStartNs - mPerf.lastEndNs > INT64_C(1000000000)) {
+            mPerf = Perf();     // a pause (camera closed, no requests): start a new interval
+        }
+        mPerf.lastEndNs = endNs;
+        if (mPerf.requests == 0) {
+            mPerf.startNs = requestStartNs;
+            mPerf.firstSequence = frame.sequence;
+        }
+        mPerf.waitNs += frameReadyNs - requestStartNs - frame.copyNs;
+        mPerf.copyNs += frame.copyNs;
+        mPerf.prepareNs += fillStartNs - frameReadyNs;
+        mPerf.fillNs += endNs - fillStartNs;
+        mPerf.pixels += pixels;
+        mPerf.buffers += csbs.size();
+        if (++mPerf.requests >= kPerfRequests) {
+            const float n = mPerf.requests;
+            ALOGI("perf %s: %u requests in %lld ms (%.1f fps, %u sensor frames), per request: "
+                  "wait %.1f copy %.1f prepare %.1f fill %.1f ms, %.1f buffers, %.2f Mpixel",
+                  mSensor.pipeline.sensorEntity, mPerf.requests,
+                  (long long)((endNs - mPerf.startNs) / 1000000),
+                  n * 1e9f / float(endNs - mPerf.startNs),
+                  frame.sequence - mPerf.firstSequence + 1,
+                  mPerf.waitNs / n / 1e6f, mPerf.copyNs / n / 1e6f, mPerf.prepareNs / n / 1e6f,
+                  mPerf.fillNs / n / 1e6f, mPerf.buffers / n, mPerf.pixels / n / 1e6f);
+            mPerf = Perf();
+            mPerf.lastEndNs = endNs;
+        }
+    }
 
     // 1 ns as the frame duration: CameraDeviceSession adds no pause of its own,
     // waiting for the sensor's next frame above is the pace

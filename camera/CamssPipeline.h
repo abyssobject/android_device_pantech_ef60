@@ -39,6 +39,7 @@ struct CamssPipeline {
         uint32_t sequence = 0;
         int64_t timestampNs = 0;    // CLOCK_MONOTONIC
         int index = -1;
+        int64_t copyNs = 0;         // time the copy out of the V4L2 buffer took
     };
 
     CamssPipeline() = default;

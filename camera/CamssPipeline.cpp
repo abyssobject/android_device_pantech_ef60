@@ -422,7 +422,9 @@ bool CamssPipeline::acquireNewestFrame(Frame* const frame, const int timeoutMs) 
                 if (mFrameCopy.size() < buf.length) {
                     mFrameCopy.resize(buf.length);
                 }
+                const int64_t copyStartNs = monotonicNowNs();
                 memcpy(mFrameCopy.data(), buf.map, buf.length);
+                frame->copyNs = monotonicNowNs() - copyStartNs;
                 frame->data = mFrameCopy.data();
                 frame->index = -1;
                 queueBuffer(newest);
