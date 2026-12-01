@@ -401,7 +401,20 @@ bool CamssPipeline::acquireNewestFrame(Frame* const frame, const int timeoutMs) 
                 return FAILURE_V(false, "DQBUF: %s", strerror(errno));
             }
             if (newest >= 0) {
-                return true;    // the queue is drained, `frame` is the newest one
+                // The queue is drained, `frame` is the newest one. Copy it out and give the
+                // buffer straight back: the V4L2 buffer is uncached DMA memory, which the
+                // debayer (byte and line oriented reads) processed several times slower than
+                // ordinary memory (p41: 640x480 preview at 13 fps, 1600x1200 at 4 fps), while
+                // one bulk copy of the 2.6-4.1 MB frame takes 4-6 ms.
+                const Buffer& buf = mBuffers[newest];
+                if (mFrameCopy.size() < buf.length) {
+                    mFrameCopy.resize(buf.length);
+                }
+                memcpy(mFrameCopy.data(), buf.map, buf.length);
+                frame->data = mFrameCopy.data();
+                frame->index = -1;
+                queueBuffer(newest);
+                return true;
             }
 
             const int64_t remainingNs = deadlineNs - monotonicNowNs();

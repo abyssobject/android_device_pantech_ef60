@@ -55,8 +55,9 @@ struct CamssPipeline {
     bool isStreaming() const { return mStreaming; }
 
     // Waits for a frame and returns the newest one, older frames that queued up
-    // meanwhile go straight back to the driver. The frame stays out of the
-    // driver's queue until releaseFrame().
+    // meanwhile go straight back to the driver. The frame is a copy in ordinary
+    // memory, valid until the next call; its V4L2 buffer is already requeued
+    // (releaseFrame() is then a no-op).
     bool acquireNewestFrame(Frame* frame, int timeoutMs);
     void releaseFrame(const Frame& frame);
 
@@ -87,6 +88,7 @@ private:
     char mCsid[16] = {};
     std::vector<Entity> mEntities;
     std::vector<Buffer> mBuffers;
+    std::vector<uint8_t> mFrameCopy;    // the frame handed out by acquireNewestFrame()
     base::unique_fd mMediaFd;
     base::unique_fd mSensorFd;
     base::unique_fd mVideoFd;
