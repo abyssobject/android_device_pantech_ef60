@@ -42,6 +42,8 @@
 /(vendor|system/vendor)/bin/ef60-sns-regd                  u:object_r:ef60_sns_regd_exec:s0
 /(vendor|system/vendor)/bin/ef60-btaddr                    u:object_r:ef60_btaddr_exec:s0
 /(vendor|system/vendor)/bin/ef60-chargerd                  u:object_r:ef60_chargerd_exec:s0
+/(vendor|system/vendor)/bin/ef60-timekeepd                 u:object_r:ef60_timekeepd_exec:s0
+/data/vendor/ef60_time(/.*)?                               u:object_r:ef60_time_data_file:s0
 /data/vendor/sensors(/.*)?                                 u:object_r:sensors_vendor_data_file:s0
 
 # --- 2026-11-29 policy round 1 (from device-logs/avc_all-gpu76.txt, avc-detail.txt) ---

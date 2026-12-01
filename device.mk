@@ -123,7 +123,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
 
 # ---- Bring-up diagnostics ----
-PRODUCT_PACKAGES += ef60-secheck ef60-btaddr ef60-chargerd
+PRODUCT_PACKAGES += ef60-secheck ef60-btaddr ef60-chargerd ef60-timekeepd
 # Radio HAL (modem QMI over QMUX); only runs with persist.vendor.ef60.modem=1, see init.ef60.rc
 PRODUCT_PACKAGES += android.hardware.radio-service.ef60
 # GNSS HAL on the modem's location engine (QMI LOC over QRTR); runs with the modem

@@ -22,3 +22,6 @@ type ef60_proc_swappiness, fs_type, proc_type;
 
 # smb347 driver attribute ef60_charge_mode (charging state, written by ef60-chargerd)
 type ef60_sysfs_charge_mode, fs_type, sysfs_type;
+
+# /data/vendor/ef60_time: the offset between real time and the RTC counter (ef60-timekeepd)
+type ef60_time_data_file, file_type, data_file_type;

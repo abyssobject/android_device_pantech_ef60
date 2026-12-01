@@ -75,6 +75,9 @@ on post-fs-data
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
     mkdir /data/vendor/rmtfs 0770 system system
+    # wall clock from the RTC counter + saved offset, as early as /data allows (tools/timekeep)
+    mkdir /data/vendor/ef60_time 0700 system system
+    start ef60-timekeepd
 
 on boot
     # Turn on zRAM swap (2048 MB) once userdata is available
@@ -174,6 +177,15 @@ service ef60-chargerd /vendor/bin/ef60-chargerd
     class late_start
     user system
     group system
+
+# Wall clock across reboots (tools/timekeep): the RTC is a read-only counter, the real time is
+# counter + an offset this daemon saves. Started from post-fs-data above.
+service ef60-timekeepd /vendor/bin/ef60-timekeepd
+    class main
+    user system
+    group system
+    capabilities SYS_TIME
+    disabled
 
 # Venus video codec (docs/VIDEO_DECODER.md): the kernel probes it before /vendor is mounted, so
 # the firmware request fails then (and fw_devlink.sync_state=timeout keeps that from holding the

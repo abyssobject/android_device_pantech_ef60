@@ -1,0 +1,12 @@
+# ef60-timekeepd: wall clock across reboots from the read-only RTC counter (tools/timekeep)
+type ef60_timekeepd, domain;
+type ef60_timekeepd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(ef60_timekeepd)
+
+# sets the system clock once at start
+allow ef60_timekeepd self:capability sys_time;
+# the RTC counter (sysfs, read only)
+r_dir_file(ef60_timekeepd, sysfs_rtc)
+# its one number: real time minus the RTC counter
+allow ef60_timekeepd ef60_time_data_file:dir rw_dir_perms;
+allow ef60_timekeepd ef60_time_data_file:file create_file_perms;
