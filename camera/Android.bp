@@ -56,3 +56,22 @@ cc_binary {
         "-O3",
     ],
 }
+
+// The raw conversion alone (same sources and flags), for timing on the phone and for the
+// "identical output" comparison on the PC (scripts/dev/rawimage_cmp.sh builds the same test
+// for the host). Not part of the ROM: m ef60-rawimage-bench, push, RAWIMAGE_BENCH=1.
+cc_binary {
+    name: "ef60-rawimage-bench",
+    vendor: true,
+    local_include_dirs: ["."],
+    srcs: [
+        "RawImage.cpp",
+        "tests/rawimage_test.cpp",
+    ],
+    header_libs: ["libsystem_headers"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-O3",
+    ],
+}
