@@ -44,6 +44,7 @@ using ndk::ScopedAStatus;
 
 struct CameraProvider;
 
+// (mName below)
 struct CameraDevice : public BnCameraDevice {
     CameraDevice(hw::HwCameraFactoryProduct hwCamera);
     ~CameraDevice() override;
@@ -68,13 +69,18 @@ struct CameraDevice : public BnCameraDevice {
     ScopedAStatus getSessionCharacteristics(
             const StreamConfiguration& sessionConfig, CameraMetadata* metadata) override;
 
+    // the session of this device was closed: the camera light is free for torch mode again
+    void onSessionClosed();
+
 private:
     friend struct CameraProvider;
 
     CameraMetadataMap constructDefaultRequestSettingsImpl(RequestTemplate tpl) const;
+    bool hasFlash() const;
 
     hw::HwCameraFactoryProduct mHwCamera;
     std::weak_ptr<CameraDevice> mSelf;
+    std::string mName;      // "device@1.1/internal/N", for torch status callbacks
 };
 
 }  // namespace implementation

@@ -21,6 +21,7 @@ cc_binary {
         "metadata_utils.cpp",
         "RawImage.cpp",
         "StreamBufferCache.cpp",
+        "Torch.cpp",
         "service_entry.cpp",
         "utils.cpp",
         "yuv.cpp",

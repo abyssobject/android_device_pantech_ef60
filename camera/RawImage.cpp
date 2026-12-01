@@ -5,6 +5,9 @@
 
 #include <math.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -24,6 +27,11 @@ constexpr unsigned kStatsCols = 64;
 constexpr unsigned kStatsRows = 48;
 constexpr int kClipped = 250;       // raw 8-bit value treated as saturated
 constexpr int kDark = 8;            // above black: too dark to carry colour
+// Grey candidates for the white balance: within this distance of the grey locus, in
+// natural log units of the gains (0.14 = 15 %: the tint of real lamps off the
+// calibration lights, the module's deviation from the calibrated one, pale colours)
+constexpr float kGreyTolerance = 0.14f;
+constexpr float kGreyLocusExtend = 0.35f;   // of the end segments' length
 constexpr unsigned kMaxThreads = 4; // quad Krait 400
 // (a 640x480 output gets all four threads: reading the sensor frame sparsely costs about as
 // much per output pixel as a large output does - 5.4 ms on two threads, rawbench3)
@@ -35,13 +43,13 @@ constexpr unsigned packedOffset(const unsigned x) {
     return (x >> 2) * 5 + (x & 3);
 }
 
-// linear 10-bit -> sRGB 8-bit
+// linear (Tone::kWhite = 1.0) -> sRGB 8-bit
 const uint8_t* gammaTable() {
     static const struct Table {
-        uint8_t v[1024];
+        uint8_t v[Tone::kWhite];
         Table() {
-            for (int i = 0; i < 1024; ++i) {
-                const float l = i / 1023.0f;
+            for (int i = 0; i < Tone::kWhite; ++i) {
+                const float l = i / float(Tone::kWhite - 1);
                 const float s = (l <= 0.0031308f) ?
                     (12.92f * l) : (1.055f * powf(l, 1.0f / 2.4f) - 0.055f);
                 v[i] = uint8_t(lrintf(s * 255.0f));
@@ -88,10 +96,141 @@ template <class F> void forRowBands(const unsigned rows, const size_t pixels, co
 }
 }  // namespace
 
-Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t bytesPerLine) {
+namespace {
+// roll-off gain of one channel at (x, y) of a frame of width x height
+float meshGain(const float* const table, const unsigned x, const unsigned y,
+               const unsigned width, const unsigned height) {
+    const float u = float(x) * (kMeshWidth - 1) / width;
+    const float v = float(y) * (kMeshHeight - 1) / height;
+    const int x0 = std::min(int(u), kMeshWidth - 2);
+    const int y0 = std::min(int(v), kMeshHeight - 2);
+    const float fx = u - x0;
+    const float fy = v - y0;
+    const float* const p = table + y0 * kMeshWidth + x0;
+    return (p[0] * (1 - fx) + p[1] * fx) * (1 - fy) +
+           (p[kMeshWidth] * (1 - fx) + p[kMeshWidth + 1] * fx) * fy;
+}
+
+// One output row, linear and white balanced (Tone::r/g/b of the raw values), in place:
+// roll-off gain (shade: R, G, B gains x256 for every column, or nullptr), clip at white
+// (a saturated pixel then stays white through the matrix, whose rows sum to 1), colour
+// correction, clip to 0..kWhite-1 - ready for the gamma table.
+// These are the multiplications of the picture, 12 per pixel; done on whole rows so
+// that they are NEON's and not 12 scalar ones (the scalar version doubled the time of
+// a conversion: 10.8 -> 21.7 ms for the 1280x960 preview, colour3, 2026-12-02).
+void colourRow(const Tone& tone, const uint16_t* const shade, const unsigned width,
+               uint16_t* const r, uint16_t* const g, uint16_t* const b) {
+    unsigned x = 0;
+
+#if defined(__ARM_NEON)
+    const uint16x8_t white = vdupq_n_u16(Tone::kWhite);
+    const uint16x8_t top = vdupq_n_u16(Tone::kWhite - 1);
+    int16x4_t m[9];
+    for (int i = 0; i < 9; ++i) {
+        m[i] = vdup_n_s16(int16_t(tone.ccm[i]));
+    }
+    const auto gain = [](const uint16x8_t v, const uint16x8_t s) {
+        return vcombine_u16(vqshrn_n_u32(vmull_u16(vget_low_u16(v), vget_low_u16(s)), 8),
+                            vqshrn_n_u32(vmull_u16(vget_high_u16(v), vget_high_u16(s)), 8));
+    };
+    const auto mix = [&m](const int16x4_t cr, const int16x4_t cg, const int16x4_t cb,
+                          const int row) {
+        int32x4_t acc = vmull_s16(cr, m[row * 3]);
+        acc = vmlal_s16(acc, cg, m[row * 3 + 1]);
+        acc = vmlal_s16(acc, cb, m[row * 3 + 2]);
+        return vqshrun_n_s32(acc, 10);      // negative -> 0
+    };
+
+    for (; x + 8 <= width; x += 8) {
+        uint16x8_t vr = vld1q_u16(r + x);
+        uint16x8_t vg = vld1q_u16(g + x);
+        uint16x8_t vb = vld1q_u16(b + x);
+        if (shade) {
+            vr = gain(vr, vld1q_u16(shade + x));
+            vg = gain(vg, vld1q_u16(shade + width + x));
+            vb = gain(vb, vld1q_u16(shade + 2 * width + x));
+        }
+        vr = vminq_u16(vr, white);
+        vg = vminq_u16(vg, white);
+        vb = vminq_u16(vb, white);
+        if (tone.hasCcm) {
+            const int16x8_t sr = vreinterpretq_s16_u16(vr);
+            const int16x8_t sg = vreinterpretq_s16_u16(vg);
+            const int16x8_t sb = vreinterpretq_s16_u16(vb);
+            const int16x4_t rl = vget_low_s16(sr), rh = vget_high_s16(sr);
+            const int16x4_t gl = vget_low_s16(sg), gh = vget_high_s16(sg);
+            const int16x4_t bl = vget_low_s16(sb), bh = vget_high_s16(sb);
+            vr = vcombine_u16(mix(rl, gl, bl, 0), mix(rh, gh, bh, 0));
+            vg = vcombine_u16(mix(rl, gl, bl, 1), mix(rh, gh, bh, 1));
+            vb = vcombine_u16(mix(rl, gl, bl, 2), mix(rh, gh, bh, 2));
+        }
+        vst1q_u16(r + x, vminq_u16(vr, top));
+        vst1q_u16(g + x, vminq_u16(vg, top));
+        vst1q_u16(b + x, vminq_u16(vb, top));
+    }
+#endif
+
+    for (; x < width; ++x) {
+        int cr = r[x], cg = g[x], cb = b[x];
+        if (shade) {
+            cr = (cr * shade[x]) >> 8;
+            cg = (cg * shade[width + x]) >> 8;
+            cb = (cb * shade[2 * width + x]) >> 8;
+        }
+        cr = std::min(cr, int(Tone::kWhite));
+        cg = std::min(cg, int(Tone::kWhite));
+        cb = std::min(cb, int(Tone::kWhite));
+        if (tone.hasCcm) {
+            const int32_t* const m = tone.ccm;
+            const int mr = (m[0] * cr + m[1] * cg + m[2] * cb) >> 10;
+            const int mg = (m[3] * cr + m[4] * cg + m[5] * cb) >> 10;
+            const int mb = (m[6] * cr + m[7] * cg + m[8] * cb) >> 10;
+            cr = mr;
+            cg = mg;
+            cb = mb;
+        }
+        r[x] = uint16_t(std::clamp(cr, 0, int(Tone::kWhite) - 1));
+        g[x] = uint16_t(std::clamp(cg, 0, int(Tone::kWhite) - 1));
+        b[x] = uint16_t(std::clamp(cb, 0, int(Tone::kWhite) - 1));
+    }
+}
+
+// the roll-off gains (x256) of one output row: R, G, B for every column
+void shadeLine(const Scaler& scaler, const unsigned y, uint16_t* const out) {
+    const unsigned width = scaler.width;
+    const uint16_t* const a = scaler.shadeCols.data() + size_t(scaler.shadeRow[y]) * 3 * width;
+    const uint16_t* const b = a + 3 * width;
+    const unsigned wb = scaler.shadeWeight[y];
+    const unsigned wa = 256 - wb;
+    for (unsigned i = 0; i < 3 * width; ++i) {
+        out[i] = uint16_t((a[i] * wa + b[i] * wb) >> 8);
+    }
+}
+}  // namespace
+
+Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t bytesPerLine,
+              const Mesh* const mesh, const WhitePoints* const white) {
     const int black = geo.black;
-    uint32_t allR = 0, allG = 0, allB = 0;
-    uint32_t sumR = 0, sumG = 0, sumB = 0, colorCells = 0;
+    float allR = 0, allG = 0, allB = 0;
+    float sumR = 0, sumG = 0, sumB = 0;
+    uint32_t colorCells = 0;
+
+    // the grey locus as a line through the calibration lights, in log gains, a little
+    // longer at both ends (lights warmer than "A", cooler than "D65")
+    float locus[kWhitePoints + 2][2];
+    if (white) {
+        for (int i = 0; i < kWhitePoints; ++i) {
+            locus[i + 1][0] = logf((*white)[i][0]);
+            locus[i + 1][1] = logf((*white)[i][1]);
+        }
+        for (int k = 0; k < 2; ++k) {
+            locus[0][k] = locus[1][k] + kGreyLocusExtend * (locus[1][k] - locus[2][k]);
+            locus[kWhitePoints + 1][k] = locus[kWhitePoints][k] +
+                kGreyLocusExtend * (locus[kWhitePoints][k] - locus[kWhitePoints - 1][k]);
+        }
+    }
+    float greyWeight = 0, greyLogR = 0, greyLogB = 0;
+    uint32_t greyCells = 0;
 
     for (unsigned gy = 0; gy < kStatsRows; ++gy) {
         const unsigned y = ((2 * gy + 1) * geo.height / (2 * kStatsRows)) & ~1U;
@@ -107,9 +246,15 @@ Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t byt
             const int rawB = rowB[offB];
             const int rawG1 = rowR[offB];
             const int rawG2 = rowB[offR];
-            const int r = std::max(rawR - black, 0);
-            const int b = std::max(rawB - black, 0);
-            const int g = std::max((rawG1 + rawG2) / 2 - black, 0);
+            float r = std::max(rawR - black, 0);
+            float b = std::max(rawB - black, 0);
+            float g = std::max((rawG1 + rawG2) / 2 - black, 0);
+            if (mesh) {
+                r *= meshGain((*mesh)[0], x, y, geo.width, geo.height);
+                g *= 0.5f * (meshGain((*mesh)[1], x, y, geo.width, geo.height) +
+                             meshGain((*mesh)[2], x, y, geo.width, geo.height));
+                b *= meshGain((*mesh)[3], x, y, geo.width, geo.height);
+            }
 
             allR += r;
             allG += g;
@@ -119,40 +264,74 @@ Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t byt
                 sumG += g;
                 sumB += b;
                 ++colorCells;
+
+                if (white && (r > 0) && (b > 0)) {
+                    // distance of this cell's "gains to grey" from the locus
+                    const float lr = logf(g / r);
+                    const float lb = logf(g / b);
+                    float best = 1e9f;
+                    for (int i = 0; i <= kWhitePoints; ++i) {
+                        const float ax = locus[i][0], ay = locus[i][1];
+                        const float dx = locus[i + 1][0] - ax, dy = locus[i + 1][1] - ay;
+                        const float t = std::clamp(((lr - ax) * dx + (lb - ay) * dy) /
+                                                   std::max(dx * dx + dy * dy, 1e-9f), 0.0f, 1.0f);
+                        const float ex = lr - (ax + t * dx), ey = lb - (ay + t * dy);
+                        best = std::min(best, ex * ex + ey * ey);
+                    }
+                    if (best <= kGreyTolerance * kGreyTolerance) {
+                        greyWeight += g;
+                        greyLogR += g * lr;
+                        greyLogB += g * lb;
+                        ++greyCells;
+                    }
+                }
             }
         }
     }
 
-    const float white = 255 - black;
+    const float whiteLevel = 255 - black;
     const unsigned cells = kStatsCols * kStatsRows;
     Stats s;
-    s.allR = allR / (cells * white);
-    s.allG = allG / (cells * white);
-    s.allB = allB / (cells * white);
+    s.allR = allR / (cells * whiteLevel);
+    s.allG = allG / (cells * whiteLevel);
+    s.allB = allB / (cells * whiteLevel);
     s.colorValid = (colorCells >= cells / 16) && (sumR > 0) && (sumB > 0);
     if (s.colorValid) {
-        s.r = sumR / (colorCells * white);
-        s.g = sumG / (colorCells * white);
-        s.b = sumB / (colorCells * white);
+        s.r = sumR / (colorCells * whiteLevel);
+        s.g = sumG / (colorCells * whiteLevel);
+        s.b = sumB / (colorCells * whiteLevel);
     } else {
         s.r = s.g = s.b = 0;
+    }
+    s.greyFraction = float(greyCells) / cells;
+    if (greyCells > 0) {
+        s.greyR = expf(greyLogR / greyWeight);
+        s.greyB = expf(greyLogB / greyWeight);
+    } else {
+        s.greyR = s.greyB = 1.0f;
     }
     return s;
 }
 
-void Tone::set(const uint8_t black, const float gainR, const float gainG, const float gainB) {
-    const uint8_t* const gamma = gammaTable();
-    const float scale = 1023.0f / (255 - black);
+void Tone::set(const uint8_t black, const float gainR, const float gainG, const float gainB,
+               const float* const matrix) {
+    const float scale = float(kWhite) / (255 - black);
 
     for (int v = 0; v < 256; ++v) {
         const float linear = std::max(v - black, 0) * scale;
-        r[v] = gamma[std::min(int(linear * gainR + 0.5f), 1023)];
-        g[v] = gamma[std::min(int(linear * gainG + 0.5f), 1023)];
-        b[v] = gamma[std::min(int(linear * gainB + 0.5f), 1023)];
+        r[v] = uint16_t(std::min(linear * gainR + 0.5f, 65535.0f));
+        g[v] = uint16_t(std::min(linear * gainG + 0.5f, 65535.0f));
+        b[v] = uint16_t(std::min(linear * gainB + 0.5f, 65535.0f));
+    }
+
+    hasCcm = (matrix != nullptr);
+    for (int i = 0; i < 9; ++i) {
+        ccm[i] = matrix ? int32_t(lrintf(matrix[i] * 1024.0f)) : ((i % 4 == 0) ? 1024 : 0);
     }
 }
 
-Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outHeight)
+Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outHeight,
+               const Mesh* const mesh)
         : width(outWidth), height(outHeight)
         , colR(outWidth), colB(outWidth), rowR(outHeight), rowB(outHeight) {
     uint32_t cropW = geo.width;
@@ -183,6 +362,39 @@ Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outH
         rowR[y] = yr;
         rowB[y] = (yr == sy) ? (sy + 1) : sy;
     }
+
+    if (!mesh) {
+        return;
+    }
+
+    // Lens roll-off. Horizontally the gains are interpolated here, once; between
+    // two mesh rows per output row, in shadeLine().
+    shadeCols.resize(size_t(kMeshHeight) * 3 * outWidth);
+    shadeRow.resize(outHeight);
+    shadeWeight.resize(outHeight);
+    for (uint32_t x = 0; x < outWidth; ++x) {
+        const float u = float(window(x, outWidth, cropW, geo.width) + 1) *
+                        (kMeshWidth - 1) / geo.width;
+        const int x0 = std::min(int(u), kMeshWidth - 2);
+        const float fx = u - x0;
+        for (int m = 0; m < kMeshHeight; ++m) {
+            const auto at = [&](const int channel) {
+                const float* const p = (*mesh)[channel] + m * kMeshWidth + x0;
+                return p[0] * (1 - fx) + p[1] * fx;
+            };
+            uint16_t* const out = shadeCols.data() + size_t(m) * 3 * outWidth;
+            out[x] = uint16_t(lrintf(at(0) * 256.0f));
+            out[outWidth + x] = uint16_t(lrintf(0.5f * (at(1) + at(2)) * 256.0f));
+            out[2 * outWidth + x] = uint16_t(lrintf(at(3) * 256.0f));
+        }
+    }
+    for (uint32_t y = 0; y < outHeight; ++y) {
+        const float v = float(window(y, outHeight, cropH, geo.height) + 1) *
+                        (kMeshHeight - 1) / geo.height;
+        const int y0 = std::min(int(v), kMeshHeight - 2);
+        shadeRow[y] = uint8_t(y0);
+        shadeWeight[y] = uint16_t(lrintf((v - y0) * 256.0f));
+    }
 }
 
 void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler& scaler,
@@ -190,6 +402,8 @@ void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler
     const unsigned width = scaler.width;
     const uint16_t* const colR = scaler.colR.data();
     const uint16_t* const colB = scaler.colB.data();
+    const uint8_t* const gamma = gammaTable();
+    const bool shaded = !scaler.shadeCols.empty();
 
     // The destination is a gralloc buffer: with the minigbm/msm allocator that is
     // write-combined (uncached) memory, where every single byte store is a bus
@@ -200,19 +414,32 @@ void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler
     forRowBands(scaler.height, scaler.width * size_t(scaler.height),
                 [&](const unsigned firstRow, const unsigned endRow) {
         std::vector<uint32_t> line(width);
+        std::vector<uint16_t> shade(shaded ? 3 * width : 0);
+        std::vector<uint16_t> linear(3 * width);
         uint32_t* const out = line.data();
+        uint16_t* const lr = linear.data();
+        uint16_t* const lg = lr + width;
+        uint16_t* const lb = lg + width;
 
         for (unsigned y = firstRow; y < endRow; ++y) {
             const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
             const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
+            if (shaded) {
+                shadeLine(scaler, y, shade.data());
+            }
 
             for (unsigned x = 0; x < width; ++x) {
-                const unsigned r = colR[x];
-                const unsigned b = colB[x];
+                const unsigned cr = colR[x];
+                const unsigned cb = colB[x];
+                lr[x] = tone.r[rowR[cr]];
+                lg[x] = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
+                lb[x] = tone.b[rowB[cb]];
+            }
+            colourRow(tone, shaded ? shade.data() : nullptr, width, lr, lg, lb);
+            for (unsigned x = 0; x < width; ++x) {
                 // bytes R, G, B, A in memory (little endian)
-                out[x] = uint32_t(tone.r[rowR[r]]) |
-                         (uint32_t(tone.g[(rowR[b] + rowB[r] + 1) >> 1]) << 8) |
-                         (uint32_t(tone.b[rowB[b]]) << 16) | 0xff000000U;
+                out[x] = uint32_t(gamma[lr[x]]) | (uint32_t(gamma[lg[x]]) << 8) |
+                         (uint32_t(gamma[lb[x]]) << 16) | 0xff000000U;
             }
             memcpy(dst + y * dstBytesPerLine, out, width * size_t(4));
         }
@@ -230,6 +457,8 @@ void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scale
     const int vr = narrowRange ? 112 : 128, vg = narrowRange ? -94 : -107, vb = narrowRange ? -18 : -21;
     const uint16_t* const colR = scaler.colR.data();
     const uint16_t* const colB = scaler.colB.data();
+    const uint8_t* const gamma = gammaTable();
+    const bool shaded = !scaler.shadeCols.empty();
     const size_t chromaStep = dst.chroma_step;
 
     // Rows are put together in ordinary memory and copied over in one piece (see
@@ -245,21 +474,36 @@ void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scale
                 [&](const unsigned firstRow, const unsigned endRow) {
         std::vector<uint8_t> lineY(width);
         std::vector<uint8_t> lineC(2 * chromaWidth);    // interleaved, or Cb row then Cr row
+        std::vector<uint16_t> shade(shaded ? 3 * width : 0);
+        std::vector<uint16_t> linear(3 * width);
         uint8_t* const lumaOut = lineY.data();
         uint8_t* const chromaOut = lineC.data();
+        uint16_t* const lr = linear.data();
+        uint16_t* const lg = lr + width;
+        uint16_t* const lb = lg + width;
 
         for (unsigned y = firstRow; y < endRow; ++y) {
             const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
             const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
             // chroma is taken from the even pixels of the even rows
             const bool chromaRow = !(y & 1);
+            if (shaded) {
+                shadeLine(scaler, y, shade.data());
+            }
 
             for (unsigned x = 0; x < width; ++x) {
                 const unsigned cr = colR[x];
                 const unsigned cb = colB[x];
-                const int r = tone.r[rowR[cr]];
-                const int g = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
-                const int b = tone.b[rowB[cb]];
+                lr[x] = tone.r[rowR[cr]];
+                lg[x] = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
+                lb[x] = tone.b[rowB[cb]];
+            }
+            colourRow(tone, shaded ? shade.data() : nullptr, width, lr, lg, lb);
+
+            for (unsigned x = 0; x < width; ++x) {
+                const int r = gamma[lr[x]];
+                const int g = gamma[lg[x]];
+                const int b = gamma[lb[x]];
 
                 lumaOut[x] = ((yr * r + yg * g + yb * b + 128) >> 8) + yOffset;
                 if (chromaRow && !(x & 1)) {

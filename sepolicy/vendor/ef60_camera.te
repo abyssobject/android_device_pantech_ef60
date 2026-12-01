@@ -24,3 +24,10 @@ allow hal_camera_default self:capability sys_nice;
 # Request/result metadata queues (FMQ) between the HAL and cameraserver are memfds labeled
 # tmpfs on this kernel (no ashmem, see ef60_round3.te)
 allow { hal_camera_default cameraserver } tmpfs:file { getattr read write map };
+
+# Camera light: /sys/class/leds/white:torch/brightness (torch mode, flash for still pictures)
+type sysfs_ef60_torch, fs_type, sysfs_type;
+allow hal_camera_default sysfs_ef60_torch:dir search;
+allow hal_camera_default sysfs_ef60_torch:file rw_file_perms;
+allow hal_camera_default sysfs_leds:dir search;
+allow hal_camera_default sysfs_leds:lnk_file read;

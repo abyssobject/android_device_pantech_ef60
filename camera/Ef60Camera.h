@@ -50,6 +50,7 @@ struct Ef60Camera : public HwCamera {
     std::tuple<int32_t, int32_t, int32_t, int32_t> getAeCompensationRange() const override;
     Span<const Rect<uint16_t>> getAvailableThumbnailSizes() const override;
     bool isBackFacing() const override;
+    std::pair<int, int> getSupportedFlashStrength() const override;
     float getAperture() const override;
     float getFocalLength() const override;
     std::tuple<int32_t, int32_t, int32_t> getMaxNumOutputStreams() const override;
@@ -112,6 +113,14 @@ private:
         processStillRequest(Span<CachedStreamBuffer*> csbs);
     float gainOf(int32_t gainCode) const;
     int32_t gainCodeOf(float gain) const;
+    const raw::Mesh* rolloff() const;
+    const float* ccm() const;
+    const raw::WhitePoints* white() const;
+    // the camera light (rear camera only), see Torch.h
+    bool torchWanted() const;       // ANDROID_FLASH_MODE_TORCH in the current settings
+    bool flashForStill() const;     // the current settings want the light for a still picture
+    void setLight(bool on);
+    void updateLight();             // once per request
 
     const Sensor& mSensor;
     const raw::Geometry mGeometry;
@@ -129,6 +138,16 @@ private:
     int32_t mAeCompensation = 0;
     int64_t mManualExposureNs = 0;
     int32_t mManualSensitivity = 0;
+    uint8_t mAeMode = 1;            // ANDROID_CONTROL_AE_MODE_ON
+    uint8_t mFlashMode = 0;         // ANDROID_FLASH_MODE_OFF
+
+    // camera light
+    const bool mHasFlash;
+    bool mLightOn = false;
+    bool mAeDark = false;           // AE at its limit and the picture still too dark (light off)
+    bool mPrecapture = false;       // precapture metering sequence running
+    bool mPrecaptureLight = false;  // the light is on for it, until the still picture
+    int32_t mPrecaptureFrames = 0;
 
     // exposure
     std::deque<Exposure> mExposures;    // front: what the current frame was taken with

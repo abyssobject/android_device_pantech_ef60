@@ -313,6 +313,9 @@ void CameraDeviceSession::closeImpl() {
     flushImpl(std::chrono::steady_clock::now());
     mHwCamera.close();
     mStreamBufferCache.clear();
+    if (mDevice) {
+        mDevice->onSessionClosed();
+    }
 }
 
 void CameraDeviceSession::flushImpl(const std::chrono::steady_clock::time_point start) {

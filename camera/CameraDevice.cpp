@@ -16,6 +16,7 @@
 
 #define FAILURE_DEBUG_PREFIX "CameraDevice"
 
+#include <mutex>
 #include <string_view>
 
 #include <system/camera_metadata.h>
@@ -23,6 +24,7 @@
 
 #include "CameraDevice.h"
 #include "CameraDeviceSession.h"
+#include "Torch.h"
 #include "debug.h"
 
 namespace android {
@@ -83,6 +85,15 @@ MapRequestTemplateToIntent(const RequestTemplate tpl) {
 using aidl::android::hardware::camera::common::Status;
 using hw::HwCameraFactoryProduct;
 
+// Torch mode: the camera light without a camera session. One light, next to the rear
+// camera; while a session of that camera is open the light belongs to its requests
+// (ANDROID_FLASH_MODE, flash for stills) and torch mode is refused.
+namespace {
+std::mutex gTorchMutex;
+bool gFlashCameraOpen = false;
+int gTorchStrength = torch::kDefaultLevel;
+}  // namespace
+
 CameraDevice::CameraDevice(HwCameraFactoryProduct hwCamera)
         : mHwCamera(std::move(hwCamera)) {}
 
@@ -99,9 +110,15 @@ ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* metadata) {
         // ef60: the software AE does nothing about mains flicker
         m[ANDROID_CONTROL_AE_AVAILABLE_ANTIBANDING_MODES]
             .add<uint8_t>(ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF);
-        m[ANDROID_CONTROL_AE_AVAILABLE_MODES]
-            .add<uint8_t>(ANDROID_CONTROL_AE_MODE_OFF)
-            .add<uint8_t>(ANDROID_CONTROL_AE_MODE_ON);
+        {
+            auto& aeModes = m[ANDROID_CONTROL_AE_AVAILABLE_MODES];
+            aeModes.add<uint8_t>(ANDROID_CONTROL_AE_MODE_OFF)
+                   .add<uint8_t>(ANDROID_CONTROL_AE_MODE_ON);
+            if (hasFlash()) {
+                aeModes.add<uint8_t>(ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH)
+                       .add<uint8_t>(ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH);
+            }
+        }
         {
             auto& ranges = m[ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES];
             for (const auto& r : mHwCamera->getTargetFpsRanges()) {
@@ -438,6 +455,15 @@ ScopedAStatus CameraDevice::isStreamCombinationWithSettingsSupported(
 
 ScopedAStatus CameraDevice::open(const std::shared_ptr<ICameraDeviceCallback>& callback,
         std::shared_ptr<ICameraDeviceSession>* session) {
+    if (hasFlash()) {
+        // the light goes to the session; a torch that is on is switched off
+        {
+            std::lock_guard<std::mutex> guard(gTorchMutex);
+            gFlashCameraOpen = true;
+            torch::set(0);
+        }
+        torch::notify(mName, torch::Status::kNotAvailable);
+    }
     *session = ndk::SharedRefBase::make<CameraDeviceSession>(
         mSelf.lock(), callback, *mHwCamera);
     return ScopedAStatus::ok();
@@ -449,16 +475,70 @@ ScopedAStatus CameraDevice::openInjectionSession(
     return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
 }
 
-ScopedAStatus CameraDevice::setTorchMode(const bool /*on*/) {
-    return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+bool CameraDevice::hasFlash() const {
+    return mHwCamera->getSupportedFlashStrength().first > 0;
 }
 
-ScopedAStatus CameraDevice::turnOnTorchWithStrengthLevel(const int32_t /*strength*/) {
-    return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+void CameraDevice::onSessionClosed() {
+    if (!hasFlash()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> guard(gTorchMutex);
+        if (!gFlashCameraOpen) {
+            return;
+        }
+        gFlashCameraOpen = false;
+        torch::set(0);
+    }
+    torch::notify(mName, torch::Status::kOff);
 }
 
-ScopedAStatus CameraDevice::getTorchStrengthLevel(int32_t* /*strength*/) {
-    return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+ScopedAStatus CameraDevice::setTorchMode(const bool on) {
+    if (!hasFlash()) {
+        return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+    }
+    {
+        std::lock_guard<std::mutex> guard(gTorchMutex);
+        if (gFlashCameraOpen) {
+            return toScopedAStatus(FAILURE(Status::CAMERA_IN_USE));
+        }
+        if (!torch::set(on ? gTorchStrength : 0)) {
+            return toScopedAStatus(FAILURE(Status::INTERNAL_ERROR));
+        }
+    }
+    torch::notify(mName, on ? torch::Status::kOn : torch::Status::kOff);
+    return ScopedAStatus::ok();
+}
+
+ScopedAStatus CameraDevice::turnOnTorchWithStrengthLevel(const int32_t strength) {
+    if (!hasFlash()) {
+        return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+    }
+    if ((strength < 1) || (strength > torch::kMaxLevel)) {
+        return toScopedAStatus(FAILURE(Status::ILLEGAL_ARGUMENT));
+    }
+    {
+        std::lock_guard<std::mutex> guard(gTorchMutex);
+        if (gFlashCameraOpen) {
+            return toScopedAStatus(FAILURE(Status::CAMERA_IN_USE));
+        }
+        if (!torch::set(strength)) {
+            return toScopedAStatus(FAILURE(Status::INTERNAL_ERROR));
+        }
+        gTorchStrength = strength;
+    }
+    torch::notify(mName, torch::Status::kOn);
+    return ScopedAStatus::ok();
+}
+
+ScopedAStatus CameraDevice::getTorchStrengthLevel(int32_t* strength) {
+    if (!hasFlash()) {
+        return toScopedAStatus(FAILURE(Status::OPERATION_NOT_SUPPORTED));
+    }
+    std::lock_guard<std::mutex> guard(gTorchMutex);
+    *strength = gTorchStrength;
+    return ScopedAStatus::ok();
 }
 
 ScopedAStatus CameraDevice::constructDefaultRequestSettings(const RequestTemplate tpl,

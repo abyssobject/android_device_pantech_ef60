@@ -43,3 +43,5 @@ firmware_directories /vendor/firmware/ /firmware/image/
 # created by the timer trigger (blinking); applied on the trigger's change uevent
 /sys/class/leds/*         delay_on                0664 system system
 /sys/class/leds/*         delay_off               0664 system system
+# camera light (PM8941 flash LED, torch mode): the camera HAL (user cameraserver, group camera)
+/sys/class/leds/white:torch brightness            0660 system camera

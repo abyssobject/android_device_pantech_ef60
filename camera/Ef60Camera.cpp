@@ -24,7 +24,9 @@
 #include <ui/GraphicBufferMapper.h>
 #include <ui/GraphicTypes.h>
 
+#include "ChromatixTables.h"
 #include "Ef60Camera.h"
+#include "Torch.h"
 
 #include "debug.h"
 #include "yuv.h"
@@ -60,6 +62,13 @@ struct Ef60Camera::Sensor {
     int32_t stillMaxExposureLines;
     double stillLineTimeNs;
     Span<const Rect<uint16_t>> stillResolutions;    // JPEG sizes taken in that mode
+    // The vendor's colour calibration of the module (ChromatixTables.h), for the light
+    // "TL84" (fluorescent, 4000 K - the middle one of its three): lens roll-off and
+    // colour correction matrix. One light for every scene: there is no estimate of the
+    // light's colour temperature here to choose or blend by.
+    const raw::Mesh* rolloff;
+    const float* ccm;
+    const raw::WhitePoints* white;  // grey under A, TL84, D50, D65: for the white balance
 };
 
 namespace {
@@ -95,6 +104,8 @@ constexpr float kAwbEnterBand = 0.03f;  // relative error of the gains, as for A
 constexpr float kAwbLeaveBand = 0.08f;
 constexpr float kAwbDamping = 0.15f;
 constexpr float kAwbMaxGain = 4.0f;
+constexpr float kAwbMinGreyFraction = 0.02f;    // of the statistics cells
+constexpr int kAwbDefaultWhitePoint = 2;        // D50 (white points: A, TL84, D50, D65)
 
 // Keep below kFatalDeadlineMs of CameraDeviceSession.cpp: a flush waits for the
 // request in progress.
@@ -110,6 +121,14 @@ constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many
 // 16.4 MB instead of four, the third frame after the mode change is the one
 // taken, and the whole detour is announced as the stall of those sizes (measured
 // on the device: see the "still" log line).
+// Camera light as a flash: on from the precapture trigger, so that the AE meters the lit
+// scene, until the still picture. The precapture sequence takes at least this many frames
+// (the light is in none of the frames the AE has seen so far) ...
+constexpr int32_t kPrecaptureMinFrames = kAeSettleFrames + 2;
+// ... and an application that never takes its picture loses the light after this many.
+constexpr int32_t kPrecaptureLightFrames = 5 * kFps;
+// the picture needs this much more exposure than the sensor has: "dark" for auto flash
+constexpr float kAeDarkEv = 1.0f;
 constexpr uint32_t kStillBuffers = 2;
 constexpr int kStillSkipFrames = 2;
 constexpr int64_t kStillStallNs = 1500000000;
@@ -167,6 +186,9 @@ const Ef60Camera::Sensor kSensors[] = {
         .stillMaxExposureLines = 3272,
         .stillLineTimeNs = 4572 / 359.68e6 * 1e9,
         .stillResolutions = kRearStillResolutions,
+        .rolloff = &chromatix::k_imx135_rolloff[chromatix::kTL84],
+        .ccm = chromatix::k_imx135_ccm[chromatix::kCcmTL84],
+        .white = &chromatix::k_imx135_white,
     },
     {   // Ef60Camera::kFront: Samsung S5K6B2YX
         .pipeline = {
@@ -186,6 +208,9 @@ const Ef60Camera::Sensor kSensors[] = {
         .focalLength = 1.86f, .aperture = 2.4f,
         .physicalWidth = 2.57f, .physicalHeight = 1.46f,    // 1.34 um pixels
         .resolutions = kFrontResolutions,
+        .rolloff = &chromatix::k_s5k6b2yx_rolloff[chromatix::kTL84],
+        .ccm = chromatix::k_s5k6b2yx_ccm[chromatix::kCcmTL84],
+        .white = &chromatix::k_s5k6b2yx_white,
     },
 };
 
@@ -214,6 +239,7 @@ Ef60Camera::Ef60Camera(const Id id)
         // (the driver declares the same Bayer order for both modes)
         , mStillGeometry{uint16_t(mSensor.stillWidth), uint16_t(mSensor.stillHeight),
                          mSensor.redX, mSensor.redY, uint8_t(mSensor.blackLevel >> 2)}
+        , mHasFlash(mSensor.backFacing && torch::present())
         , mLines(mSensor.maxExposureLines / 4)
         , mAeState(ANDROID_CONTROL_AE_STATE_SEARCHING)
         , mAwbState(ANDROID_CONTROL_AWB_STATE_SEARCHING) {}
@@ -299,7 +325,7 @@ bool Ef60Camera::configure(const CameraMetadata& sessionParams,
             return FAILURE_V(false, "stream %d: unsupported size %ux%u", si.id,
                              si.size.width, si.size.height);
         }
-        si.scaler = raw::Scaler(geo, si.size.width, si.size.height);
+        si.scaler = raw::Scaler(geo, si.size.width, si.size.height, rolloff());
     }
 
     {
@@ -330,11 +356,29 @@ void Ef60Camera::close() {
 
     mPipeline.close();  // stream off: this is what powers the sensor down
     mStreams.clear();
+    mPrecapture = false;
+    mPrecaptureLight = false;
+    mFlashMode = ANDROID_FLASH_MODE_OFF;
+    setLight(false);
 
     std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
     if (gOwner == this) {
         gOwner = nullptr;
     }
+}
+
+// The module's colour calibration - not for the colour bars of debug.ef60.camera.pattern,
+// which are there to show what the path after this does to known colours.
+const raw::Mesh* Ef60Camera::rolloff() const {
+    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mSensor.rolloff;
+}
+
+const float* Ef60Camera::ccm() const {
+    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mSensor.ccm;
+}
+
+const raw::WhitePoints* Ef60Camera::white() const {
+    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mSensor.white;
 }
 
 float Ef60Camera::gainOf(const int32_t gainCode) const {
@@ -374,7 +418,79 @@ void Ef60Camera::applySettings(const CameraMetadata& settings) {
     mManualSensitivity = findEntry(raw, ANDROID_SENSOR_SENSITIVITY, &entry) ?
         entry.data.i32[0] : kBaseSensitivity;
 
+    mAeMode = !controlAuto ? uint8_t(ANDROID_CONTROL_AE_MODE_OFF) :
+              findEntry(raw, ANDROID_CONTROL_AE_MODE, &entry) ? entry.data.u8[0] :
+              uint8_t(ANDROID_CONTROL_AE_MODE_ON);
+    mFlashMode = (mHasFlash && findEntry(raw, ANDROID_FLASH_MODE, &entry)) ?
+        entry.data.u8[0] : uint8_t(ANDROID_FLASH_MODE_OFF);
+
+    // Precapture metering. With a flash wanted the light goes on now and the AE
+    // meters the lit scene; the picture is then taken with the light still on.
+    if (findEntry(raw, ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER, &entry)) {
+        switch (entry.data.u8[0]) {
+        case ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START:
+            mPrecapture = true;
+            mPrecaptureFrames = 0;
+            mPrecaptureLight = flashForStill();
+            break;
+        case ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL:
+            mPrecapture = false;
+            mPrecaptureLight = false;
+            break;
+        default:
+            break;
+        }
+    }
+
     mResultMap = parseCameraMetadataMap(settings);
+}
+
+// ANDROID_FLASH_MODE counts only without an AE flash mode
+bool Ef60Camera::torchWanted() const {
+    return mHasFlash && (mFlashMode == ANDROID_FLASH_MODE_TORCH) &&
+           ((mAeMode == ANDROID_CONTROL_AE_MODE_ON) || (mAeMode == ANDROID_CONTROL_AE_MODE_OFF));
+}
+
+bool Ef60Camera::flashForStill() const {
+    if (!mHasFlash) {
+        return false;
+    }
+    switch (mAeMode) {
+    case ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH:
+        return true;
+    case ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH:
+        return mAeDark;
+    case ANDROID_CONTROL_AE_MODE_ON:
+    case ANDROID_CONTROL_AE_MODE_OFF:
+        return mFlashMode == ANDROID_FLASH_MODE_SINGLE;
+    default:
+        return false;
+    }
+}
+
+void Ef60Camera::setLight(const bool on) {
+    if (!mHasFlash || (on == mLightOn)) {
+        return;
+    }
+    if (torch::set(on ? torch::kDefaultLevel : 0)) {
+        mLightOn = on;
+        if (mAeAuto) {
+            mAeState = ANDROID_CONTROL_AE_STATE_SEARCHING;  // the scene just changed
+        }
+    }
+}
+
+void Ef60Camera::updateLight() {
+    if (mPrecapture || mPrecaptureLight) {
+        ++mPrecaptureFrames;
+    }
+    if (mPrecaptureLight && (mPrecaptureFrames > kPrecaptureLightFrames)) {
+        ALOGW("%s: no still picture %d frames after the precapture trigger, light off",
+              __func__, mPrecaptureFrames);
+        mPrecaptureLight = false;
+        mPrecapture = false;
+    }
+    setLight(torchWanted() || mPrecaptureLight);
 }
 
 bool Ef60Camera::startStreaming() {
@@ -451,6 +567,9 @@ void Ef60Camera::runAutoExposure(const raw::Stats& stats, const float wbGains[3]
         kAeLeaveBandEv : kAeEnterBandEv;
     if (fabsf(errorEv) <= band) {
         mAeState = ANDROID_CONTROL_AE_STATE_CONVERGED;
+        if (!mLightOn) {
+            mAeDark = false;
+        }
         return;
     }
 
@@ -472,6 +591,9 @@ void Ef60Camera::runAutoExposure(const raw::Stats& stats, const float wbGains[3]
         // at a limit, or the error is below one step of the controls: this is
         // as close as the sensor gets
         mAeState = ANDROID_CONTROL_AE_STATE_CONVERGED;
+        if (!mLightOn) {
+            mAeDark = (errorEv > kAeDarkEv);    // (what auto flash goes by)
+        }
         return;
     }
 
@@ -489,8 +611,27 @@ void Ef60Camera::runAutoWhiteBalance(const raw::Stats& stats) {
         return;     // too dark or clipped all over: nothing to measure
     }
 
-    const float wantedR = std::clamp(stats.g / stats.r, 1.0f / kAwbMaxGain, kAwbMaxGain);
-    const float wantedB = std::clamp(stats.g / stats.b, 1.0f / kAwbMaxGain, kAwbMaxGain);
+    float wantedR, wantedB;
+    if (white()) {
+        // From what could be grey under a real light (RawImage.h). A frame with too
+        // little of that - one colour all over - says nothing about the light: the
+        // gains stay, or start at daylight (D50).
+        if (stats.greyFraction >= kAwbMinGreyFraction) {
+            wantedR = stats.greyR;
+            wantedB = stats.greyB;
+        } else if (!mAwbPrimed) {
+            wantedR = (*white())[kAwbDefaultWhitePoint][0];
+            wantedB = (*white())[kAwbDefaultWhitePoint][1];
+        } else {
+            return;
+        }
+    } else {
+        // no calibration (the colour bars): grey world
+        wantedR = stats.g / stats.r;
+        wantedB = stats.g / stats.b;
+    }
+    wantedR = std::clamp(wantedR, 1.0f / kAwbMaxGain, kAwbMaxGain);
+    wantedB = std::clamp(wantedB, 1.0f / kAwbMaxGain, kAwbMaxGain);
     if (!mAwbPrimed) {
         mAwbPrimed = true;
         mWbR = wantedR;
@@ -516,24 +657,49 @@ CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
                                               const float wbGains[3]) {
     static const camera_metadata_rational_t kZero = {.numerator = 0, .denominator = 1};
     static const camera_metadata_rational_t kOne = {.numerator = 1, .denominator = 1};
-    // no colour correction matrix is applied (there is no calibration for one)
-    static const camera_metadata_rational_t kIdentity[9] = {
+    // the colour correction matrix that was applied (identity for the colour bars)
+    camera_metadata_rational_t kIdentity[9] = {
         kOne, kZero, kZero, kZero, kOne, kZero, kZero, kZero, kOne
     };
+    if (const float* const matrix = ccm()) {
+        for (int i = 0; i < 9; ++i) {
+            kIdentity[i] = {.numerator = int32_t(lrintf(matrix[i] * 1024.0f)), .denominator = 1024};
+        }
+    }
     const float gains[4] = {wbGains[0], wbGains[1], wbGains[1], wbGains[2]};  // R, Geven, Godd, B
 
     CameraMetadataMap& m = mResultMap;
     m[ANDROID_COLOR_CORRECTION_GAINS] = gains;
     m[ANDROID_COLOR_CORRECTION_TRANSFORM] = kIdentity;
     m[ANDROID_CONTROL_AE_ANTIBANDING_MODE] = uint8_t(ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF);
-    m[ANDROID_CONTROL_AE_STATE] = mAeState;
+    {
+        // PRECAPTURE from the trigger until the AE has settled on the scene as the
+        // picture will see it; FLASH_REQUIRED when it has settled on "too dark"
+        uint8_t aeState = mAeState;
+        if (mPrecapture) {
+            if ((mPrecaptureFrames >= kPrecaptureMinFrames) &&
+                    (mAeState != ANDROID_CONTROL_AE_STATE_SEARCHING)) {
+                mPrecapture = false;
+            } else {
+                aeState = ANDROID_CONTROL_AE_STATE_PRECAPTURE;
+            }
+        }
+        if ((aeState == ANDROID_CONTROL_AE_STATE_CONVERGED) && mHasFlash && mAeDark &&
+                !mLightOn && mAeAuto) {
+            aeState = ANDROID_CONTROL_AE_STATE_FLASH_REQUIRED;
+        }
+        m[ANDROID_CONTROL_AE_STATE] = aeState;
+    }
     m[ANDROID_CONTROL_AWB_STATE] = mAwbState;
-    // fixed focus, no flash
+    // fixed focus
     m[ANDROID_CONTROL_AF_MODE] = uint8_t(ANDROID_CONTROL_AF_MODE_OFF);
     m[ANDROID_CONTROL_AF_STATE] = uint8_t(ANDROID_CONTROL_AF_STATE_INACTIVE);
     m[ANDROID_CONTROL_AF_TRIGGER] = uint8_t(ANDROID_CONTROL_AF_TRIGGER_IDLE);
-    m[ANDROID_FLASH_MODE] = uint8_t(ANDROID_FLASH_MODE_OFF);
-    m[ANDROID_FLASH_STATE] = uint8_t(ANDROID_FLASH_STATE_UNAVAILABLE);
+    // the camera light: torch mode, or on for a still picture ("fired")
+    m[ANDROID_FLASH_MODE] = mFlashMode;
+    m[ANDROID_FLASH_STATE] = uint8_t(!mHasFlash ? ANDROID_FLASH_STATE_UNAVAILABLE :
+                                     mLightOn ? ANDROID_FLASH_STATE_FIRED :
+                                                ANDROID_FLASH_STATE_READY);
     m[ANDROID_LENS_APERTURE] = mSensor.aperture;
     m[ANDROID_LENS_FOCAL_LENGTH] = mSensor.focalLength;
     m[ANDROID_LENS_FOCUS_DISTANCE] = float(0);
@@ -678,7 +844,8 @@ void Ef60Camera::fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline
         // a stream of the streaming mode in a still request: scaled from the still frame
         raw::Scaler stillScaler;
         if (stillFrame && !si->still) {
-            stillScaler = raw::Scaler(mStillGeometry, si->size.width, si->size.height);
+            stillScaler = raw::Scaler(mStillGeometry, si->size.width, si->size.height,
+                                      rolloff());
         }
         const raw::Scaler& scaler = (stillFrame && !si->still) ? stillScaler : si->scaler;
 
@@ -718,6 +885,12 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
     std::vector<DelayedStreamBuffer> delayedOutputBuffers;
     outputBuffers.reserve(csbs.size());
     const int64_t startNs = monotonicNs();
+
+    // The light for this picture: already on after a precapture sequence (the
+    // exposure below was metered with it), or switched on here when the settings
+    // ask for a flash without one (the exposure is then the unlit preview's).
+    const bool lit = mPrecaptureLight || torchWanted() || flashForStill();
+    setLight(lit);
 
     // what the preview runs with right now, as a time
     const int32_t previewLines = mLines;
@@ -770,7 +943,7 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
         const float wbScale = 1.0f / std::min({mWbR, mWbB, 1.0f});
         const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
         raw::Tone tone;
-        tone.set(mStillGeometry.black, wbGains[0], wbGains[1], wbGains[2]);
+        tone.set(mStillGeometry.black, wbGains[0], wbGains[1], wbGains[2], ccm());
         resultMetadata = makeResultMetadata({previewLines, mGainCode, 0}, wbGains);
 
         uint64_t pixels = 0;
@@ -785,6 +958,11 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
     }
     const int64_t filledNs = monotonicNs();
 
+    // the flash is over (torch mode stays)
+    mPrecapture = false;
+    mPrecaptureLight = false;
+    setLight(torchWanted());
+
     // Back to the streaming mode; the next request starts the stream (and gets
     // the long first-frame timeout). When that fails the requests fail, as after
     // any sensor that does not start.
@@ -797,12 +975,12 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
     mFirstFrame = true;
 
     ALOGI("still %s: %ux%u frame %s, mode change + frame %lld ms, buffers %lld ms, back %lld ms "
-          "(exposure %d lines of the still mode = %lld us, gain code %d)",
+          "(exposure %d lines of the still mode = %lld us, gain code %d, light %s)",
           mSensor.pipeline.sensorEntity, mSensor.stillWidth, mSensor.stillHeight,
           haveFrame ? "taken" : "NOT taken", (long long)((frameNs - startNs) / 1000000),
           (long long)((filledNs - frameNs) / 1000000),
           (long long)((monotonicNs() - filledNs) / 1000000), stillLines,
-          (long long)(exposureNs / 1000), mGainCode);
+          (long long)(exposureNs / 1000), mGainCode, lit ? "on" : "off");
 
     if (!haveFrame) {
         return make_tuple(FAILURE(int64_t(-1)), int64_t(0), CameraMetadata(),
@@ -825,6 +1003,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     if (!metadataUpdate.metadata.empty()) {
         applySettings(metadataUpdate);
     }
+    updateLight();
 
     // A JPEG larger than the streaming mode: this request's frame comes from the
     // sensor's still mode
@@ -880,7 +1059,8 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     }
     const int64_t frameReadyNs = monotonicNs();
 
-    const raw::Stats stats = raw::measure(mGeometry, frame.data, frame.bytesPerLine);
+    const raw::Stats stats = raw::measure(mGeometry, frame.data, frame.bytesPerLine, rolloff(),
+                                          white());
 
     // the exposure this frame was taken with, before the AE changes it for later ones
     while ((mExposures.size() > 1) &&
@@ -903,7 +1083,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
     runAutoExposure(stats, wbGains, frame.sequence);    // for the frames to come
     raw::Tone tone;
-    tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2]);
+    tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2], ccm());
 
     CameraMetadata resultMetadata = makeResultMetadata(exposure, wbGains);
     const int64_t fillStartNs = monotonicNs();
@@ -913,6 +1093,18 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                 &outputBuffers, &delayedOutputBuffers, &pixels);
 
     mPipeline.releaseFrame(frame);
+
+    // a JPEG of the streaming mode was the picture the precapture light was for
+    if (mPrecaptureLight) {
+        for (CachedStreamBuffer* const csb : csbs) {
+            const StreamInfo* const si = csb ? streamInfoOf(csb) : nullptr;
+            if (si && (si->format == PixelFormat::BLOB)) {
+                mPrecaptureLight = false;   // off with the next request
+                mPrecapture = false;
+                break;
+            }
+        }
+    }
 
     // Where the time goes, once per kPerfRequests requests: the frame rate of a
     // stream is 1 / (wait + copy + prepare + fill), and frames of the sensor
@@ -989,6 +1181,13 @@ Span<const Rect<uint16_t>> Ef60Camera::getAvailableThumbnailSizes() const {
 
 bool Ef60Camera::isBackFacing() const {
     return mSensor.backFacing;
+}
+
+std::pair<int, int> Ef60Camera::getSupportedFlashStrength() const {
+    if (mHasFlash) {
+        return {torch::kMaxLevel, torch::kDefaultLevel};
+    }
+    return {0, 0};
 }
 
 float Ef60Camera::getAperture() const {

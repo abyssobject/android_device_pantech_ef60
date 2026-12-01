@@ -23,6 +23,7 @@
 #include "CameraProvider.h"
 #include "CameraDevice.h"
 #include "HwCamera.h"
+#include "Torch.h"
 #include "debug.h"
 
 namespace android {
@@ -71,6 +72,7 @@ CameraProvider::~CameraProvider() {}
 ScopedAStatus CameraProvider::setCallback(
         const std::shared_ptr<ICameraProviderCallback>& callback) {
     mCallback = callback;
+    torch::setProviderCallback(callback);
     return ScopedAStatus::ok();
 }
 
@@ -104,6 +106,7 @@ ScopedAStatus CameraProvider::getCameraDeviceInterface(
         if (hwCamera) {
             auto p = ndk::SharedRefBase::make<CameraDevice>(std::move(hwCamera));
             p->mSelf = p;
+            p->mName = name;
             *device = std::move(p);
             return ScopedAStatus::ok();
         } else {
