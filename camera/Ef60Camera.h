@@ -1,0 +1,137 @@
+/*
+ * Copyright (C) 2026 The LineageOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#pragma once
+
+#include <deque>
+#include <mutex>
+#include <vector>
+
+#include "CamssPipeline.h"
+#include "HwCamera.h"
+#include "metadata_utils.h"
+#include "RawImage.h"
+
+namespace android {
+namespace hardware {
+namespace camera {
+namespace provider {
+namespace implementation {
+namespace hw {
+
+// The two cameras of the Pantech IM-A900 on the mainline qcom-camss driver: RAW10
+// Bayer frames from the VFE RDI path, debayered, scaled and white balanced on the
+// CPU, with a software auto exposure driving the sensor's exposure/gain controls.
+// See README.ef60.
+struct Ef60Camera : public HwCamera {
+    enum Id { kRear, kFront };
+    struct Sensor;  // the fixed facts of one camera module, Ef60Camera.cpp
+
+    explicit Ef60Camera(Id id);
+    ~Ef60Camera() override;
+
+    std::tuple<PixelFormat, BufferUsage, Dataspace, int32_t>
+        overrideStreamParams(PixelFormat, BufferUsage, Dataspace) const override;
+
+    bool configure(const CameraMetadata& sessionParams, size_t nStreams,
+                   const Stream* streams, const HalStream* halStreams) override;
+    void close() override;
+
+    std::tuple<int64_t, int64_t, CameraMetadata, std::vector<StreamBuffer>,
+               std::vector<DelayedStreamBuffer>>
+        processCaptureRequest(CameraMetadata, Span<CachedStreamBuffer*>) override;
+
+    int64_t getShutterTimestampNs() const override { return mShutterTimestampNs; }
+
+    // metadata
+    Span<const std::pair<int32_t, int32_t>> getTargetFpsRanges() const override;
+    std::tuple<int32_t, int32_t, int32_t, int32_t> getAeCompensationRange() const override;
+    Span<const Rect<uint16_t>> getAvailableThumbnailSizes() const override;
+    bool isBackFacing() const override;
+    float getAperture() const override;
+    float getFocalLength() const override;
+    std::tuple<int32_t, int32_t, int32_t> getMaxNumOutputStreams() const override;
+    Span<const PixelFormat> getSupportedPixelFormats() const override;
+    Span<const Rect<uint16_t>> getSupportedResolutions() const override;
+    int64_t getMinFrameDurationNs() const override;
+    int64_t getStallFrameDurationNs() const override;
+    int32_t getSensorOrientation() const override;
+    Rect<uint16_t> getSensorSize() const override;
+    std::pair<float, float> getSensorPhysicalSize() const override;
+    uint8_t getSensorColorFilterArrangement() const override;
+    int32_t getSensorBlackLevel() const override;
+    int32_t getSensorWhiteLevel() const override;
+    std::pair<int32_t, int32_t> getSensorSensitivityRange() const override;
+    std::pair<int64_t, int64_t> getSensorExposureTimeRange() const override;
+    int64_t getSensorMaxFrameDuration() const override;
+
+    std::pair<int32_t, int32_t> getDefaultTargetFpsRange(RequestTemplate) const override;
+    int32_t getDefaultSensorSensitivity() const override;
+    int64_t getDefaultSensorExpTime() const override;
+    int64_t getDefaultSensorFrameDuration() const override;
+
+private:
+    struct StreamInfo {
+        int32_t id;
+        uint32_t blobBufferSize;
+        PixelFormat format;
+        Rect<uint16_t> size;
+        raw::Scaler scaler;
+    };
+
+    // an exposure setting and the first frame it shows in
+    struct Exposure {
+        int32_t lines;
+        int32_t gainCode;
+        uint32_t firstSequence;
+    };
+
+    void applySettings(const CameraMetadata& settings);
+    bool startStreaming();
+    void setExposure(int32_t lines, int32_t gainCode, uint32_t sequence);
+    void runAutoExposure(const raw::Stats& stats, const float wbGains[3], uint32_t sequence);
+    void runAutoWhiteBalance(const raw::Stats& stats);
+    CameraMetadata makeResultMetadata(const Exposure& exposure, const float wbGains[3]);
+    bool fillBuffer(CachedStreamBuffer* csb, const StreamInfo& si,
+                    const CamssPipeline::Frame& frame, const raw::Tone& tone) const;
+    float gainOf(int32_t gainCode) const;
+
+    const Sensor& mSensor;
+    const raw::Geometry mGeometry;
+    std::mutex mMutex;      // configure/close (binder threads) vs. the capture thread
+    CamssPipeline mPipeline;
+    std::vector<StreamInfo> mStreams;
+    CameraMetadataMap mResultMap;   // the request settings every result repeats
+    int64_t mShutterTimestampNs = 0;
+    bool mFirstFrame = true;
+
+    // request settings
+    bool mAeAuto = true;
+    bool mAwbAuto = true;
+    int32_t mAeCompensation = 0;
+    int64_t mManualExposureNs = 0;
+    int32_t mManualSensitivity = 0;
+
+    // exposure
+    std::deque<Exposure> mExposures;    // front: what the current frame was taken with
+    int32_t mLines;
+    int32_t mGainCode = 0;
+    uint32_t mAeChangeSequence = 0;
+    bool mAeChangePending = false;
+    uint8_t mAeState;
+
+    // white balance (gains relative to green)
+    float mWbR = 1.0f;
+    float mWbB = 1.0f;
+    bool mAwbPrimed = false;
+    uint8_t mAwbState;
+};
+
+}  // namespace hw
+}  // namespace implementation
+}  // namespace provider
+}  // namespace camera
+}  // namespace hardware
+}  // namespace android

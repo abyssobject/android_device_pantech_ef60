@@ -1,0 +1,19 @@
+# Camera provider HAL (camera/, domain hal_camera_default of the platform policy): qcom-camss
+# through the media controller, V4L2 capture, software image processing.
+# The platform's hal_camera rules already give: video_device (/dev/video*) and camera_device
+# (/dev/media*, /dev/v4l-subdev*, see file_contexts) chr_file rw, /dev directory search, binder
+# to cameraserver, fds of the graphics allocator; hal_camera_default has gpu_device.
+# NOT verified on the device yet (written from the code, not from denials).
+
+# Buffers of the minigbm allocator service, locked through the in-process mapper
+hal_client_domain(hal_camera_default, hal_graphics_allocator)
+allow hal_camera_default hal_graphics_mapper_hwservice:hwservice_manager find;
+# minigbm reads the ef60 graphics switches (vendor.minigbm.*); cameraserver loads the mapper too
+get_prop({ hal_camera_default cameraserver }, vendor_ef60_gfx_prop)
+
+# Capture thread priority (setpriority; "capabilities SYS_NICE" in the service definition)
+allow hal_camera_default self:capability sys_nice;
+
+# Request/result metadata queues (FMQ) between the HAL and cameraserver are memfds labeled
+# tmpfs on this kernel (no ashmem, see ef60_round3.te)
+allow { hal_camera_default cameraserver } tmpfs:file { getattr read write map };

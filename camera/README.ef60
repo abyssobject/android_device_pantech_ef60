@@ -1,0 +1,27 @@
+EF60 camera provider HAL (android.hardware.camera.provider.ef60)
+
+Origin: device/generic/goldfish/hals/camera (Apache-2.0), the AIDL camera provider of the
+emulator. Kept from it: CameraProvider, CameraDevice, CameraDeviceSession, the stream buffer
+cache, the JPEG/EXIF/YUV and metadata helpers. Removed: the QEMU and fake rotating camera
+backends with everything only they used (qemu channel, GL/EGL, gfxstream gralloc, the fake
+autofocus state machine, RGBA->RAW16).
+
+New:
+  CamssPipeline   media controller + V4L2: sensor -> csiphy -> csid -> ispif0 -> vfe0 rdi0 ->
+                  video0, packed RAW10, mmap buffers (the sequence of tools/camcap)
+  RawImage        debayer (one 2x2 Bayer cell per output pixel), centre crop, nearest scaling,
+                  black level, white balance gains, sRGB gamma; to RGBA_8888 or YCbCr 4:2:0;
+                  frame statistics for 3A
+  Ef60Camera      the HwCamera backend: id 0 = rear IMX135 (2104x1560), id 1 = front S5K6B2YX
+                  (1920x1088); software auto exposure (sensor exposure + rear analogue gain)
+                  and grey-world white balance; result metadata with what the sensor really did
+
+Changes in the kept files are marked "ef60". The emulator's invented data is gone from the
+characteristics: no lens shading map, noise profile, colour matrices, aperture list, sensor
+DPI, no autofocus modes. RAW is not offered.
+
+Limits (known, by design of this first version):
+  - one camera at a time (both use ispif0/rdi0/video0)
+  - fixed focus, no flash, 30 fps only; a slow CPU drops frames
+  - 8 of the 10 bits are used; no colour correction matrix, lens shading or noise reduction
+  - not calibrated: sensor orientation, front black level, control latency (Ef60Camera.cpp)

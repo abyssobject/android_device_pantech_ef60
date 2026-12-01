@@ -1,0 +1,235 @@
+/*
+ * Copyright (C) 2026 The LineageOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <math.h>
+
+#include <algorithm>
+#include <thread>
+
+#include "RawImage.h"
+
+namespace android {
+namespace hardware {
+namespace camera {
+namespace provider {
+namespace implementation {
+namespace raw {
+
+namespace {
+constexpr unsigned kStatsCols = 64;
+constexpr unsigned kStatsRows = 48;
+constexpr int kClipped = 250;       // raw 8-bit value treated as saturated
+constexpr int kDark = 8;            // above black: too dark to carry colour
+constexpr unsigned kMaxThreads = 4; // quad Krait 400
+constexpr size_t kPixelsPerThread = 128 * 1024;
+
+// byte offset of pixel x inside a packed RAW10 line (high 8 bits)
+constexpr unsigned packedOffset(const unsigned x) {
+    return (x >> 2) * 5 + (x & 3);
+}
+
+// linear 10-bit -> sRGB 8-bit
+const uint8_t* gammaTable() {
+    static const struct Table {
+        uint8_t v[1024];
+        Table() {
+            for (int i = 0; i < 1024; ++i) {
+                const float l = i / 1023.0f;
+                const float s = (l <= 0.0031308f) ?
+                    (12.92f * l) : (1.055f * powf(l, 1.0f / 2.4f) - 0.055f);
+                v[i] = uint8_t(lrintf(s * 255.0f));
+            }
+        }
+    } table;
+
+    return table.v;
+}
+
+// Runs f(firstRow, endRow) over [0, rows) on up to kMaxThreads threads; the
+// bands start on even rows (4:2:0 chroma rows are written from even rows).
+template <class F> void forRowBands(const unsigned rows, const size_t pixels, const F& f) {
+    const unsigned n = std::min<size_t>(kMaxThreads, std::max<size_t>(1, pixels / kPixelsPerThread));
+    const unsigned band = ((rows / n) + 1) & ~1U;
+    std::thread threads[kMaxThreads];
+    unsigned started = 0;
+    unsigned begin = 0;
+
+    for (; (started + 1 < n) && (begin + band < rows); ++started, begin += band) {
+        threads[started] = std::thread([&f, begin, band](){ f(begin, begin + band); });
+    }
+    f(begin, rows);
+
+    for (unsigned i = 0; i < started; ++i) {
+        threads[i].join();
+    }
+}
+}  // namespace
+
+Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t bytesPerLine) {
+    const int black = geo.black;
+    uint32_t allR = 0, allG = 0, allB = 0;
+    uint32_t sumR = 0, sumG = 0, sumB = 0, colorCells = 0;
+
+    for (unsigned gy = 0; gy < kStatsRows; ++gy) {
+        const unsigned y = ((2 * gy + 1) * geo.height / (2 * kStatsRows)) & ~1U;
+        const uint8_t* const rowR = data + size_t(y + geo.redY) * bytesPerLine;
+        const uint8_t* const rowB = data + size_t(y + (geo.redY ^ 1)) * bytesPerLine;
+
+        for (unsigned gx = 0; gx < kStatsCols; ++gx) {
+            // a multiple of 4: both columns of the cell are in one 5-byte group
+            const unsigned x = ((2 * gx + 1) * geo.width / (2 * kStatsCols)) & ~3U;
+            const unsigned offR = packedOffset(x + geo.redX);
+            const unsigned offB = packedOffset(x + (geo.redX ^ 1));
+            const int rawR = rowR[offR];
+            const int rawB = rowB[offB];
+            const int rawG1 = rowR[offB];
+            const int rawG2 = rowB[offR];
+            const int r = std::max(rawR - black, 0);
+            const int b = std::max(rawB - black, 0);
+            const int g = std::max((rawG1 + rawG2) / 2 - black, 0);
+
+            allR += r;
+            allG += g;
+            allB += b;
+            if ((std::max({rawR, rawB, rawG1, rawG2}) < kClipped) && (g >= kDark)) {
+                sumR += r;
+                sumG += g;
+                sumB += b;
+                ++colorCells;
+            }
+        }
+    }
+
+    const float white = 255 - black;
+    const unsigned cells = kStatsCols * kStatsRows;
+    Stats s;
+    s.allR = allR / (cells * white);
+    s.allG = allG / (cells * white);
+    s.allB = allB / (cells * white);
+    s.colorValid = (colorCells >= cells / 16) && (sumR > 0) && (sumB > 0);
+    if (s.colorValid) {
+        s.r = sumR / (colorCells * white);
+        s.g = sumG / (colorCells * white);
+        s.b = sumB / (colorCells * white);
+    } else {
+        s.r = s.g = s.b = 0;
+    }
+    return s;
+}
+
+void Tone::set(const uint8_t black, const float gainR, const float gainG, const float gainB) {
+    const uint8_t* const gamma = gammaTable();
+    const float scale = 1023.0f / (255 - black);
+
+    for (int v = 0; v < 256; ++v) {
+        const float linear = std::max(v - black, 0) * scale;
+        r[v] = gamma[std::min(int(linear * gainR + 0.5f), 1023)];
+        g[v] = gamma[std::min(int(linear * gainG + 0.5f), 1023)];
+        b[v] = gamma[std::min(int(linear * gainB + 0.5f), 1023)];
+    }
+}
+
+Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outHeight)
+        : width(outWidth), height(outHeight)
+        , colR(outWidth), colB(outWidth), rowR(outHeight), rowB(outHeight) {
+    uint32_t cropW = geo.width;
+    uint32_t cropH = uint32_t(geo.width) * outHeight / outWidth;
+    if (cropH > geo.height) {
+        cropH = geo.height;
+        cropW = uint32_t(geo.height) * outWidth / outHeight;
+    }
+
+    // first pixel of the 2x2 window centred on output pixel i
+    const auto window = [](const uint32_t i, const uint32_t out, const uint32_t crop,
+                           const uint32_t size) -> uint32_t {
+        const uint32_t centre2 = (2 * i + 1) * crop;    // in 1/(2*out) source pixels
+        const uint32_t first = (size - crop) / 2 + ((centre2 > out) ? ((centre2 - out) / (2 * out)) : 0);
+        return std::min(first, size - 2);
+    };
+
+    for (uint32_t x = 0; x < outWidth; ++x) {
+        const uint32_t sx = window(x, outWidth, cropW, geo.width);
+        const uint32_t xr = ((sx & 1) == geo.redX) ? sx : (sx + 1);
+        colR[x] = packedOffset(xr);
+        colB[x] = packedOffset((xr == sx) ? (sx + 1) : sx);
+    }
+
+    for (uint32_t y = 0; y < outHeight; ++y) {
+        const uint32_t sy = window(y, outHeight, cropH, geo.height);
+        const uint32_t yr = ((sy & 1) == geo.redY) ? sy : (sy + 1);
+        rowR[y] = yr;
+        rowB[y] = (yr == sy) ? (sy + 1) : sy;
+    }
+}
+
+void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler& scaler,
+            const Tone& tone, uint8_t* const dst, const size_t dstBytesPerLine) {
+    const unsigned width = scaler.width;
+    const uint16_t* const colR = scaler.colR.data();
+    const uint16_t* const colB = scaler.colB.data();
+
+    forRowBands(scaler.height, scaler.width * size_t(scaler.height),
+                [&](const unsigned firstRow, const unsigned endRow) {
+        for (unsigned y = firstRow; y < endRow; ++y) {
+            const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
+            const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
+            uint8_t* out = dst + y * dstBytesPerLine;
+
+            for (unsigned x = 0; x < width; ++x, out += 4) {
+                const unsigned r = colR[x];
+                const unsigned b = colB[x];
+                out[0] = tone.r[rowR[r]];
+                out[1] = tone.g[(rowR[b] + rowB[r] + 1) >> 1];
+                out[2] = tone.b[rowB[b]];
+                out[3] = 255;
+            }
+        }
+    });
+}
+
+void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler& scaler,
+             const Tone& tone, const android_ycbcr& dst) {
+    const unsigned width = scaler.width;
+    const uint16_t* const colR = scaler.colR.data();
+    const uint16_t* const colB = scaler.colB.data();
+    const size_t chromaStep = dst.chroma_step;
+
+    forRowBands(scaler.height, scaler.width * size_t(scaler.height),
+                [&](const unsigned firstRow, const unsigned endRow) {
+        for (unsigned y = firstRow; y < endRow; ++y) {
+            const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
+            const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
+            uint8_t* const outY = static_cast<uint8_t*>(dst.y) + y * dst.ystride;
+            // chroma is taken from the even pixels of the even rows
+            const bool chromaRow = !(y & 1);
+            uint8_t* outCb = static_cast<uint8_t*>(dst.cb) + (y / 2) * dst.cstride;
+            uint8_t* outCr = static_cast<uint8_t*>(dst.cr) + (y / 2) * dst.cstride;
+
+            for (unsigned x = 0; x < width; ++x) {
+                const unsigned cr = colR[x];
+                const unsigned cb = colB[x];
+                const int r = tone.r[rowR[cr]];
+                const int g = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
+                const int b = tone.b[rowB[cb]];
+
+                outY[x] = (77 * r + 150 * g + 29 * b + 128) >> 8;
+                if (chromaRow && !(x & 1)) {
+                    // (no rounding term: +128 would take the largest value to 256)
+                    *outCb = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
+                    *outCr = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
+                    outCb += chromaStep;
+                    outCr += chromaStep;
+                }
+            }
+        }
+    });
+}
+
+}  // namespace raw
+}  // namespace implementation
+}  // namespace provider
+}  // namespace camera
+}  // namespace hardware
+}  // namespace android

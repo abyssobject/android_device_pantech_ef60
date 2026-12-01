@@ -228,6 +228,15 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/media/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
     $(LOCAL_PATH)/configs/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
 
+# ---- Camera: AIDL provider HAL on the mainline qcom-camss driver (camera/): rear IMX135 and
+#      front S5K6B2YX as RAW10, debayered on the CPU. Fixed focus, no flash: only the plain
+#      camera features are declared. ----
+PRODUCT_PACKAGES += \
+    android.hardware.camera.provider.ef60
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
+
 # ---- Init / fstab / ueventd ----
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \

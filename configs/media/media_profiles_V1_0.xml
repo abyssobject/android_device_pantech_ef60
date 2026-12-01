@@ -52,9 +52,28 @@
 <!ATTLIST AudioDecoderCap name (wma) #REQUIRED>
 <!ATTLIST AudioDecoderCap enabled (true|false) #REQUIRED>
 ]>
-<!-- No camera on mainline msm8974 yet, but libmedia CHECKs that at least one camera id has
-     CamcorderProfiles (zygote preloads CamcorderProfile), so keep a minimal table for id 0. -->
+<!-- libmedia CHECKs that at least one camera id has CamcorderProfiles (zygote preloads
+     CamcorderProfile). Camera 0 = rear, 1 = front (camera/Ef60Camera.cpp offers 176x144 and
+     1280x720 on both); the software encoder limits recording to 720p. -->
 <MediaSettings>
+    <CamcorderProfiles cameraId="1">
+        <EncoderProfile quality="low" fileFormat="mp4" duration="30">
+            <Video codec="h264" bitRate="512000" width="176" height="144" frameRate="30" />
+            <Audio codec="aac" bitRate="96000" sampleRate="48000" channels="1" />
+        </EncoderProfile>
+        <EncoderProfile quality="high" fileFormat="mp4" duration="30">
+            <Video codec="h264" bitRate="8000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="96000" sampleRate="48000" channels="1" />
+        </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="30">
+            <Video codec="h264" bitRate="8000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="96000" sampleRate="48000" channels="1" />
+        </EncoderProfile>
+        <ImageEncoding quality="95" />
+        <ImageEncoding quality="80" />
+        <ImageEncoding quality="70" />
+        <ImageDecoding memCap="20000000" />
+    </CamcorderProfiles>
     <CamcorderProfiles cameraId="0">
         <EncoderProfile quality="low" fileFormat="mp4" duration="30">
             <Video codec="h264" bitRate="512000" width="176" height="144" frameRate="30" />

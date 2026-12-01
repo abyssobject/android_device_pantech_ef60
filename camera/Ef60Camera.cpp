@@ -1,0 +1,753 @@
+/*
+ * Copyright (C) 2026 The LineageOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Stream negotiation (overrideStreamParams) and the JPEG path follow
+ * BaseQemuCamera/MinigbmQemuCamera of the goldfish camera HAL,
+ * Copyright (C) 2023-2025 The Android Open Source Project, Apache-2.0.
+ */
+
+#define FAILURE_DEBUG_PREFIX "Ef60Camera"
+
+#include <math.h>
+
+#include <algorithm>
+#include <memory>
+
+#include <linux/media-bus-format.h>
+#include <linux/videodev2.h>
+
+#include <log/log.h>
+#include <system/camera_metadata.h>
+#include <ui/GraphicBufferMapper.h>
+#include <ui/GraphicTypes.h>
+
+#include "Ef60Camera.h"
+
+#include "debug.h"
+#include "yuv.h"
+
+namespace android {
+namespace hardware {
+namespace camera {
+namespace provider {
+namespace implementation {
+namespace hw {
+
+struct Ef60Camera::Sensor {
+    CamssPipeline::Config pipeline;
+    uint8_t redX, redY;             // parity of the red pixels in the Bayer pattern
+    uint8_t colorFilterArrangement;
+    int32_t maxExposureLines;       // V4L2_CID_EXPOSURE is 1..max, in lines
+    double lineTimeNs;
+    int32_t maxGainCode;            // V4L2_CID_ANALOGUE_GAIN is 0..max, 0: no gain control
+    int32_t blackLevel;             // of kWhiteLevel
+    bool backFacing;
+    int32_t orientation;
+    float focalLength;              // mm
+    float aperture;
+    float physicalWidth, physicalHeight;    // mm
+    Span<const Rect<uint16_t>> resolutions;
+};
+
+namespace {
+constexpr int kFps = 30;    // both sensor modes run at a fixed 30 fps
+constexpr int64_t kOneSecondNs = 1000000000;
+constexpr int64_t kFrameDurationNs = kOneSecondNs / kFps;
+constexpr int32_t kWhiteLevel = 1023;   // 10-bit sensors
+constexpr int32_t kBaseSensitivity = 100;   // ISO at analogue gain 1x (a convention, not measured)
+
+// Not measured on the device: an upper estimate of the JPEG encoding time of
+// the largest size on one Krait core.
+constexpr int64_t kJpegStallNs = 300000000;
+
+// Conventional mounting of a phone's cameras. NOT verified against a picture
+// taken with this HAL: if the image comes out rotated, these are the values to fix.
+constexpr int32_t kRearSensorOrientation = 90;
+constexpr int32_t kFrontSensorOrientation = 270;
+
+// Frames between writing an exposure/gain control and the first frame taken
+// with it. An assumption (the usual two frames of a rolling shutter sensor), not
+// measured on these sensors.
+constexpr uint32_t kExposureLatencyFrames = 2;
+// The auto exposure looks at the picture again this many frames after a change,
+// so that it never corrects twice for the same error.
+constexpr int32_t kAeSettleFrames = kExposureLatencyFrames + 2;
+constexpr float kAeTargetLuma = 0.18f;  // mean linear level of the frame
+constexpr float kAeEnterBandEv = 0.15f; // converged when the error gets below this,
+constexpr float kAeLeaveBandEv = 0.30f; // searching again when it exceeds this
+constexpr float kAeDamping = 0.8f;      // part of the error (in EV) corrected in one step
+constexpr float kAeCompensationStepEv = 0.5f;
+
+constexpr float kAwbEnterBand = 0.03f;  // relative error of the gains, as for AE
+constexpr float kAwbLeaveBand = 0.08f;
+constexpr float kAwbDamping = 0.15f;
+constexpr float kAwbMaxGain = 4.0f;
+
+// Keep below kFatalDeadlineMs of CameraDeviceSession.cpp: a flush waits for the
+// request in progress.
+constexpr int kFirstFrameTimeoutMs = 2000;  // sensor power-up and stream start
+constexpr int kFrameTimeoutMs = 500;
+constexpr unsigned kFenceTimeoutMs = 100;
+
+// All sizes fit into the sensor image; other aspect ratios are centre crops.
+// 176x144 is the "low" camcorder profile of media_profiles_V1_0.xml.
+const Rect<uint16_t> kRearResolutions[] = {
+    {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1280, 960}, {1600, 1200},
+};
+const Rect<uint16_t> kFrontResolutions[] = {
+    {176, 144}, {320, 240}, {640, 480}, {1280, 720}, {1920, 1080},
+};
+const Rect<uint16_t> kThumbnailSizes[] = {
+    {0, 0}, {160, 120}, {320, 180}, {320, 240},
+};
+
+// Lens facts are those of the vendor camera library; the kernel side (entities,
+// formats, control ranges, line times) was read from the running driver.
+const Ef60Camera::Sensor kSensors[] = {
+    {   // Ef60Camera::kRear: Sony IMX135, 2x2 binned mode
+        .pipeline = {
+            .sensorEntity = "imx135 1-0010", .csiphy = 0, .csid = 0,
+            .width = 2104, .height = 1560,
+            .mbusCode = MEDIA_BUS_FMT_SBGGR10_1X10, .fourcc = V4L2_PIX_FMT_SBGGR10P,
+        },
+        .redX = 1, .redY = 1,
+        .colorFilterArrangement = ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR,
+        .maxExposureLines = 1932,
+        .lineTimeNs = 4572 / 265.6e6 * 1e9,
+        .maxGainCode = 224,     // gain = 256 / (256 - code): 1x..8x
+        .blackLevel = 64,
+        .backFacing = true,
+        .orientation = kRearSensorOrientation,
+        .focalLength = 4.24f, .aperture = 2.2f,
+        .physicalWidth = 4.71f, .physicalHeight = 3.49f,    // 1.12 um pixels
+        .resolutions = kRearResolutions,
+    },
+    {   // Ef60Camera::kFront: Samsung S5K6B2YX
+        .pipeline = {
+            .sensorEntity = "s5k6b2yx 2-0075", .csiphy = 2, .csid = 2,
+            .width = 1920, .height = 1088,
+            .mbusCode = MEDIA_BUS_FMT_SGBRG10_1X10, .fourcc = V4L2_PIX_FMT_SGBRG10P,
+        },
+        .redX = 0, .redY = 1,
+        .colorFilterArrangement = ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG,
+        .maxExposureLines = 1112,
+        .lineTimeNs = 2152 / 73.2e6 * 1e9,
+        .maxGainCode = 0,       // the driver has no gain control
+        .blackLevel = 64,       // ASSUMED equal to the rear sensor, not measured
+        .backFacing = false,
+        .orientation = kFrontSensorOrientation,
+        .focalLength = 1.86f, .aperture = 2.4f,
+        .physicalWidth = 2.57f, .physicalHeight = 1.46f,    // 1.34 um pixels
+        .resolutions = kFrontResolutions,
+    },
+};
+
+// Both cameras go through ispif0/rdi0/video0: the one that holds the pipeline.
+std::mutex gOwnerMutex;
+const Ef60Camera* gOwner = nullptr;
+
+constexpr BufferUsage usageOr(const BufferUsage a, const BufferUsage b) {
+    return static_cast<BufferUsage>(static_cast<uint64_t>(a) | static_cast<uint64_t>(b));
+}
+
+constexpr bool usageTest(const BufferUsage a, const BufferUsage b) {
+    return (static_cast<uint64_t>(a) & static_cast<uint64_t>(b)) != 0;
+}
+
+bool findEntry(const camera_metadata_t* const raw, const uint32_t tag,
+               camera_metadata_ro_entry_t* const entry) {
+    return !find_camera_metadata_ro_entry(raw, tag, entry) && (entry->count > 0);
+}
+}  // namespace
+
+Ef60Camera::Ef60Camera(const Id id)
+        : mSensor(kSensors[id])
+        , mGeometry{uint16_t(mSensor.pipeline.width), uint16_t(mSensor.pipeline.height),
+                    mSensor.redX, mSensor.redY, uint8_t(mSensor.blackLevel >> 2)}
+        , mLines(mSensor.maxExposureLines / 4)
+        , mAeState(ANDROID_CONTROL_AE_STATE_SEARCHING)
+        , mAwbState(ANDROID_CONTROL_AWB_STATE_SEARCHING) {}
+
+Ef60Camera::~Ef60Camera() {
+    close();
+}
+
+std::tuple<PixelFormat, BufferUsage, Dataspace, int32_t>
+Ef60Camera::overrideStreamParams(const PixelFormat format,
+                                 const BufferUsage usage,
+                                 const Dataspace dataspace) const {
+    constexpr BufferUsage kExtraUsage = usageOr(BufferUsage::CAMERA_OUTPUT,
+                                                BufferUsage::CPU_WRITE_OFTEN);
+
+    switch (format) {
+    case PixelFormat::IMPLEMENTATION_DEFINED:
+        if (usageTest(usage, BufferUsage::VIDEO_ENCODER)) {
+            return {PixelFormat::YCBCR_420_888, usageOr(usage, kExtraUsage),
+                    Dataspace::JFIF, 8};
+        } else {
+            return {PixelFormat::RGBA_8888, usageOr(usage, kExtraUsage),
+                    Dataspace::UNKNOWN, 4};
+        }
+
+    case PixelFormat::YCBCR_420_888:
+        return {PixelFormat::YCBCR_420_888, usageOr(usage, kExtraUsage),
+                Dataspace::JFIF, usageTest(usage, BufferUsage::VIDEO_ENCODER) ? 8 : 4};
+
+    case PixelFormat::RGBA_8888:
+        return {PixelFormat::RGBA_8888, usageOr(usage, kExtraUsage),
+                Dataspace::UNKNOWN, usageTest(usage, BufferUsage::VIDEO_ENCODER) ? 8 : 4};
+
+    case PixelFormat::BLOB:
+        switch (dataspace) {
+        case Dataspace::JFIF:
+            return {PixelFormat::BLOB, usageOr(usage, kExtraUsage),
+                    Dataspace::JFIF, 4};  // JPEG
+        default:
+            return {format, usage, dataspace, FAILURE(kErrorBadDataspace)};
+        }
+
+    default:
+        return {format, usage, dataspace, FAILURE(kErrorBadFormat)};
+    }
+}
+
+bool Ef60Camera::configure(const CameraMetadata& sessionParams,
+                           const size_t nStreams,
+                           const Stream* streams,
+                           const HalStream* halStreams) {
+    std::lock_guard<std::mutex> guard(mMutex);
+
+    std::vector<StreamInfo> newStreams(nStreams);
+    for (size_t i = 0; i < nStreams; ++i, ++streams, ++halStreams) {
+        LOG_ALWAYS_FATAL_IF(streams->id != halStreams->id);
+        StreamInfo& si = newStreams[i];
+        si.id = streams->id;
+        si.size.width = streams->width;
+        si.size.height = streams->height;
+        si.blobBufferSize = streams->bufferSize;
+        si.format = halStreams->overrideFormat;
+
+        if ((si.size.width > mGeometry.width) || (si.size.height > mGeometry.height) ||
+                (si.size.width & 1) || (si.size.height & 1)) {
+            return FAILURE_V(false, "stream %d: unsupported size %ux%u", si.id,
+                             si.size.width, si.size.height);
+        }
+        si.scaler = raw::Scaler(mGeometry, si.size.width, si.size.height);
+    }
+
+    {
+        std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
+        if (gOwner && (gOwner != this)) {
+            return FAILURE_V(false, "%s", "the other camera holds the capture pipeline");
+        }
+        gOwner = this;
+    }
+
+    // The capture format does not depend on the streams: a reconfiguration
+    // keeps the pipeline (and the sensor, when it is streaming) as it is.
+    if (!mPipeline.isOpen() && !mPipeline.open(mSensor.pipeline)) {
+        std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
+        gOwner = nullptr;
+        return false;
+    }
+
+    mStreams = std::move(newStreams);
+    if (!sessionParams.metadata.empty()) {
+        applySettings(sessionParams);
+    }
+    return true;
+}
+
+void Ef60Camera::close() {
+    std::lock_guard<std::mutex> guard(mMutex);
+
+    mPipeline.close();  // stream off: this is what powers the sensor down
+    mStreams.clear();
+
+    std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
+    if (gOwner == this) {
+        gOwner = nullptr;
+    }
+}
+
+float Ef60Camera::gainOf(const int32_t gainCode) const {
+    return 256.0f / (256 - gainCode);
+}
+
+void Ef60Camera::applySettings(const CameraMetadata& settings) {
+    const camera_metadata_t* const raw =
+        reinterpret_cast<const camera_metadata_t*>(settings.metadata.data());
+    camera_metadata_ro_entry_t entry;
+
+    const bool controlAuto = !findEntry(raw, ANDROID_CONTROL_MODE, &entry) ||
+                             (entry.data.u8[0] != ANDROID_CONTROL_MODE_OFF);
+    mAeAuto = controlAuto && (!findEntry(raw, ANDROID_CONTROL_AE_MODE, &entry) ||
+                              (entry.data.u8[0] != ANDROID_CONTROL_AE_MODE_OFF));
+    mAwbAuto = controlAuto && (!findEntry(raw, ANDROID_CONTROL_AWB_MODE, &entry) ||
+                               (entry.data.u8[0] != ANDROID_CONTROL_AWB_MODE_OFF));
+    mAeCompensation = findEntry(raw, ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION, &entry) ?
+        entry.data.i32[0] : 0;
+    mManualExposureNs = findEntry(raw, ANDROID_SENSOR_EXPOSURE_TIME, &entry) ?
+        entry.data.i64[0] : getDefaultSensorExpTime();
+    mManualSensitivity = findEntry(raw, ANDROID_SENSOR_SENSITIVITY, &entry) ?
+        entry.data.i32[0] : kBaseSensitivity;
+
+    mResultMap = parseCameraMetadataMap(settings);
+}
+
+bool Ef60Camera::startStreaming() {
+    if (!mPipeline.isOpen()) {
+        return FAILURE(false);
+    }
+    if (mPipeline.isStreaming()) {
+        return true;
+    }
+
+    // The sensor is powered by the stream start; its driver keeps the control
+    // values written before and programs them then.
+    mPipeline.setSensorControl(V4L2_CID_EXPOSURE, mLines);
+    if (mSensor.maxGainCode > 0) {
+        mPipeline.setSensorControl(V4L2_CID_ANALOGUE_GAIN, mGainCode);
+    }
+    mExposures.assign(1, {mLines, mGainCode, 0});
+    mAeChangePending = false;
+    mFirstFrame = true;
+
+    return mPipeline.start();
+}
+
+void Ef60Camera::setExposure(const int32_t lines, const int32_t gainCode,
+                             const uint32_t sequence) {
+    bool changed = false;
+
+    if ((lines != mLines) && mPipeline.setSensorControl(V4L2_CID_EXPOSURE, lines)) {
+        mLines = lines;
+        changed = true;
+    }
+
+    if ((mSensor.maxGainCode > 0) && (gainCode != mGainCode) &&
+            mPipeline.setSensorControl(V4L2_CID_ANALOGUE_GAIN, gainCode)) {
+        mGainCode = gainCode;
+        changed = true;
+    }
+
+    if (changed) {
+        mExposures.push_back({mLines, mGainCode, sequence + kExposureLatencyFrames});
+        mAeChangeSequence = sequence;
+        mAeChangePending = true;
+    }
+}
+
+void Ef60Camera::runAutoExposure(const raw::Stats& stats, const float wbGains[3],
+                                 const uint32_t sequence) {
+    const float maxGain = gainOf(mSensor.maxGainCode);
+
+    if (!mAeAuto) {
+        const int32_t lines = int32_t(std::clamp<int64_t>(
+            llround(mManualExposureNs / mSensor.lineTimeNs), 1, mSensor.maxExposureLines));
+        const float gain = std::clamp(float(mManualSensitivity) / kBaseSensitivity,
+                                      1.0f, maxGain);
+        setExposure(lines, lroundf(256.0f - 256.0f / gain), sequence);
+        mAeState = ANDROID_CONTROL_AE_STATE_INACTIVE;
+        return;
+    }
+
+    if (mAeChangePending) {
+        if (int32_t(sequence - mAeChangeSequence) < kAeSettleFrames) {
+            return;     // the last change is not in the picture yet
+        }
+        mAeChangePending = false;
+    }
+
+    // mean luma of the white balanced (still linear) frame
+    const float luma = 0.299f * wbGains[0] * stats.allR + 0.587f * wbGains[1] * stats.allG +
+                       0.114f * wbGains[2] * stats.allB;
+    const float target = kAeTargetLuma * exp2f(mAeCompensation * kAeCompensationStepEv);
+    const float errorEv = log2f(target / std::max(luma, 0.001f));
+    const float band = (mAeState == ANDROID_CONTROL_AE_STATE_CONVERGED) ?
+        kAeLeaveBandEv : kAeEnterBandEv;
+    if (fabsf(errorEv) <= band) {
+        mAeState = ANDROID_CONTROL_AE_STATE_CONVERGED;
+        return;
+    }
+
+    // exposure as lines x gain; all of it in exposure time until that is at its
+    // maximum, only then gain
+    const float current = mLines * gainOf(mGainCode);
+    const float wanted = std::clamp(current * exp2f(errorEv * kAeDamping),
+                                    1.0f, mSensor.maxExposureLines * maxGain);
+    int32_t lines;
+    int32_t gainCode = 0;
+    if (mSensor.maxGainCode > 0) {
+        lines = std::min(int32_t(wanted), mSensor.maxExposureLines);    // rounded down: gain >= 1
+        gainCode = std::clamp<int32_t>(lroundf(256.0f - 256.0f * lines / wanted),
+                                       0, mSensor.maxGainCode);
+    } else {
+        lines = std::min<int32_t>(lroundf(wanted), mSensor.maxExposureLines);
+    }
+
+    if ((lines == mLines) && (gainCode == mGainCode)) {
+        // at a limit, or the error is below one step of the controls: this is
+        // as close as the sensor gets
+        mAeState = ANDROID_CONTROL_AE_STATE_CONVERGED;
+        return;
+    }
+
+    setExposure(lines, gainCode, sequence);
+    mAeState = ANDROID_CONTROL_AE_STATE_SEARCHING;
+}
+
+// grey world: the gains that make the average of the frame neutral
+void Ef60Camera::runAutoWhiteBalance(const raw::Stats& stats) {
+    if (!mAwbAuto) {
+        mAwbState = ANDROID_CONTROL_AWB_STATE_INACTIVE;     // the gains stay as they are
+        return;
+    }
+    if (!stats.colorValid) {
+        return;     // too dark or clipped all over: nothing to measure
+    }
+
+    const float wantedR = std::clamp(stats.g / stats.r, 1.0f / kAwbMaxGain, kAwbMaxGain);
+    const float wantedB = std::clamp(stats.g / stats.b, 1.0f / kAwbMaxGain, kAwbMaxGain);
+    if (!mAwbPrimed) {
+        mAwbPrimed = true;
+        mWbR = wantedR;
+        mWbB = wantedB;
+        mAwbState = ANDROID_CONTROL_AWB_STATE_CONVERGED;
+        return;
+    }
+
+    const float error = std::max(fabsf(wantedR / mWbR - 1.0f), fabsf(wantedB / mWbB - 1.0f));
+    const float band = (mAwbState == ANDROID_CONTROL_AWB_STATE_CONVERGED) ?
+        kAwbLeaveBand : kAwbEnterBand;
+    if (error <= band) {
+        mAwbState = ANDROID_CONTROL_AWB_STATE_CONVERGED;
+        return;
+    }
+
+    mWbR += kAwbDamping * (wantedR - mWbR);
+    mWbB += kAwbDamping * (wantedB - mWbB);
+    mAwbState = ANDROID_CONTROL_AWB_STATE_SEARCHING;
+}
+
+CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
+                                              const float wbGains[3]) {
+    static const camera_metadata_rational_t kZero = {.numerator = 0, .denominator = 1};
+    static const camera_metadata_rational_t kOne = {.numerator = 1, .denominator = 1};
+    // no colour correction matrix is applied (there is no calibration for one)
+    static const camera_metadata_rational_t kIdentity[9] = {
+        kOne, kZero, kZero, kZero, kOne, kZero, kZero, kZero, kOne
+    };
+    const float gains[4] = {wbGains[0], wbGains[1], wbGains[1], wbGains[2]};  // R, Geven, Godd, B
+
+    CameraMetadataMap& m = mResultMap;
+    m[ANDROID_COLOR_CORRECTION_GAINS] = gains;
+    m[ANDROID_COLOR_CORRECTION_TRANSFORM] = kIdentity;
+    m[ANDROID_CONTROL_AE_ANTIBANDING_MODE] = uint8_t(ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF);
+    m[ANDROID_CONTROL_AE_STATE] = mAeState;
+    m[ANDROID_CONTROL_AWB_STATE] = mAwbState;
+    // fixed focus, no flash
+    m[ANDROID_CONTROL_AF_MODE] = uint8_t(ANDROID_CONTROL_AF_MODE_OFF);
+    m[ANDROID_CONTROL_AF_STATE] = uint8_t(ANDROID_CONTROL_AF_STATE_INACTIVE);
+    m[ANDROID_CONTROL_AF_TRIGGER] = uint8_t(ANDROID_CONTROL_AF_TRIGGER_IDLE);
+    m[ANDROID_FLASH_MODE] = uint8_t(ANDROID_FLASH_MODE_OFF);
+    m[ANDROID_FLASH_STATE] = uint8_t(ANDROID_FLASH_STATE_UNAVAILABLE);
+    m[ANDROID_LENS_APERTURE] = mSensor.aperture;
+    m[ANDROID_LENS_FOCAL_LENGTH] = mSensor.focalLength;
+    m[ANDROID_LENS_FOCUS_DISTANCE] = float(0);
+    m[ANDROID_LENS_STATE] = uint8_t(ANDROID_LENS_STATE_STATIONARY);
+    m[ANDROID_REQUEST_PIPELINE_DEPTH] = uint8_t(getPipelineMaxDepth());
+    // what the sensor did for this frame, whatever the request asked for
+    m[ANDROID_SENSOR_FRAME_DURATION] = kFrameDurationNs;
+    m[ANDROID_SENSOR_EXPOSURE_TIME] = int64_t(llround(exposure.lines * mSensor.lineTimeNs));
+    m[ANDROID_SENSOR_SENSITIVITY] =
+        int32_t(lroundf(kBaseSensitivity * gainOf(exposure.gainCode)));
+    m[ANDROID_SENSOR_TIMESTAMP] = int64_t(0);   // set by CameraDeviceSession
+    m[ANDROID_SENSOR_ROLLING_SHUTTER_SKEW] =
+        int64_t(llround(mSensor.pipeline.height * mSensor.lineTimeNs));
+    // mandatory key; flicker is not detected
+    m[ANDROID_STATISTICS_SCENE_FLICKER] = uint8_t(ANDROID_STATISTICS_SCENE_FLICKER_NONE);
+
+    return serializeCameraMetadataMap(m).value_or(CameraMetadata());
+}
+
+bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
+                            const CamssPipeline::Frame& frame,
+                            const raw::Tone& tone) const {
+    GraphicBufferMapper& gbm = GraphicBufferMapper::get();
+    const native_handle_t* const buffer = csb->getBuffer();
+    const uint32_t usage = static_cast<uint32_t>(BufferUsage::CPU_WRITE_OFTEN);
+    const ::android::Rect bounds(si.size.width, si.size.height);
+
+    if (!csb->waitAcquireFence(kFenceTimeoutMs)) {
+        return FAILURE(false);
+    }
+
+    if (si.format == PixelFormat::RGBA_8888) {
+        size_t bytesPerLine = si.size.width * 4U;
+        std::vector<ui::PlaneLayout> layouts;
+        if ((gbm.getPlaneLayouts(buffer, &layouts) == NO_ERROR) && !layouts.empty() &&
+                (size_t(layouts.front().strideInBytes) > bytesPerLine)) {
+            bytesPerLine = layouts.front().strideInBytes;
+        }
+
+        void* mem = nullptr;
+        if (gbm.lock(buffer, usage, bounds, &mem) != NO_ERROR) {
+            return FAILURE(false);
+        }
+        raw::toRGBA(frame.data, frame.bytesPerLine, si.scaler, tone,
+                    static_cast<uint8_t*>(mem), bytesPerLine);
+    } else {
+        android_ycbcr ycbcr;
+        if (gbm.lockYCbCr(buffer, usage, bounds, &ycbcr) != NO_ERROR) {
+            return FAILURE(false);
+        }
+        raw::toYCbCr(frame.data, frame.bytesPerLine, si.scaler, tone, ycbcr);
+    }
+
+    LOG_ALWAYS_FATAL_IF(gbm.unlock(buffer) != NO_ERROR);
+    return true;
+}
+
+std::tuple<int64_t, int64_t, CameraMetadata,
+           std::vector<StreamBuffer>, std::vector<DelayedStreamBuffer>>
+Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
+                                  Span<CachedStreamBuffer*> csbs) {
+    std::lock_guard<std::mutex> guard(mMutex);
+
+    std::vector<StreamBuffer> outputBuffers;
+    std::vector<DelayedStreamBuffer> delayedOutputBuffers;
+    outputBuffers.reserve(csbs.size());
+
+    if (!metadataUpdate.metadata.empty()) {
+        applySettings(metadataUpdate);
+    }
+
+    // The newest frame of the sensor, waiting for one if needed: the sensor's
+    // 30 fps pace the requests, and frames that arrive while a request is being
+    // processed are dropped here.
+    CamssPipeline::Frame frame;
+    if (!startStreaming() ||
+            !mPipeline.acquireNewestFrame(
+                &frame, mFirstFrame ? kFirstFrameTimeoutMs : kFrameTimeoutMs)) {
+        for (CachedStreamBuffer* const csb : csbs) {
+            LOG_ALWAYS_FATAL_IF(!csb);
+            outputBuffers.push_back(csb->finish(false));
+        }
+        // Sensor off; the requests still queued fail at once (no pipeline)
+        // instead of waiting for a frame each.
+        mPipeline.close();
+        return make_tuple(FAILURE(int64_t(-1)), int64_t(0), CameraMetadata(),
+                          std::move(outputBuffers), std::move(delayedOutputBuffers));
+    }
+    mFirstFrame = false;
+
+    const raw::Stats stats = raw::measure(mGeometry, frame.data, frame.bytesPerLine);
+
+    // the exposure this frame was taken with, before the AE changes it for later ones
+    while ((mExposures.size() > 1) &&
+            (int32_t(frame.sequence - mExposures[1].firstSequence) >= 0)) {
+        mExposures.pop_front();
+    }
+    const Exposure exposure = mExposures.front();
+    const int64_t exposureNs = llround(exposure.lines * mSensor.lineTimeNs);
+
+    // The driver stamps a frame when its last line has been written. Start of
+    // exposure = that - readout time - exposure time (an estimate).
+    mShutterTimestampNs = std::max<int64_t>(
+        frame.timestampNs - llround(mSensor.pipeline.height * mSensor.lineTimeNs) - exposureNs,
+        mShutterTimestampNs + 1);
+
+    // gains relative to green, scaled so that none is below 1: a clipped
+    // highlight stays white
+    runAutoWhiteBalance(stats);
+    const float wbScale = 1.0f / std::min({mWbR, mWbB, 1.0f});
+    const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
+    runAutoExposure(stats, wbGains, frame.sequence);    // for the frames to come
+    raw::Tone tone;
+    tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2]);
+
+    CameraMetadata resultMetadata = makeResultMetadata(exposure, wbGains);
+
+    for (CachedStreamBuffer* const csb : csbs) {
+        LOG_ALWAYS_FATAL_IF(!csb);  // otherwise mNumBuffersInFlight will be hard
+
+        const StreamInfo* si = csb->getStreamInfo<StreamInfo>();
+        if (!si) {
+            const int32_t id = csb->getStreamId();
+            const auto sii = std::find_if(mStreams.begin(), mStreams.end(),
+                                          [id](const StreamInfo& s){ return id == s.id; });
+            if (sii == mStreams.end()) {
+                ALOGE("%s:%d: could not find stream=%d in the cache", __func__, __LINE__, id);
+                outputBuffers.push_back(csb->finish(false));
+                continue;
+            }
+            si = &*sii;
+            csb->setStreamInfo(si);
+        }
+
+        if (si->format == PixelFormat::BLOB) {
+            // YCbCr 4:2:0 now, while the raw frame is here; the slow JPEG
+            // encoding runs on the session's delayed thread
+            const Rect<uint16_t> imageSize = si->size;
+            auto image = std::make_shared<std::vector<uint8_t>>(
+                yuv::NV21size(imageSize.width, imageSize.height));
+            const android_ycbcr imageYcbcr =
+                yuv::NV21init(imageSize.width, imageSize.height, image->data());
+            raw::toYCbCr(frame.data, frame.bytesPerLine, si->scaler, tone, imageYcbcr);
+
+            const size_t jpegBufferSize = si->blobBufferSize;
+            delayedOutputBuffers.push_back([image, imageYcbcr, csb, imageSize, jpegBufferSize,
+                                            metadata = resultMetadata]
+                                           (const bool ok) -> StreamBuffer {
+                return csb->finish(ok && csb->waitAcquireFence(kFenceTimeoutMs) &&
+                                   compressJpeg(imageSize, imageYcbcr, metadata,
+                                                csb->getBuffer(), jpegBufferSize));
+            });
+        } else {
+            outputBuffers.push_back(csb->finish(fillBuffer(csb, *si, frame, tone)));
+        }
+    }
+
+    mPipeline.releaseFrame(frame);
+
+    // 1 ns as the frame duration: CameraDeviceSession adds no pause of its own,
+    // waiting for the sensor's next frame above is the pace
+    return make_tuple(int64_t(1), exposureNs, std::move(resultMetadata),
+                      std::move(outputBuffers), std::move(delayedOutputBuffers));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+Span<const std::pair<int32_t, int32_t>> Ef60Camera::getTargetFpsRanges() const {
+    // The sensors run at 30 fps and nothing else. {15,30} says that frames may
+    // be dropped when the CPU does not keep up, not that the sensor slows down.
+    static const std::pair<int32_t, int32_t> targetFpsRanges[] = {
+        {kFps / 2, kFps},
+        {kFps, kFps},
+    };
+
+    return targetFpsRanges;
+}
+
+std::tuple<int32_t, int32_t, int32_t, int32_t> Ef60Camera::getAeCompensationRange() const {
+    return {-6, 6, 1, 2};   // +-3 EV in steps of kAeCompensationStepEv
+}
+
+Span<const Rect<uint16_t>> Ef60Camera::getAvailableThumbnailSizes() const {
+    return kThumbnailSizes;
+}
+
+bool Ef60Camera::isBackFacing() const {
+    return mSensor.backFacing;
+}
+
+float Ef60Camera::getAperture() const {
+    return mSensor.aperture;
+}
+
+float Ef60Camera::getFocalLength() const {
+    return mSensor.focalLength;
+}
+
+std::tuple<int32_t, int32_t, int32_t> Ef60Camera::getMaxNumOutputStreams() const {
+    return {
+        0,  // raw
+        2,  // processed
+        1,  // jpeg
+    };
+}
+
+Span<const PixelFormat> Ef60Camera::getSupportedPixelFormats() const {
+    // no RAW16: the HAL has no calibration data a RAW consumer needs
+    static const PixelFormat supportedPixelFormats[] = {
+        PixelFormat::IMPLEMENTATION_DEFINED,
+        PixelFormat::YCBCR_420_888,
+        PixelFormat::RGBA_8888,
+        PixelFormat::BLOB,
+    };
+
+    return {supportedPixelFormats};
+}
+
+Span<const Rect<uint16_t>> Ef60Camera::getSupportedResolutions() const {
+    return mSensor.resolutions;
+}
+
+int64_t Ef60Camera::getMinFrameDurationNs() const {
+    return kFrameDurationNs;
+}
+
+int64_t Ef60Camera::getStallFrameDurationNs() const {
+    return kJpegStallNs;
+}
+
+int32_t Ef60Camera::getSensorOrientation() const {
+    return mSensor.orientation;
+}
+
+Rect<uint16_t> Ef60Camera::getSensorSize() const {
+    return {mGeometry.width, mGeometry.height};
+}
+
+std::pair<float, float> Ef60Camera::getSensorPhysicalSize() const {
+    return {mSensor.physicalWidth, mSensor.physicalHeight};
+}
+
+uint8_t Ef60Camera::getSensorColorFilterArrangement() const {
+    return mSensor.colorFilterArrangement;
+}
+
+int32_t Ef60Camera::getSensorBlackLevel() const {
+    return mSensor.blackLevel;
+}
+
+int32_t Ef60Camera::getSensorWhiteLevel() const {
+    return kWhiteLevel;
+}
+
+std::pair<int32_t, int32_t> Ef60Camera::getSensorSensitivityRange() const {
+    return {kBaseSensitivity,
+            int32_t(lroundf(kBaseSensitivity * gainOf(mSensor.maxGainCode)))};
+}
+
+std::pair<int64_t, int64_t> Ef60Camera::getSensorExposureTimeRange() const {
+    return {llround(mSensor.lineTimeNs),
+            llround(mSensor.maxExposureLines * mSensor.lineTimeNs)};
+}
+
+int64_t Ef60Camera::getSensorMaxFrameDuration() const {
+    return kFrameDurationNs;
+}
+
+std::pair<int32_t, int32_t> Ef60Camera::getDefaultTargetFpsRange(const RequestTemplate tpl) const {
+    switch (tpl) {
+    case RequestTemplate::PREVIEW:
+    case RequestTemplate::VIDEO_RECORD:
+    case RequestTemplate::VIDEO_SNAPSHOT:
+        return {kFps, kFps};
+
+    default:
+        return {kFps / 2, kFps};
+    }
+}
+
+int32_t Ef60Camera::getDefaultSensorSensitivity() const {
+    return kBaseSensitivity;
+}
+
+int64_t Ef60Camera::getDefaultSensorExpTime() const {
+    return kOneSecondNs / 100;
+}
+
+int64_t Ef60Camera::getDefaultSensorFrameDuration() const {
+    return kFrameDurationNs;
+}
+
+}  // namespace hw
+}  // namespace implementation
+}  // namespace provider
+}  // namespace camera
+}  // namespace hardware
+}  // namespace android

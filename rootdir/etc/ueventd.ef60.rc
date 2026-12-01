@@ -11,8 +11,13 @@ firmware_directories /vendor/firmware/ /firmware/image/
 
 # Remote processors / QRTR / RMTFS
 /dev/qcom_rmtfs_mem1      0660   system     system
-# Venus video codec (V4L2 mem2mem), used by the V4L2 Codec2 service
+# Venus video codec (V4L2 mem2mem), used by the V4L2 Codec2 service. The capture nodes of the
+# camera (qcom-camss, msm_vfe0_video*) are /dev/video* too and cannot be told apart by name:
+# the camera HAL has the media group for them.
 /dev/video*               0660   media      media
+# Camera: media controller and sub-devices (sensors, CSIPHY, CSID, ISPIF, VFE) of qcom-camss
+/dev/media*               0660   system     camera
+/dev/v4l-subdev*          0660   system     camera
 # modem control ports (CONFIG_RPMSG_WWAN_CTRL): QMUX and AT
 /dev/wwan0qmi0            0660   radio      radio
 /dev/wwan0at*             0660   radio      radio
