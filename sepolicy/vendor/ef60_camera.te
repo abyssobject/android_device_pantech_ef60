@@ -10,6 +10,13 @@ hal_client_domain(hal_camera_default, hal_graphics_allocator)
 allow hal_camera_default hal_graphics_mapper_hwservice:hwservice_manager find;
 # minigbm reads the ef60 graphics switches (vendor.minigbm.*); cameraserver loads the mapper too
 get_prop({ hal_camera_default cameraserver }, vendor_ef60_gfx_prop)
+# so does mediaserver while it records (denials of p46: vendor.minigbm.debug from its ALooper)
+get_prop(mediaserver, vendor_ef60_gfx_prop)
+
+# LineageOS' cameraserver asks for persist.vendor.camera.privapp.list (apps that may see extra
+# cameras) on every connection; unset here, but the lookup was denied (vendor_default_prop)
+vendor_public_prop(vendor_ef60_camera_prop)
+get_prop(cameraserver, vendor_ef60_camera_prop)
 
 # Capture thread priority (setpriority; "capabilities SYS_NICE" in the service definition)
 allow hal_camera_default self:capability sys_nice;
