@@ -97,6 +97,7 @@ private:
     bool fillBuffer(CachedStreamBuffer* csb, const StreamInfo& si,
                     const CamssPipeline::Frame& frame, const raw::Tone& tone) const;
     float gainOf(int32_t gainCode) const;
+    int32_t gainCodeOf(float gain) const;
 
     const Sensor& mSensor;
     const raw::Geometry mGeometry;

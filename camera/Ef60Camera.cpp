@@ -40,7 +40,11 @@ struct Ef60Camera::Sensor {
     uint8_t colorFilterArrangement;
     int32_t maxExposureLines;       // V4L2_CID_EXPOSURE is 1..max, in lines
     double lineTimeNs;
-    int32_t maxGainCode;            // V4L2_CID_ANALOGUE_GAIN is 0..max, 0: no gain control
+    int32_t maxGainCode;            // largest V4L2_CID_ANALOGUE_GAIN value, 0: no gain control
+    // The two gain laws of the vendor sensor libraries:
+    //   gainUnity > 0: gain = code / gainUnity, codes gainUnity..max (S5K6B2YX: 32 = 1x)
+    //   gainUnity = 0: gain = 256 / (256 - code), codes 0..max (IMX135)
+    int32_t gainUnity;
     int32_t blackLevel;             // of kWhiteLevel
     bool backFacing;
     int32_t orientation;
@@ -116,6 +120,7 @@ const Ef60Camera::Sensor kSensors[] = {
         .maxExposureLines = 1932,
         .lineTimeNs = 4572 / 265.6e6 * 1e9,
         .maxGainCode = 224,     // gain = 256 / (256 - code): 1x..8x
+        .gainUnity = 0,
         .blackLevel = 64,
         .backFacing = true,
         .orientation = kRearSensorOrientation,
@@ -133,7 +138,8 @@ const Ef60Camera::Sensor kSensors[] = {
         .colorFilterArrangement = ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG,
         .maxExposureLines = 1112,
         .lineTimeNs = 2152 / 73.2e6 * 1e9,
-        .maxGainCode = 0,       // the driver has no gain control
+        .maxGainCode = 512,     // gain = code / 32: 1x..16x (vendor library limits)
+        .gainUnity = 32,
         .blackLevel = 64,       // ASSUMED equal to the rear sensor, not measured
         .backFacing = false,
         .orientation = kFrontSensorOrientation,
@@ -274,7 +280,22 @@ void Ef60Camera::close() {
 }
 
 float Ef60Camera::gainOf(const int32_t gainCode) const {
+    if (mSensor.gainUnity > 0) {
+        return float(std::max(gainCode, mSensor.gainUnity)) / mSensor.gainUnity;
+    }
     return 256.0f / (256 - gainCode);
+}
+
+int32_t Ef60Camera::gainCodeOf(const float gain) const {
+    if (mSensor.maxGainCode <= 0) {
+        return 0;
+    }
+    if (mSensor.gainUnity > 0) {
+        return std::clamp<int32_t>(lroundf(gain * mSensor.gainUnity),
+                                   mSensor.gainUnity, mSensor.maxGainCode);
+    }
+    return std::clamp<int32_t>(lroundf(256.0f - 256.0f / std::max(gain, 1.0f)),
+                               0, mSensor.maxGainCode);
 }
 
 void Ef60Camera::applySettings(const CameraMetadata& settings) {
@@ -309,6 +330,7 @@ bool Ef60Camera::startStreaming() {
     // The sensor is powered by the stream start; its driver keeps the control
     // values written before and programs them then.
     mPipeline.setSensorControl(V4L2_CID_EXPOSURE, mLines);
+    mGainCode = gainCodeOf(gainOf(mGainCode));  // a valid code of this sensor (1x at first)
     if (mSensor.maxGainCode > 0) {
         mPipeline.setSensorControl(V4L2_CID_ANALOGUE_GAIN, mGainCode);
     }
@@ -350,7 +372,7 @@ void Ef60Camera::runAutoExposure(const raw::Stats& stats, const float wbGains[3]
             llround(mManualExposureNs / mSensor.lineTimeNs), 1, mSensor.maxExposureLines));
         const float gain = std::clamp(float(mManualSensitivity) / kBaseSensitivity,
                                       1.0f, maxGain);
-        setExposure(lines, lroundf(256.0f - 256.0f / gain), sequence);
+        setExposure(lines, gainCodeOf(gain), sequence);
         mAeState = ANDROID_CONTROL_AE_STATE_INACTIVE;
         return;
     }
@@ -380,11 +402,10 @@ void Ef60Camera::runAutoExposure(const raw::Stats& stats, const float wbGains[3]
     const float wanted = std::clamp(current * exp2f(errorEv * kAeDamping),
                                     1.0f, mSensor.maxExposureLines * maxGain);
     int32_t lines;
-    int32_t gainCode = 0;
+    int32_t gainCode = gainCodeOf(1.0f);
     if (mSensor.maxGainCode > 0) {
-        lines = std::min(int32_t(wanted), mSensor.maxExposureLines);    // rounded down: gain >= 1
-        gainCode = std::clamp<int32_t>(lroundf(256.0f - 256.0f * lines / wanted),
-                                       0, mSensor.maxGainCode);
+        lines = std::clamp(int32_t(wanted), 1, mSensor.maxExposureLines);   // rounded down: gain >= 1
+        gainCode = gainCodeOf(wanted / lines);
     } else {
         lines = std::min<int32_t>(lroundf(wanted), mSensor.maxExposureLines);
     }
