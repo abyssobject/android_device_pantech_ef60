@@ -4,6 +4,7 @@
  */
 
 #include <math.h>
+#include <string.h>
 
 #include <algorithm>
 #include <thread>
@@ -170,21 +171,30 @@ void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler
     const uint16_t* const colR = scaler.colR.data();
     const uint16_t* const colB = scaler.colB.data();
 
+    // The destination is a gralloc buffer: with the minigbm/msm allocator that is
+    // write-combined (uncached) memory, where every single byte store is a bus
+    // access - writing the pixels straight into it cost 10-22 ms per megapixel
+    // (p48, 2026-12-01: 50-64 ms for a 1600x1200 preview plus a 1280x720 video
+    // frame, 14 fps). Each row is put together in ordinary memory and copied
+    // over in one piece.
     forRowBands(scaler.height, scaler.width * size_t(scaler.height),
                 [&](const unsigned firstRow, const unsigned endRow) {
+        std::vector<uint32_t> line(width);
+        uint32_t* const out = line.data();
+
         for (unsigned y = firstRow; y < endRow; ++y) {
             const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
             const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
-            uint8_t* out = dst + y * dstBytesPerLine;
 
-            for (unsigned x = 0; x < width; ++x, out += 4) {
+            for (unsigned x = 0; x < width; ++x) {
                 const unsigned r = colR[x];
                 const unsigned b = colB[x];
-                out[0] = tone.r[rowR[r]];
-                out[1] = tone.g[(rowR[b] + rowB[r] + 1) >> 1];
-                out[2] = tone.b[rowB[b]];
-                out[3] = 255;
+                // bytes R, G, B, A in memory (little endian)
+                out[x] = uint32_t(tone.r[rowR[r]]) |
+                         (uint32_t(tone.g[(rowR[b] + rowB[r] + 1) >> 1]) << 8) |
+                         (uint32_t(tone.b[rowB[b]]) << 16) | 0xff000000U;
             }
+            memcpy(dst + y * dstBytesPerLine, out, width * size_t(4));
         }
     });
 }
@@ -196,16 +206,27 @@ void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scale
     const uint16_t* const colB = scaler.colB.data();
     const size_t chromaStep = dst.chroma_step;
 
+    // Rows are put together in ordinary memory and copied over in one piece (see
+    // toRGBA). Semi-planar chroma (step 2, Cb and Cr one byte apart) is one
+    // interleaved row; planar chroma is two rows.
+    const uint8_t* const cbBase = static_cast<const uint8_t*>(dst.cb);
+    const uint8_t* const crBase = static_cast<const uint8_t*>(dst.cr);
+    const bool semiPlanar = (chromaStep == 2) && ((crBase - cbBase == 1) || (cbBase - crBase == 1));
+    const unsigned cbFirst = (cbBase < crBase) ? 0 : 1;     // semi-planar: byte of Cb in a pair
+    const unsigned chromaWidth = (width + 1) / 2;
+
     forRowBands(scaler.height, scaler.width * size_t(scaler.height),
                 [&](const unsigned firstRow, const unsigned endRow) {
+        std::vector<uint8_t> lineY(width);
+        std::vector<uint8_t> lineC(2 * chromaWidth);    // interleaved, or Cb row then Cr row
+        uint8_t* const lumaOut = lineY.data();
+        uint8_t* const chromaOut = lineC.data();
+
         for (unsigned y = firstRow; y < endRow; ++y) {
             const uint8_t* const rowR = data + size_t(scaler.rowR[y]) * bytesPerLine;
             const uint8_t* const rowB = data + size_t(scaler.rowB[y]) * bytesPerLine;
-            uint8_t* const outY = static_cast<uint8_t*>(dst.y) + y * dst.ystride;
             // chroma is taken from the even pixels of the even rows
             const bool chromaRow = !(y & 1);
-            uint8_t* outCb = static_cast<uint8_t*>(dst.cb) + (y / 2) * dst.cstride;
-            uint8_t* outCr = static_cast<uint8_t*>(dst.cr) + (y / 2) * dst.cstride;
 
             for (unsigned x = 0; x < width; ++x) {
                 const unsigned cr = colR[x];
@@ -214,13 +235,38 @@ void toYCbCr(const uint8_t* const data, const uint32_t bytesPerLine, const Scale
                 const int g = tone.g[(rowR[cb] + rowB[cr] + 1) >> 1];
                 const int b = tone.b[rowB[cb]];
 
-                outY[x] = (77 * r + 150 * g + 29 * b + 128) >> 8;
+                lumaOut[x] = (77 * r + 150 * g + 29 * b + 128) >> 8;
                 if (chromaRow && !(x & 1)) {
                     // (no rounding term: +128 would take the largest value to 256)
-                    *outCb = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
-                    *outCr = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
-                    outCb += chromaStep;
-                    outCr += chromaStep;
+                    const uint8_t u = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
+                    const uint8_t v = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
+                    if (semiPlanar) {
+                        chromaOut[x + cbFirst] = u;
+                        chromaOut[x + (cbFirst ^ 1)] = v;
+                    } else {
+                        chromaOut[x / 2] = u;
+                        chromaOut[chromaWidth + x / 2] = v;
+                    }
+                }
+            }
+
+            memcpy(static_cast<uint8_t*>(dst.y) + y * dst.ystride, lumaOut, width);
+            if (chromaRow) {
+                uint8_t* const outCb = static_cast<uint8_t*>(dst.cb) + (y / 2) * dst.cstride;
+                uint8_t* const outCr = static_cast<uint8_t*>(dst.cr) + (y / 2) * dst.cstride;
+                if (semiPlanar) {
+                    // the pair starts at the lower of the two addresses; the last
+                    // pair may be half (odd width): 2 * chromaWidth - 1 bytes then
+                    memcpy(std::min(outCb, outCr), chromaOut,
+                           (width & 1) ? (2 * chromaWidth - 1) : (2 * chromaWidth));
+                } else if (chromaStep == 1) {
+                    memcpy(outCb, chromaOut, chromaWidth);
+                    memcpy(outCr, chromaOut + chromaWidth, chromaWidth);
+                } else {
+                    for (unsigned i = 0; i < chromaWidth; ++i) {
+                        outCb[i * chromaStep] = chromaOut[i];
+                        outCr[i * chromaStep] = chromaOut[chromaWidth + i];
+                    }
                 }
             }
         }
