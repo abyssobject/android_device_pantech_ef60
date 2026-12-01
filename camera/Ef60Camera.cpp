@@ -177,8 +177,10 @@ std::tuple<PixelFormat, BufferUsage, Dataspace, int32_t>
 Ef60Camera::overrideStreamParams(const PixelFormat format,
                                  const BufferUsage usage,
                                  const Dataspace dataspace) const {
-    constexpr BufferUsage kExtraUsage = usageOr(BufferUsage::CAMERA_OUTPUT,
-                                                BufferUsage::CPU_WRITE_OFTEN);
+    // ef60: CPU_WRITE only. The frames are written by software; the minigbm allocator of this
+    // device refuses CAMERA_OUTPUT for RGBA_8888 ("Unsupported combination", every dequeue of
+    // the preview stream failed: p41, 2026-12-01).
+    constexpr BufferUsage kExtraUsage = BufferUsage::CPU_WRITE_OFTEN;
 
     switch (format) {
     case PixelFormat::IMPLEMENTATION_DEFINED:
