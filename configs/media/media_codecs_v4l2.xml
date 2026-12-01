@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-  Venus hardware decoder (MSM8974) through the V4L2 Codec2 service. H.264 only: the hardware has
+  Venus hardware codecs (MSM8974) through the V4L2 Codec2 service. H.264 only: the hardware has
   no VP9/AV1, and HEVC/VP8 are not enabled in the kernel driver yet. One 1080p30 stream (the
   kernel runs the core clock at the 133.33 MHz level only).
-  Included from media_codecs.xml only after the decoder is verified on the phone.
+  Included from media_codecs.xml only after the codec is verified on the phone.
+
+  Encoder (2026-12-01): tools/v4l2enc on the device node - 1280x720 at 83 fps, 1920x1080 at
+  37 fps, streams decode with libavc, PSNR 46 dB for the 640x360 test clip at 2 Mbit/s. Through
+  MediaCodec with the camera app: 720x968 at 24.8 fps (the software encoder: 8.4 fps).
+  The size limit is the landscape box the firmware was tested with; a portrait 1080x1920
+  request (screen recording) goes to the software encoder.
 -->
 <Included>
     <Decoders>
@@ -18,4 +24,15 @@
             <Feature name="adaptive-playback" />
         </MediaCodec>
     </Decoders>
+    <Encoders>
+        <MediaCodec name="c2.v4l2.avc.encoder" type="video/avc">
+            <Limit name="size" min="96x96" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="1" />
+            <Limit name="performance-point-1920x1080" range="30-30" />
+        </MediaCodec>
+    </Encoders>
 </Included>
