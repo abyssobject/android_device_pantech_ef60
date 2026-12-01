@@ -111,7 +111,7 @@ const Rect<uint16_t> kThumbnailSizes[] = {
 const Ef60Camera::Sensor kSensors[] = {
     {   // Ef60Camera::kRear: Sony IMX135, 2x2 binned mode
         .pipeline = {
-            .sensorEntity = "imx135 1-0010", .csiphy = 0, .csid = 0,
+            .sensorEntity = "imx135 ", .csiphy = 0, .csid = 0,
             .width = 2104, .height = 1560,
             .mbusCode = MEDIA_BUS_FMT_SBGGR10_1X10, .fourcc = V4L2_PIX_FMT_SBGGR10P,
         },
@@ -130,7 +130,7 @@ const Ef60Camera::Sensor kSensors[] = {
     },
     {   // Ef60Camera::kFront: Samsung S5K6B2YX
         .pipeline = {
-            .sensorEntity = "s5k6b2yx 2-0075", .csiphy = 2, .csid = 2,
+            .sensorEntity = "s5k6b2yx ", .csiphy = 2, .csid = 2,
             .width = 1920, .height = 1088,
             .mbusCode = MEDIA_BUS_FMT_SGBRG10_1X10, .fourcc = V4L2_PIX_FMT_SGBRG10P,
         },

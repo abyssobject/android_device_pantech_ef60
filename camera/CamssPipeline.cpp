@@ -93,6 +93,18 @@ const CamssPipeline::Entity* CamssPipeline::findEntity(const char* const name) c
         }
     }
 
+    // A name ending in a space is a prefix: sensor entities are "<driver> <bus>-<address>"
+    // and the I2C bus number is not a property of the camera ("imx135 1-0010" became
+    // "imx135 4-0010" when the bus numbers of the board were fixed).
+    const size_t len = strlen(name);
+    if ((len > 0) && (name[len - 1] == ' ')) {
+        for (const Entity& e : mEntities) {
+            if (e.name.compare(0, len, name) == 0) {
+                return &e;
+            }
+        }
+    }
+
     return FAILURE_V(nullptr, "no media entity '%s'", name);
 }
 
