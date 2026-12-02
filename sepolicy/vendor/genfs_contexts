@@ -36,3 +36,5 @@ genfscon sysfs /devices/virtual/thermal u:object_r:sysfs_thermal:s0
 genfscon sysfs /devices/platform/soc/fc880000.remoteproc/remoteproc u:object_r:ef60_sysfs_modem_rproc:s0
 # Camera light (PM8941 flash LED in torch mode, kernel LED white:torch): camera HAL
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-01/fc4cf000.spmi:pm8941@1:flash-led@d300/leds u:object_r:sysfs_ef60_torch:s0
+# USB cable detection (extcon-usb-gpio on the charger's SYSOK pin): system_server lists extcon devices
+genfscon sysfs /devices/platform/usb-cable/extcon u:object_r:sysfs_extcon:s0

@@ -69,6 +69,36 @@ int64_t monotonicNowNs() {
 }
 }  // namespace
 
+bool CamssPipeline::entityPresent(const char* const prefix) {
+    const size_t len = strlen(prefix);
+
+    for (int i = 0; i < 4; ++i) {
+        char path[24];
+        snprintf(path, sizeof(path), "/dev/media%d", i);
+        base::unique_fd fd(::open(path, O_RDWR | O_CLOEXEC));
+        struct media_device_info info;
+        memset(&info, 0, sizeof(info));
+        if (!fd.ok() || ioctl(fd.get(), MEDIA_IOC_DEVICE_INFO, &info) ||
+                strcmp(info.driver, "qcom-camss")) {
+            continue;
+        }
+        for (uint32_t id = 0;;) {
+            struct media_entity_desc d;
+            memset(&d, 0, sizeof(d));
+            d.id = id | MEDIA_ENT_ID_FLAG_NEXT;
+            if (ioctl(fd.get(), MEDIA_IOC_ENUM_ENTITIES, &d) < 0) {
+                break;
+            }
+            id = d.id;
+            if (!strncmp(d.name, prefix, len)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 bool CamssPipeline::enumerateEntities() {
     mEntities.clear();
 
@@ -237,6 +267,20 @@ bool CamssPipeline::open(const Config& cfg) {
                          strerror(errno));
     }
 
+    if (cfg.lensEntity) {
+        const size_t len = strlen(cfg.lensEntity);
+        for (const Entity& e : mEntities) {
+            if (e.name.compare(0, len, cfg.lensEntity) == 0) {
+                mLensFd.reset(::open(e.node.c_str(), O_RDWR | O_CLOEXEC));
+                if (!mLensFd.ok()) {
+                    ALOGW("%s: open '%s' (%s): %s", __func__, e.node.c_str(), e.name.c_str(),
+                          strerror(errno));
+                }
+                break;
+            }
+        }
+    }
+
     if (!setPadFormat(cfg.sensorEntity, 0) || !setPadFormat(mCsiphy, 0) ||
             !setPadFormat(mCsid, 0) || !setPadFormat(kIspif, 0) || !setPadFormat(kRdi, 0)) {
         close();
@@ -372,6 +416,7 @@ void CamssPipeline::close() {
     mBuffers.clear();
 
     mVideoFd.reset();
+    mLensFd.reset();
     mSensorFd.reset();
 
     if (mLinked) {
@@ -473,6 +518,17 @@ bool CamssPipeline::setSensorControl(const uint32_t id, const int32_t value) {
     struct v4l2_control c = {.id = id, .value = value};
     if (!mSensorFd.ok() || (ioctl(mSensorFd.get(), VIDIOC_S_CTRL, &c) < 0)) {
         return FAILURE_V(false, "S_CTRL 0x%08x = %d: %s", id, value, strerror(errno));
+    }
+
+    return true;
+}
+
+bool CamssPipeline::setLensPosition(const int32_t position) {
+    struct v4l2_control c = {.id = V4L2_CID_FOCUS_ABSOLUTE, .value = position};
+    if (!mLensFd.ok() || !mStreaming || (ioctl(mLensFd.get(), VIDIOC_S_CTRL, &c) < 0)) {
+        return FAILURE_V(false, "lens position %d: %s", position,
+                         !mLensFd.ok() ? "no lens" : !mStreaming ? "not streaming" :
+                         strerror(errno));
     }
 
     return true;

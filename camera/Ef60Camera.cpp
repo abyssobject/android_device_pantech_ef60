@@ -121,6 +121,27 @@ constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many
 // 16.4 MB instead of four, the third frame after the mode change is the one
 // taken, and the whole detour is announced as the stall of those sizes (measured
 // on the device: see the "still" log line).
+// Focus actuator (WV560, kernel drivers/media/i2c/wv560.c): positions 0..1023 of its
+// hall sensor. The lens follows a target within 2 units from 70 to 1020 (66 is the
+// mechanical end), and rests near 380 without power (measured 2026-12-02).
+constexpr int32_t kLensMin = 70;
+constexpr int32_t kLensMax = 1020;
+constexpr int32_t kLensRest = 380;
+// The distance scale (diopters) over the travel is a convention, not a measurement
+// (LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED): 0 at kLensMin, this at kLensMax.
+// Which end is the far one has not been seen yet; autofocus does not need to know.
+constexpr float kLensMaxDiopters = 10.0f;
+constexpr int32_t kAfCoarseStep = 95;       // 11 positions over the travel
+constexpr int32_t kAfFineStep = 19;         // 11 positions around the best coarse one
+constexpr int32_t kAfSettleFrames = 2;      // frames after a move that are not measured
+// "in focus": the sharpest position is this much sharper than the dullest one; a scene
+// without detail (a plain wall) changes less over the travel (0.72..0.85, focus-drv1)
+constexpr float kAfMinContrastRatio = 1.5f;
+// continuous modes: the picture's sharpness has left the last scan's by this factor,
+// for this many frames -> the scene has changed, scan again
+constexpr float kAfSceneChange = 0.35f;
+constexpr int32_t kAfSceneChangeFrames = 20;
+
 // Camera light as a flash: on from the precapture trigger, so that the AE meters the lit
 // scene, until the still picture. The precapture sequence takes at least this many frames
 // (the light is in none of the frames the AE has seen so far) ...
@@ -168,6 +189,8 @@ const Ef60Camera::Sensor kSensors[] = {
             .sensorEntity = "imx135 ", .csiphy = 0, .csid = 0,
             .width = 2104, .height = 1560,
             .mbusCode = MEDIA_BUS_FMT_SBGGR10_1X10, .fourcc = V4L2_PIX_FMT_SBGGR10P,
+            .numBuffers = 0,
+            .lensEntity = "wv560 ",
         },
         .redX = 1, .redY = 1,
         .colorFilterArrangement = ANDROID_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR,
@@ -239,6 +262,9 @@ Ef60Camera::Ef60Camera(const Id id)
         // (the driver declares the same Bayer order for both modes)
         , mStillGeometry{uint16_t(mSensor.stillWidth), uint16_t(mSensor.stillHeight),
                          mSensor.redX, mSensor.redY, uint8_t(mSensor.blackLevel >> 2)}
+        , mHasFocus(mSensor.pipeline.lensEntity &&
+                    CamssPipeline::entityPresent(mSensor.pipeline.lensEntity))
+        , mLensPos(kLensRest)
         , mHasFlash(mSensor.backFacing && torch::present())
         , mLines(mSensor.maxExposureLines / 4)
         , mAeState(ANDROID_CONTROL_AE_STATE_SEARCHING)
@@ -360,6 +386,11 @@ void Ef60Camera::close() {
     mPrecaptureLight = false;
     mFlashMode = ANDROID_FLASH_MODE_OFF;
     setLight(false);
+    mAfScan = AfScan::kIdle;
+    mAfLocked = false;
+    mAfNeedScan = true;
+    mLensApplied = false;
+    mLensPos = kLensRest;
 
     std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
     if (gOwner == this) {
@@ -423,6 +454,54 @@ void Ef60Camera::applySettings(const CameraMetadata& settings) {
               uint8_t(ANDROID_CONTROL_AE_MODE_ON);
     mFlashMode = (mHasFlash && findEntry(raw, ANDROID_FLASH_MODE, &entry)) ?
         entry.data.u8[0] : uint8_t(ANDROID_FLASH_MODE_OFF);
+
+    // Focus
+    if (mHasFocus) {
+        const uint8_t afMode = findEntry(raw, ANDROID_CONTROL_AF_MODE, &entry) ?
+            entry.data.u8[0] : uint8_t(ANDROID_CONTROL_AF_MODE_OFF);
+        if (afMode != mAfMode) {
+            mAfMode = afMode;
+            mAfScan = AfScan::kIdle;
+            mAfLocked = false;
+            mAfNeedScan = true;
+            mAfState = ANDROID_CONTROL_AF_STATE_INACTIVE;
+        }
+        mManualDiopters = findEntry(raw, ANDROID_LENS_FOCUS_DISTANCE, &entry) ?
+            entry.data.f[0] : 0.0f;
+
+        if ((mAfMode != ANDROID_CONTROL_AF_MODE_OFF) &&
+                findEntry(raw, ANDROID_CONTROL_AF_TRIGGER, &entry)) {
+            const bool continuous = (mAfMode != ANDROID_CONTROL_AF_MODE_AUTO);
+            switch (entry.data.u8[0]) {
+            case ANDROID_CONTROL_AF_TRIGGER_START:
+                if (!continuous) {
+                    if (mPipeline.isStreaming() && mPipeline.hasLens()) {
+                        startFocusScan(true);
+                    }
+                } else {
+                    // hold what the continuous focus has (or is about to have)
+                    mAfLocked = true;
+                    if (mAfScan == AfScan::kIdle) {
+                        mAfState = mAfFocused ? ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED :
+                                                ANDROID_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
+                    }
+                }
+                break;
+            case ANDROID_CONTROL_AF_TRIGGER_CANCEL:
+                mAfLocked = false;
+                if (!continuous) {
+                    mAfScan = AfScan::kIdle;
+                    mAfState = ANDROID_CONTROL_AF_STATE_INACTIVE;
+                } else if (mAfScan == AfScan::kIdle) {
+                    mAfState = mAfFocused ? ANDROID_CONTROL_AF_STATE_PASSIVE_FOCUSED :
+                                            ANDROID_CONTROL_AF_STATE_PASSIVE_UNFOCUSED;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
 
     // Precapture metering. With a flash wanted the light goes on now and the AE
     // meters the lit scene; the picture is then taken with the light still on.
@@ -511,8 +590,151 @@ bool Ef60Camera::startStreaming() {
     mExposures.assign(1, {mLines, mGainCode, 0});
     mAeChangePending = false;
     mFirstFrame = true;
+    mLensApplied = false;   // the actuator was without power: the lens is at rest
 
     return mPipeline.start();
+}
+
+bool Ef60Camera::moveLens(const int32_t position) {
+    const int32_t p = std::clamp(position, kLensMin, kLensMax);
+    if (!mPipeline.setLensPosition(p)) {
+        return false;
+    }
+    mLensPos = p;
+    return true;
+}
+
+float Ef60Camera::lensDiopters() const {
+    return kLensMaxDiopters * float(mLensPos - kLensMin) / float(kLensMax - kLensMin);
+}
+
+void Ef60Camera::startFocusScan(const bool active) {
+    mAfScan = AfScan::kCoarse;
+    mAfScanActive = active;
+    mAfScanStep = kAfCoarseStep;
+    mAfScanEnd = kLensMax;
+    mAfBest = -1.0f;
+    mAfWorst = 1e30f;
+    mAfBestPos = mLensPos;
+    mAfNeedScan = false;
+    moveLens(kLensMin);
+    mAfWait = kAfSettleFrames + 1;  // (the longest move)
+    mAfState = active ? ANDROID_CONTROL_AF_STATE_ACTIVE_SCAN :
+                        ANDROID_CONTROL_AF_STATE_PASSIVE_SCAN;
+}
+
+// Once per frame of the streaming mode.
+void Ef60Camera::runAutoFocus(const CamssPipeline::Frame& frame) {
+    if (!mHasFocus || !mPipeline.hasLens()) {
+        return;
+    }
+
+    if (!mLensApplied) {
+        // after a (re)start of the stream: back to where the lens was
+        mLensApplied = moveLens(mLensPos);
+        mAfWait = kAfSettleFrames;
+        mAfReference = 0;
+        return;
+    }
+
+    if (mAfMode == ANDROID_CONTROL_AF_MODE_OFF) {
+        const int32_t wanted = kLensMin + int32_t(lroundf(
+            std::clamp(mManualDiopters, 0.0f, kLensMaxDiopters) / kLensMaxDiopters *
+            (kLensMax - kLensMin)));
+        if (wanted != mLensPos) {
+            moveLens(wanted);
+        }
+        mAfScan = AfScan::kIdle;
+        mAfState = ANDROID_CONTROL_AF_STATE_INACTIVE;
+        return;
+    }
+
+    if (mAfWait > 0) {
+        --mAfWait;
+        return;
+    }
+    const float sharp = raw::sharpness(mGeometry, frame.data, frame.bytesPerLine);
+
+    // The camera light going on or off changes what the frame measures, not the
+    // scene: the continuous modes take a new reference instead of scanning again.
+    if (mLightOn != mAfReferenceLit) {
+        mAfReferenceLit = mLightOn;
+        mAfReference = 0;
+        mAfChangedFrames = 0;
+        mAfWait = kAfSettleFrames;      // (the exposure is settling)
+        if (mAfScan == AfScan::kIdle) {
+            return;
+        }
+    }
+
+    if (mAfScan != AfScan::kIdle) {
+        // this frame shows the lens at mLensPos (a frame that is black or white all
+        // over measures 0 and says nothing)
+        if (sharp > mAfBest) {
+            mAfBest = sharp;
+            mAfBestPos = mLensPos;
+        }
+        if (sharp > 0) {
+            mAfWorst = std::min(mAfWorst, sharp);
+        }
+
+        if (mLensPos + mAfScanStep <= mAfScanEnd) {
+            moveLens(mLensPos + mAfScanStep);
+            mAfWait = kAfSettleFrames;
+            return;
+        }
+        if (mAfScan == AfScan::kCoarse) {
+            // again, finer, between the neighbours of the best step
+            mAfScan = AfScan::kFine;
+            mAfScanStep = kAfFineStep;
+            mAfScanEnd = std::min(mAfBestPos + kAfCoarseStep, kLensMax);
+            moveLens(std::max(mAfBestPos - kAfCoarseStep, kLensMin));
+            mAfWait = kAfSettleFrames + 1;
+            return;
+        }
+
+        mAfScan = AfScan::kIdle;
+        moveLens(mAfBestPos);
+        mAfWait = kAfSettleFrames + 1;
+        mAfReference = 0;
+        mAfChangedFrames = 0;
+        mAfFocused = (mAfBest >= kAfMinContrastRatio * mAfWorst);
+        const bool continuous = (mAfMode != ANDROID_CONTROL_AF_MODE_AUTO);
+        if (!continuous || mAfLocked) {
+            mAfState = mAfFocused ? ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED :
+                                    ANDROID_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
+        } else {
+            mAfState = mAfFocused ? ANDROID_CONTROL_AF_STATE_PASSIVE_FOCUSED :
+                                    ANDROID_CONTROL_AF_STATE_PASSIVE_UNFOCUSED;
+        }
+        ALOGI("focus %s: lens at %d (sharpness %.4f there, %.4f at the dullest position): %s",
+              mSensor.pipeline.sensorEntity, mAfBestPos, mAfBest, mAfWorst,
+              mAfFocused ? "in focus" : "no distinct maximum");
+        return;
+    }
+
+    // no scan running: the continuous modes watch the scene
+    if ((mAfMode == ANDROID_CONTROL_AF_MODE_AUTO) || mAfLocked) {
+        return;
+    }
+    if (mAfNeedScan) {
+        if (!mAeAuto || (mAeState != ANDROID_CONTROL_AE_STATE_SEARCHING)) {
+            startFocusScan(false);
+        }
+        return;
+    }
+    if (mAfReference <= 0) {
+        mAfReference = sharp;
+        return;
+    }
+    const float change = sharp / std::max(mAfReference, 1e-9f);
+    if ((change < 1.0f - kAfSceneChange) || (change > 1.0f / (1.0f - kAfSceneChange))) {
+        if (++mAfChangedFrames >= kAfSceneChangeFrames) {
+            mAfNeedScan = true;
+        }
+    } else {
+        mAfChangedFrames = 0;
+    }
 }
 
 void Ef60Camera::setExposure(const int32_t lines, const int32_t gainCode,
@@ -691,9 +913,9 @@ CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
         m[ANDROID_CONTROL_AE_STATE] = aeState;
     }
     m[ANDROID_CONTROL_AWB_STATE] = mAwbState;
-    // fixed focus
-    m[ANDROID_CONTROL_AF_MODE] = uint8_t(ANDROID_CONTROL_AF_MODE_OFF);
-    m[ANDROID_CONTROL_AF_STATE] = uint8_t(ANDROID_CONTROL_AF_STATE_INACTIVE);
+    // focus (fixed without the lens actuator: mAfMode stays OFF)
+    m[ANDROID_CONTROL_AF_MODE] = mAfMode;
+    m[ANDROID_CONTROL_AF_STATE] = mAfState;
     m[ANDROID_CONTROL_AF_TRIGGER] = uint8_t(ANDROID_CONTROL_AF_TRIGGER_IDLE);
     // the camera light: torch mode, or on for a still picture ("fired")
     m[ANDROID_FLASH_MODE] = mFlashMode;
@@ -702,8 +924,9 @@ CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
                                                 ANDROID_FLASH_STATE_READY);
     m[ANDROID_LENS_APERTURE] = mSensor.aperture;
     m[ANDROID_LENS_FOCAL_LENGTH] = mSensor.focalLength;
-    m[ANDROID_LENS_FOCUS_DISTANCE] = float(0);
-    m[ANDROID_LENS_STATE] = uint8_t(ANDROID_LENS_STATE_STATIONARY);
+    m[ANDROID_LENS_FOCUS_DISTANCE] = mHasFocus ? lensDiopters() : float(0);
+    m[ANDROID_LENS_STATE] = uint8_t(((mAfScan != AfScan::kIdle) || (mAfWait > 0)) ?
+        ANDROID_LENS_STATE_MOVING : ANDROID_LENS_STATE_STATIONARY);
     m[ANDROID_REQUEST_PIPELINE_DEPTH] = uint8_t(getPipelineMaxDepth());
     // what the sensor did for this frame, whatever the request asked for
     m[ANDROID_SENSOR_FRAME_DURATION] = kFrameDurationNs;
@@ -917,6 +1140,11 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
             mPipeline.setSensorControl(V4L2_CID_ANALOGUE_GAIN, mGainCode);
         }
         haveFrame = mPipeline.start();
+        if (haveFrame && mHasFocus && mPipeline.hasLens()) {
+            // the actuator lost its power with the mode change: back to the focus
+            // of the preview (the frames skipped below give it the time)
+            mPipeline.setLensPosition(mLensPos);
+        }
         for (int i = 0; haveFrame && (i <= kStillSkipFrames); ++i) {
             haveFrame = mPipeline.acquireNewestFrame(
                 &frame, (i == 0) ? kFirstFrameTimeoutMs : kFrameTimeoutMs);
@@ -1082,6 +1310,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     const float wbScale = 1.0f / std::min({mWbR, mWbB, 1.0f});
     const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
     runAutoExposure(stats, wbGains, frame.sequence);    // for the frames to come
+    runAutoFocus(frame);
     raw::Tone tone;
     tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2], ccm());
 
@@ -1181,6 +1410,10 @@ Span<const Rect<uint16_t>> Ef60Camera::getAvailableThumbnailSizes() const {
 
 bool Ef60Camera::isBackFacing() const {
     return mSensor.backFacing;
+}
+
+float Ef60Camera::getMinimumFocusDistance() const {
+    return mHasFocus ? kLensMaxDiopters : 0.0f;
 }
 
 std::pair<int, int> Ef60Camera::getSupportedFlashStrength() const {

@@ -61,6 +61,12 @@ using WhitePoints = float[kWhitePoints][2];
 Stats measure(const Geometry& geo, const uint8_t* data, uint32_t bytesPerLine,
               const Mesh* mesh = nullptr, const WhitePoints* white = nullptr);
 
+// Focus measure of the middle of the frame (half its width and height): mean squared
+// difference of green pixels 8 apart on every 8th row, over the squared mean level -
+// what the picture's detail contributes, not its brightness. Larger = sharper; only the
+// comparison between lens positions of one scene means anything.
+float sharpness(const Geometry& geo, const uint8_t* data, uint32_t bytesPerLine);
+
 // The colour of a pixel, in this order:
 //   raw 8-bit value -> black level removed, white balance gain: linear, 4096 = white
 //   (lens roll-off gain, from the Scaler)

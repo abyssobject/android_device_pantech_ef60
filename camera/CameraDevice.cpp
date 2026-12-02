@@ -137,9 +137,16 @@ ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* metadata) {
             };
             m[ANDROID_CONTROL_AE_COMPENSATION_STEP] = aeCompensationStep;
         }
-        // ef60: fixed focus (the rear lens actuator is not driven)
-        m[ANDROID_CONTROL_AF_AVAILABLE_MODES]
-            .add<uint8_t>(ANDROID_CONTROL_AF_MODE_OFF);
+        // ef60: autofocus where the kernel has the lens actuator (rear camera)
+        {
+            auto& afModes = m[ANDROID_CONTROL_AF_AVAILABLE_MODES];
+            afModes.add<uint8_t>(ANDROID_CONTROL_AF_MODE_OFF);
+            if (mHwCamera->getMinimumFocusDistance() > 0) {
+                afModes.add<uint8_t>(ANDROID_CONTROL_AF_MODE_AUTO)
+                       .add<uint8_t>(ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                       .add<uint8_t>(ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            }
+        }
         m[ANDROID_CONTROL_AVAILABLE_EFFECTS]
             .add<uint8_t>(ANDROID_CONTROL_EFFECT_MODE_OFF);
         m[ANDROID_CONTROL_AVAILABLE_SCENE_MODES]
@@ -207,12 +214,12 @@ ScopedAStatus CameraDevice::getCameraCharacteristics(CameraMetadata* metadata) {
 
         m[ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION]
             .add<uint8_t>(ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF);
-        // ef60: fixed focus, so the minimum focus distance is 0 by definition.
-        // The hyperfocal distance is not known (the lens position is not
-        // controlled); 0 with UNCALIBRATED is the neutral value of this
-        // mandatory key.
+        // ef60: 0 = fixed focus. With the actuator the distances are a scale
+        // over its travel, not measured ones (UNCALIBRATED); the hyperfocal
+        // distance is not known, 0 is the neutral value of this mandatory key.
         m[ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE] = float(0);
-        m[ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE] = float(0);
+        m[ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE] =
+            float(mHwCamera->getMinimumFocusDistance());
         m[ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION] =
             uint8_t(ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED);
         // no lens shading map (see STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES),
@@ -598,7 +605,12 @@ CameraMetadataMap CameraDevice::constructDefaultRequestSettingsImpl(const Reques
         .add<int32_t>(fpsRange.first).add<int32_t>(fpsRange.second);
     m[ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER] =
         uint8_t(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE);
-    m[ANDROID_CONTROL_AF_MODE] = uint8_t(ANDROID_CONTROL_AF_MODE_OFF);  // fixed focus
+    m[ANDROID_CONTROL_AF_MODE] = uint8_t(
+        ((mHwCamera->getMinimumFocusDistance() <= 0) || (tpl == RequestTemplate::MANUAL)) ?
+            ANDROID_CONTROL_AF_MODE_OFF :
+        ((tpl == RequestTemplate::VIDEO_RECORD) || (tpl == RequestTemplate::VIDEO_SNAPSHOT)) ?
+            ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO :
+            ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
     m[ANDROID_CONTROL_AF_TRIGGER] = uint8_t(ANDROID_CONTROL_AF_TRIGGER_IDLE);
     m[ANDROID_CONTROL_AWB_LOCK] = uint8_t(ANDROID_CONTROL_AWB_LOCK_OFF);
     m[ANDROID_CONTROL_AWB_MODE] = uint8_t((tpl == RequestTemplate::MANUAL) ?
@@ -625,7 +637,7 @@ CameraMetadataMap CameraDevice::constructDefaultRequestSettingsImpl(const Reques
 
     m[ANDROID_LENS_APERTURE] = float(mHwCamera->getAperture());
     m[ANDROID_LENS_FOCAL_LENGTH] = float(mHwCamera->getFocalLength());
-    m[ANDROID_LENS_FOCUS_DISTANCE] = float(0);  // fixed focus
+    m[ANDROID_LENS_FOCUS_DISTANCE] = float(0);  // (used with AF_MODE_OFF only)
     m[ANDROID_LENS_OPTICAL_STABILIZATION_MODE] =
         uint8_t(ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF);
 

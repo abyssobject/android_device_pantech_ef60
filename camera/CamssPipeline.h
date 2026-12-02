@@ -32,6 +32,9 @@ struct CamssPipeline {
         uint32_t mbusCode;
         uint32_t fourcc;
         uint32_t numBuffers;    // V4L2 buffers to ask for, 0: the default (4)
+        // the focus actuator's entity (a prefix, as sensorEntity), or nullptr. A kernel
+        // without the lens driver simply has no such entity: fixed focus then.
+        const char* lensEntity;
     };
 
     struct Frame {
@@ -45,6 +48,9 @@ struct CamssPipeline {
 
     CamssPipeline() = default;
     ~CamssPipeline() { close(); }
+
+    // is there an entity whose name starts with prefix in the camss media graph?
+    static bool entityPresent(const char* prefix);
 
     // links, pad formats, video node format and buffers; nothing is powered yet
     bool open(const Config& cfg);
@@ -65,6 +71,12 @@ struct CamssPipeline {
 
     // a V4L2 control of the sensor subdevice
     bool setSensorControl(uint32_t id, int32_t value);
+
+    // The focus actuator (V4L2_CID_FOCUS_ABSOLUTE of the lens subdevice). It answers
+    // only while the sensor streams, and it is without power - the lens back at its
+    // rest position - after every close(): the position is written again after start().
+    bool hasLens() const { return mLensFd.ok(); }
+    bool setLensPosition(int32_t position);
 
 private:
     struct Entity {
@@ -93,6 +105,7 @@ private:
     std::vector<uint8_t> mFrameCopy;    // the frame handed out by acquireNewestFrame()
     base::unique_fd mMediaFd;
     base::unique_fd mSensorFd;
+    base::unique_fd mLensFd;
     base::unique_fd mVideoFd;
     uint32_t mBytesPerLine = 0;
     bool mLinked = false;

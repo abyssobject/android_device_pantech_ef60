@@ -313,6 +313,43 @@ Stats measure(const Geometry& geo, const uint8_t* const data, const uint32_t byt
     return s;
 }
 
+float sharpness(const Geometry& geo, const uint8_t* const data, const uint32_t bytesPerLine) {
+    // Green pixels of the rows without red: columns of red's parity. Taken 8 apart
+    // (same byte position in the next but one 5-byte group) the difference spans the
+    // blur of a lens that is out of focus by a few steps, and sums of four pixels
+    // keep the sensor noise out of it.
+    const unsigned x0 = (geo.width / 4) & ~7U;
+    const unsigned x1 = (geo.width * 3 / 4) & ~7U;
+    const unsigned y0 = (geo.height / 4) & ~1U;
+    const unsigned y1 = geo.height * 3 / 4;
+    const unsigned phase = geo.redX;            // 0 or 1: the green column in a red-less row
+    uint64_t sumSq = 0, sum = 0;
+    uint32_t n = 0;
+
+    for (unsigned y = y0 + (geo.redY ^ 1); y + 2 < y1; y += 8) {
+        const uint8_t* const row = data + size_t(y) * bytesPerLine;
+        const uint8_t* const row2 = row + 2 * size_t(bytesPerLine);
+        int previous = -1;
+        for (unsigned x = x0; x + 4 <= x1; x += 8) {
+            // two green pixels of this row and of the next row of the same kind
+            const unsigned o = packedOffset(x + phase);
+            const int v = row[o] + row[o + 2] + row2[o] + row2[o + 2];
+            if (previous >= 0) {
+                const int d = v - previous;
+                sumSq += uint32_t(d * d);
+                ++n;
+            }
+            previous = v;
+            sum += v;
+        }
+    }
+    if (n == 0) {
+        return 0;
+    }
+    const float mean = float(sum) / n - 4.0f * geo.black;
+    return (float(sumSq) / n) / std::max(mean * mean, 16.0f);
+}
+
 void Tone::set(const uint8_t black, const float gainR, const float gainG, const float gainB,
                const float* const matrix) {
     const float scale = float(kWhite) / (255 - black);

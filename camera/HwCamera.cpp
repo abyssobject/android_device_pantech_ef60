@@ -68,6 +68,10 @@ std::pair<int, int> HwCamera::getSupportedFlashStrength() const {
     return {0, 0};
 }
 
+float HwCamera::getMinimumFocusDistance() const {
+    return 0;
+}
+
 Span<const Rect<uint16_t>> HwCamera::getSupportedStillResolutions() const {
     return {};
 }

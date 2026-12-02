@@ -102,6 +102,8 @@ struct HwCamera {
     virtual std::tuple<int32_t, int32_t, int32_t, int32_t> getAeCompensationRange() const = 0;
     virtual std::pair<float, float> getZoomRatioRange() const;
     virtual std::pair<int, int> getSupportedFlashStrength() const;
+    // in diopters; 0: fixed focus (no AF modes)
+    virtual float getMinimumFocusDistance() const;
     virtual Span<const Rect<uint16_t>> getAvailableThumbnailSizes() const = 0;
     virtual int32_t getJpegMaxSize() const;
     virtual bool isBackFacing() const = 0;

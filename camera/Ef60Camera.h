@@ -51,6 +51,7 @@ struct Ef60Camera : public HwCamera {
     Span<const Rect<uint16_t>> getAvailableThumbnailSizes() const override;
     bool isBackFacing() const override;
     std::pair<int, int> getSupportedFlashStrength() const override;
+    float getMinimumFocusDistance() const override;
     float getAperture() const override;
     float getFocalLength() const override;
     std::tuple<int32_t, int32_t, int32_t> getMaxNumOutputStreams() const override;
@@ -140,6 +141,35 @@ private:
     int32_t mManualSensitivity = 0;
     uint8_t mAeMode = 1;            // ANDROID_CONTROL_AE_MODE_ON
     uint8_t mFlashMode = 0;         // ANDROID_FLASH_MODE_OFF
+
+    // Focus (rear camera, when the kernel has the lens actuator): contrast autofocus.
+    // A scan steps the lens over its travel, coarse then fine around the best step,
+    // and leaves it where the middle of the frame was sharpest.
+    enum class AfScan { kIdle, kCoarse, kFine };
+    void runAutoFocus(const CamssPipeline::Frame& frame);
+    void startFocusScan(bool active);
+    bool moveLens(int32_t position);
+    float lensDiopters() const;
+    const bool mHasFocus;
+    uint8_t mAfMode = 0;            // ANDROID_CONTROL_AF_MODE_OFF
+    uint8_t mAfState = 0;           // ANDROID_CONTROL_AF_STATE_INACTIVE
+    float mManualDiopters = 0;      // ANDROID_LENS_FOCUS_DISTANCE, for AF_MODE_OFF
+    int32_t mLensPos;               // where the lens was told to be
+    bool mLensApplied = false;      // ... since the stream was (re)started
+    AfScan mAfScan = AfScan::kIdle;
+    bool mAfScanActive = false;     // started by a trigger (AF_MODE_AUTO)
+    bool mAfLocked = false;         // continuous modes: held by a trigger
+    bool mAfFocused = false;        // result of the last scan
+    bool mAfNeedScan = true;        // continuous modes: scan when the exposure has settled
+    int32_t mAfScanEnd = 0;
+    int32_t mAfScanStep = 0;
+    int32_t mAfWait = 0;            // frames until the lens has settled
+    int32_t mAfBestPos = 0;
+    float mAfBest = 0;
+    float mAfWorst = 0;
+    float mAfReference = 0;         // sharpness after the last scan: the scene to compare with
+    bool mAfReferenceLit = false;   // ... taken with the camera light on
+    int32_t mAfChangedFrames = 0;
 
     // camera light
     const bool mHasFlash;
