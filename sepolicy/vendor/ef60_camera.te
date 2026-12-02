@@ -17,6 +17,9 @@ get_prop(mediaserver, vendor_ef60_gfx_prop)
 # cameras) on every connection; unset here, but the lookup was denied (vendor_default_prop)
 vendor_public_prop(vendor_ef60_camera_prop)
 get_prop(cameraserver, vendor_ef60_camera_prop)
+# persist.vendor.camera.privapp.list is read by the camera framework inside every app that
+# opens a camera (denials of org.lineageos.aperture, p58-avc.txt)
+get_prop(appdomain, vendor_ef60_camera_prop)
 
 # Capture thread priority (setpriority; "capabilities SYS_NICE" in the service definition)
 allow hal_camera_default self:capability sys_nice;
