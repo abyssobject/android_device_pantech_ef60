@@ -22,6 +22,10 @@ namespace provider {
 namespace implementation {
 namespace raw {
 
+// The steps of a row are functions of their own, not inlined into one: a profile
+// (simpleperf) then says which of them the time goes to. One call per row each.
+#define EF60_STEP __attribute__((noinline))
+
 namespace {
 constexpr unsigned kStatsCols = 64;
 constexpr unsigned kStatsRows = 48;
@@ -121,7 +125,7 @@ float meshGain(const float* const table, const unsigned x, const unsigned y,
 // These are the multiplications of the picture, 12 per pixel; done on whole rows so
 // that they are NEON's and not 12 scalar ones (the scalar version doubled the time of
 // a conversion: 10.8 -> 21.7 ms for the 1280x960 preview, colour3, 2026-12-02).
-void colourRow(const Tone& tone, const uint16_t* const shade, const unsigned width,
+EF60_STEP void colourRow(const Tone& tone, const uint16_t* const shade, const unsigned width,
                int16_t* const r, int16_t* const g, int16_t* const b) {
     unsigned x = 0;
 
@@ -199,7 +203,7 @@ void colourRow(const Tone& tone, const uint16_t* const shade, const unsigned wid
 }
 
 // the roll-off gains (x256) of one output row: R, G, B for every column
-void shadeLine(const Scaler& scaler, const unsigned y, uint16_t* const out) {
+EF60_STEP void shadeLine(const Scaler& scaler, const unsigned y, uint16_t* const out) {
     const unsigned width = scaler.width;
     const uint16_t* const a = scaler.shadeCols.data() + size_t(scaler.shadeRow[y]) * 3 * width;
     const uint16_t* const b = a + 3 * width;
@@ -255,7 +259,7 @@ class Rows {
 
   private:
     // white balanced, linear, signed: the 2x2 cell of every output pixel
-    void load(const unsigned y) {
+    EF60_STEP void load(const unsigned y) {
         const uint8_t* const rowR = mData + size_t(mScaler.rowR[y]) * mBytesPerLine;
         const uint8_t* const rowB = mData + size_t(mScaler.rowB[y]) * mBytesPerLine;
         const uint16_t* const colR = mScaler.colR.data();
@@ -263,7 +267,65 @@ class Rows {
         int16_t* const lr = mLinear.data();
         int16_t* const lg = lr + mWidth;
         int16_t* const lb = lg + mWidth;
-        for (unsigned x = 0; x < mWidth; ++x) {
+        unsigned x = 0;
+
+#if defined(__ARM_NEON)
+        // Eight pixels at a time: their bytes out of 32 bytes of each of the two lines
+        // by table look-up, the tables' arithmetic on them. (One pixel at a time - two
+        // offsets, four bytes, three table entries - this step was 57 % of a
+        // conversion: benchperf1, 2026-12-02.)
+        if (mScaler.gather && mTone.arithmetic) {
+            const uint16_t* const base = mScaler.gatherBase.data();
+            const uint8_t* const gr = mScaler.gatherR.data();
+            const uint8_t* const gb = mScaler.gatherB.data();
+            const int16x8_t offset = vdupq_n_s16(mTone.offset);
+            const int16x8_t white = vdupq_n_s16(Tone::kWhite);
+            const int16x8_t mulR = vdupq_n_s16(mTone.mulR);
+            const int16x8_t mulG = vdupq_n_s16(mTone.mulG);
+            const int16x8_t mulB = vdupq_n_s16(mTone.mulB);
+            const uint8x8_t clipped = vdup_n_u8(255);
+            const auto linear = [&](const uint16x8_t v8, const int16x8_t mul) {
+                const int16x8_t t = vshlq_n_s16(vaddq_s16(vreinterpretq_s16_u16(v8), offset), 4);
+                return vminq_s16(vqrdmulhq_s16(t, mul), white);
+            };
+            const unsigned blocks = mWidth / 8;
+            for (unsigned b = 0; b < blocks; ++b, x += 8) {
+                const uint8_t* const pr = rowR + base[b];
+                const uint8_t* const pb = rowB + base[b];
+                uint8x8x4_t tr, tb;
+                tr.val[0] = vld1_u8(pr);
+                tr.val[1] = vld1_u8(pr + 8);
+                tr.val[2] = vld1_u8(pr + 16);
+                tr.val[3] = vld1_u8(pr + 24);
+                tb.val[0] = vld1_u8(pb);
+                tb.val[1] = vld1_u8(pb + 8);
+                tb.val[2] = vld1_u8(pb + 16);
+                tb.val[3] = vld1_u8(pb + 24);
+                const uint8x8_t ir = vld1_u8(gr + x);
+                const uint8x8_t ib = vld1_u8(gb + x);
+                const uint8x8_t r8 = vtbl4_u8(tr, ir);
+                const uint8x8_t g1 = vtbl4_u8(tr, ib);
+                const uint8x8_t g2 = vtbl4_u8(tb, ir);
+                const uint8x8_t b8 = vtbl4_u8(tb, ib);
+                // 8 * v; green: 4 * (the sum of the two)
+                int16x8_t vr = linear(vshll_n_u8(r8, 3), mulR);
+                int16x8_t vg = linear(vshlq_n_u16(vaddl_u8(g1, g2), 2), mulG);
+                int16x8_t vb = linear(vshll_n_u8(b8, 3), mulB);
+                // a clipped pixel is white whatever its gain
+                vr = vbslq_s16(vreinterpretq_u16_s16(
+                         vmovl_s8(vreinterpret_s8_u8(vceq_u8(r8, clipped)))), white, vr);
+                vg = vbslq_s16(vreinterpretq_u16_s16(vmovl_s8(vreinterpret_s8_u8(
+                         vand_u8(vceq_u8(g1, clipped), vceq_u8(g2, clipped))))), white, vg);
+                vb = vbslq_s16(vreinterpretq_u16_s16(
+                         vmovl_s8(vreinterpret_s8_u8(vceq_u8(b8, clipped)))), white, vb);
+                vst1q_s16(lr + x, vr);
+                vst1q_s16(lg + x, vg);
+                vst1q_s16(lb + x, vb);
+            }
+        }
+#endif
+
+        for (; x < mWidth; ++x) {
             const unsigned cr = colR[x];
             const unsigned cb = colB[x];
             lr[x] = mTone.r[rowR[cr]];
@@ -277,7 +339,7 @@ class Rows {
     // the three steps are loops of their own so that the compiler can make vector
     // code of the first and the last (one loop with a 64-bit product in it took as
     // long as the rest of the conversion: 17 -> 33 ms for 1280x960, colour10).
-    void smooth() {
+    EF60_STEP void smooth() {
         const int width = int(mWidth);
         const int boxShift = mTone.chromaBox;
         const int box = 1 << boxShift;
@@ -332,6 +394,15 @@ class Rows {
     std::vector<int16_t> mDiff;         // R-G or B-G of a row, continued at both ends
     bool mPrimed = false;
 };
+
+// linear rows -> sRGB bytes R, G, B, A in memory (little endian)
+EF60_STEP void packRGBA(const uint8_t* const gamma, const int16_t* const lr, const int16_t* const lg,
+                        const int16_t* const lb, const unsigned width, uint32_t* const out) {
+    for (unsigned x = 0; x < width; ++x) {
+        out[x] = uint32_t(gamma[lr[x]]) | (uint32_t(gamma[lg[x]]) << 8) |
+                 (uint32_t(gamma[lb[x]]) << 16) | 0xff000000U;
+    }
+}
 
 // bands per thread (forRowBands): fewer and longer with the colour low-pass, whose
 // warm-up rows every band pays for
@@ -501,6 +572,15 @@ void Tone::set(const uint8_t black, const float gainR, const float gainG, const 
         g[sum] = (sum == 510) ? int16_t(kWhite) : entry(linear * gainG);
     }
 
+    // (8 * 255 + offset) << 4 must fit 16 bits, and so must the multipliers
+    offset = int16_t(3 - 8 * int(black));
+    const float unit = scale / 128.0f * 32768.0f;
+    const float largest = std::max({gainR, gainG, gainB}) * unit;
+    arithmetic = (largest < 32767.0f);
+    mulR = int16_t(lrintf(std::min(gainR * unit, 32767.0f)));
+    mulG = int16_t(lrintf(std::min(gainG * unit, 32767.0f)));
+    mulB = int16_t(lrintf(std::min(gainB * unit, 32767.0f)));
+
     hasCcm = (matrix != nullptr);
     for (int i = 0; i < 9; ++i) {
         ccm[i] = matrix ? int32_t(lrintf(matrix[i] * 1024.0f)) : ((i % 4 == 0) ? 1024 : 0);
@@ -517,9 +597,9 @@ void Tone::setNoise(const float analogueGain) {
 namespace {
 // the centre crop of the sensor frame with the output's aspect ratio
 void cropOf(const Geometry& geo, const uint32_t outWidth, const uint32_t outHeight,
-            uint32_t* const cropW, uint32_t* const cropH) {
-    *cropW = geo.width;
-    *cropH = uint32_t(geo.width) * outHeight / outWidth;
+            const uint32_t limitWidth, uint32_t* const cropW, uint32_t* const cropH) {
+    *cropW = limitWidth ? std::min<uint32_t>(geo.width, limitWidth) : geo.width;
+    *cropH = *cropW * outHeight / outWidth;
     if (*cropH > geo.height) {
         *cropH = geo.height;
         *cropW = uint32_t(geo.height) * outWidth / outHeight;
@@ -535,17 +615,43 @@ uint32_t window(const uint32_t i, const uint32_t out, const uint32_t crop, const
 }  // namespace
 
 Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outHeight,
-               const Mesh* const mesh)
+               const Mesh* const mesh, const uint32_t limitWidth)
         : width(outWidth), height(outHeight)
         , colR(outWidth), colB(outWidth), rowR(outHeight), rowB(outHeight) {
-    uint32_t cropW, cropH;
-    cropOf(geo, outWidth, outHeight, &cropW, &cropH);
+    cropOf(geo, outWidth, outHeight, limitWidth, &cropWidth, &cropHeight);
+    const uint32_t cropW = cropWidth, cropH = cropHeight;
 
     for (uint32_t x = 0; x < outWidth; ++x) {
         const uint32_t sx = window(x, outWidth, cropW, geo.width);
         const uint32_t xr = ((sx & 1) == geo.redX) ? sx : (sx + 1);
         colR[x] = packedOffset(xr);
         colB[x] = packedOffset((xr == sx) ? (sx + 1) : sx);
+    }
+
+    // blocks of eight columns for the NEON look-up (32 bytes are read from the first
+    // byte on: not beyond the pixels of a line, the last line has nothing after it)
+    const uint32_t lineBytes = uint32_t(geo.width) * 5 / 4;
+    const uint32_t blocks = outWidth / 8;
+    gatherBase.resize(blocks);
+    gatherR.resize(size_t(blocks) * 8);
+    gatherB.resize(size_t(blocks) * 8);
+    gather = (lineBytes >= 32) && (blocks > 0);
+    for (uint32_t b = 0; gather && (b < blocks); ++b) {
+        uint32_t first = lineBytes, last = 0;
+        for (uint32_t x = b * 8; x < b * 8 + 8; ++x) {
+            first = std::min<uint32_t>({first, colR[x], colB[x]});
+            last = std::max<uint32_t>({last, colR[x], colB[x]});
+        }
+        first = std::min(first, lineBytes - 32);
+        if (last - first > 31) {
+            gather = false;
+            break;
+        }
+        gatherBase[b] = uint16_t(first);
+        for (uint32_t x = b * 8; x < b * 8 + 8; ++x) {
+            gatherR[x] = uint8_t(colR[x] - first);
+            gatherB[x] = uint8_t(colB[x] - first);
+        }
     }
 
     for (uint32_t y = 0; y < outHeight; ++y) {
@@ -558,6 +664,24 @@ Scaler::Scaler(const Geometry& geo, const uint16_t outWidth, const uint16_t outH
     setShading(geo, mesh);
 }
 
+bool Scaler::sharesRowsOf(const Scaler& other, unsigned* const firstRow) const {
+    if ((width != other.width) || (height > other.height) || (height == 0) ||
+            (colR != other.colR) || (colB != other.colB)) {
+        return false;
+    }
+    for (unsigned first = 0; first + height <= other.height; ++first) {
+        if ((other.rowR[first] == rowR[0]) && (other.rowB[first] == rowB[0])) {
+            if (!std::equal(rowR.begin(), rowR.end(), other.rowR.begin() + first) ||
+                    !std::equal(rowB.begin(), rowB.end(), other.rowB.begin() + first)) {
+                return false;
+            }
+            *firstRow = first;
+            return true;
+        }
+    }
+    return false;
+}
+
 void Scaler::setShading(const Geometry& geo, const Mesh* const mesh) {
     if (!mesh || (width == 0)) {
         shadeCols.clear();
@@ -565,8 +689,7 @@ void Scaler::setShading(const Geometry& geo, const Mesh* const mesh) {
     }
     const uint32_t outWidth = width;
     const uint32_t outHeight = height;
-    uint32_t cropW, cropH;
-    cropOf(geo, outWidth, outHeight, &cropW, &cropH);
+    const uint32_t cropW = cropWidth, cropH = cropHeight;
 
     // Lens roll-off. Horizontally the gains are interpolated here, once; between
     // two mesh rows per output row, in shadeLine().
@@ -599,7 +722,8 @@ void Scaler::setShading(const Geometry& geo, const Mesh* const mesh) {
 }
 
 void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler& scaler,
-            const Tone& tone, uint8_t* const dst, const size_t dstBytesPerLine) {
+            const Tone& tone, uint8_t* const dst, const size_t dstBytesPerLine,
+            const SharedRows* const second) {
     const unsigned width = scaler.width;
     const uint8_t* const gamma = gammaTable();
 
@@ -621,12 +745,12 @@ void toRGBA(const uint8_t* const data, const uint32_t bytesPerLine, const Scaler
         rows.start(firstRow);
         for (unsigned y = firstRow; y < endRow; ++y) {
             rows.make(y);
-            for (unsigned x = 0; x < width; ++x) {
-                // bytes R, G, B, A in memory (little endian)
-                out[x] = uint32_t(gamma[lr[x]]) | (uint32_t(gamma[lg[x]]) << 8) |
-                         (uint32_t(gamma[lb[x]]) << 16) | 0xff000000U;
-            }
+            packRGBA(gamma, lr, lg, lb, width, out);
             memcpy(dst + y * dstBytesPerLine, out, width * size_t(4));
+            if (second && (y >= second->firstRow) && (y - second->firstRow < second->rows)) {
+                memcpy(second->dst + (y - second->firstRow) * second->bytesPerLine, out,
+                       width * size_t(4));
+            }
         }
     }, bandsFor(tone));
 }

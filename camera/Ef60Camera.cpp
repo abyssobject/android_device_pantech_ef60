@@ -359,6 +359,48 @@ bool Ef60Camera::configure(const CameraMetadata& sessionParams,
         si.scaler = raw::Scaler(geo, si.size.width, si.size.height, rolloff());
     }
 
+    // Two RGBA streams of the same width - the app's preview (4:3) and its input for
+    // a recording (16:9) - show the same pixels in the rows they share, if the wider
+    // one is cut from the same columns: the rear camera's 16:9 crop is all 2104
+    // columns, its 4:3 crop 2080 of them. The 16:9 stream gets the 4:3 crop's width
+    // (1 % less of the scene at each side) and is then filled by the other stream's
+    // conversion: one conversion per request instead of two, of the three things a
+    // recording keeps the four cores busy with (p55-rec.txt: 39 + 38 ms, 11 fps).
+    // Only if that costs no more than 2 % of the width - not the front camera's 4:3
+    // preview, which is a quarter narrower than its sensor.
+    for (size_t i = 0; i < nStreams; ++i) {
+        StreamInfo& si = newStreams[i];
+        if ((si.format != PixelFormat::RGBA_8888) || si.still) {
+            continue;
+        }
+        for (size_t j = 0; j < nStreams; ++j) {
+            const StreamInfo& other = newStreams[j];
+            if ((j == i) || (other.format != PixelFormat::RGBA_8888) || other.still ||
+                    (other.rowsOf >= 0) || (other.size.width != si.size.width) ||
+                    (other.size.height <= si.size.height) ||
+                    (other.scaler.cropWidth > si.scaler.cropWidth) ||
+                    ((si.scaler.cropWidth - other.scaler.cropWidth) * 50 > si.scaler.cropWidth)) {
+                continue;
+            }
+            raw::Scaler shared(mGeometry, si.size.width, si.size.height, rolloff(),
+                               other.scaler.cropWidth);
+            unsigned firstRow = 0;
+            const bool shares = shared.sharesRowsOf(other.scaler, &firstRow);
+            ALOGI("stream %d (%ux%u, crop %ux%u) and stream %d (%ux%u, crop %ux%u): %s", si.id,
+                  si.size.width, si.size.height, shared.cropWidth, shared.cropHeight, other.id,
+                  other.size.width, other.size.height, other.scaler.cropWidth,
+                  other.scaler.cropHeight, shares ? "shared rows" : "no shared rows");
+            if (shares) {
+                si.scaler = std::move(shared);
+                si.rowsOf = int(j);
+                si.firstRow = firstRow;
+                ALOGI("stream %d (%ux%u): rows %u.. of stream %d (%ux%u)", si.id, si.size.width,
+                      si.size.height, firstRow, other.id, other.size.width, other.size.height);
+                break;
+            }
+        }
+    }
+
     {
         std::lock_guard<std::mutex> ownerGuard(gOwnerMutex);
         if (gOwner && (gOwner != this)) {
@@ -1067,7 +1109,8 @@ const Ef60Camera::StreamInfo* Ef60Camera::streamInfoOf(CachedStreamBuffer* const
 bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
                             const raw::Scaler& scaler,
                             const CamssPipeline::Frame& frame,
-                            const raw::Tone& tone) const {
+                            const raw::Tone& tone, CachedStreamBuffer* const twin,
+                            const StreamInfo* const twinSi, bool* const twinOk) const {
     GraphicBufferMapper& gbm = GraphicBufferMapper::get();
     const native_handle_t* const buffer = csb->getBuffer();
     const uint32_t usage = static_cast<uint32_t>(BufferUsage::CPU_WRITE_OFTEN);
@@ -1092,9 +1135,41 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
         if (gbm.lock(buffer, usage, bounds, &mem) != NO_ERROR) {
             return FAILURE(false);
         }
+
+        // the other stream's buffer for the rows the two share
+        raw::SharedRows second = {nullptr, 0, 0, 0};
+        if (twin && twin->waitAcquireFence(kFenceTimeoutMs)) {
+            const native_handle_t* const twinBuffer = twin->getBuffer();
+            const ::android::Rect twinBounds(twinSi->size.width, twinSi->size.height);
+            second.bytesPerLine = twinSi->size.width * 4U;
+            std::vector<ui::PlaneLayout> twinLayouts;
+            if ((gbm.getPlaneLayouts(twinBuffer, &twinLayouts) == NO_ERROR) &&
+                    !twinLayouts.empty() &&
+                    (size_t(twinLayouts.front().strideInBytes) > second.bytesPerLine)) {
+                second.bytesPerLine = twinLayouts.front().strideInBytes;
+            }
+            void* twinMem = nullptr;
+            if (gbm.lock(twinBuffer, usage, twinBounds, &twinMem) == NO_ERROR) {
+                second.dst = static_cast<uint8_t*>(twinMem);
+                second.firstRow = twinSi->firstRow;
+                second.rows = twinSi->size.height;
+            }
+        }
+
         t2 = monotonicNs();
         raw::toRGBA(frame.data, frame.bytesPerLine, scaler, tone,
-                    static_cast<uint8_t*>(mem), bytesPerLine);
+                    static_cast<uint8_t*>(mem), bytesPerLine, second.dst ? &second : nullptr);
+        if (second.dst) {
+            LOG_ALWAYS_FATAL_IF(gbm.unlock(twin->getBuffer()) != NO_ERROR);
+            const size_t twinIndex = twinSi - mStreams.data();
+            if (twinIndex < 4) {
+                mPerf.streamBuffers[twinIndex]++;   // (its time is in this stream's)
+            }
+        }
+        if (twinOk) {
+            *twinOk = (second.dst != nullptr);
+        }
+        ALOGW_IF(twin && !second.dst, "stream %d: no buffer for the shared rows", twinSi->id);
     } else {
         android_ycbcr ycbcr;
         if (gbm.lockYCbCr(buffer, usage, bounds, &ycbcr) != NO_ERROR) {
@@ -1128,6 +1203,32 @@ void Ef60Camera::fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline
                              std::vector<StreamBuffer>* const outputBuffers,
                              std::vector<DelayedStreamBuffer>* const delayedOutputBuffers,
                              uint64_t* const pixels) const {
+    // the buffer of this request, if any, whose stream's rows are rows of that stream
+    // (not in a still request: the streams are scaled from another frame then)
+    const auto twinOf = [&](const StreamInfo* const si) -> CachedStreamBuffer* {
+        if (stillFrame || (si->format != PixelFormat::RGBA_8888)) {
+            return nullptr;
+        }
+        for (CachedStreamBuffer* const other : csbs) {
+            const StreamInfo* const osi = other ? streamInfoOf(other) : nullptr;
+            if (osi && (osi->rowsOf >= 0) && (&mStreams[osi->rowsOf] == si)) {
+                return other;
+            }
+        }
+        return nullptr;
+    };
+    const auto hasSource = [&](const StreamInfo* const si) {
+        if (stillFrame || (si->rowsOf < 0)) {
+            return false;
+        }
+        for (CachedStreamBuffer* const other : csbs) {
+            if (other && (streamInfoOf(other) == &mStreams[si->rowsOf])) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     for (CachedStreamBuffer* const csb : csbs) {
         LOG_ALWAYS_FATAL_IF(!csb);  // otherwise mNumBuffersInFlight will be hard
 
@@ -1135,6 +1236,9 @@ void Ef60Camera::fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline
         if (!si || (si->still && !stillFrame)) {
             outputBuffers->push_back(csb->finish(false));
             continue;
+        }
+        if (hasSource(si)) {
+            continue;   // filled, and finished, with the buffer of the other stream
         }
         *pixels += uint64_t(si->size.width) * si->size.height;
 
@@ -1165,7 +1269,19 @@ void Ef60Camera::fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline
                                                 csb->getBuffer(), jpegBufferSize));
             });
         } else {
-            outputBuffers->push_back(csb->finish(fillBuffer(csb, *si, scaler, frame, tone)));
+            CachedStreamBuffer* const twin = twinOf(si);
+            const StreamInfo* const twinSi = twin ? streamInfoOf(twin) : nullptr;
+            bool twinOk = false;
+            const bool ok = fillBuffer(csb, *si, scaler, frame, tone, twin, twinSi, &twinOk);
+            outputBuffers->push_back(csb->finish(ok));
+            if (twin) {
+                if (!twinOk) {
+                    // its buffer could not be had together with this one: on its own
+                    twinOk = fillBuffer(twin, *twinSi, twinSi->scaler, frame, tone);
+                }
+                *pixels += uint64_t(twinSi->size.width) * twinSi->size.height;
+                outputBuffers->push_back(twin->finish(twinOk));
+            }
         }
     }
 }
@@ -1447,10 +1563,11 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
             ALOGI("perf   gain %.1fx, white balance %.2f %.2f", gainOf(mGainCode), mWbR, mWbB);
             for (size_t i = 0; (i < 4) && (i < mStreams.size()); ++i) {
                 if (mPerf.streamBuffers[i]) {
-                    ALOGI("perf   stream %zu %ux%u format 0x%x: %u buffers, convert %.1f ms each", i,
+                    ALOGI("perf   stream %zu %ux%u format 0x%x: %u buffers, convert %.1f ms each%s", i,
                           mStreams[i].size.width, mStreams[i].size.height,
                           static_cast<unsigned>(mStreams[i].format), mPerf.streamBuffers[i],
-                          mPerf.streamConvertNs[i] / 1e6f / mPerf.streamBuffers[i]);
+                          mPerf.streamConvertNs[i] / 1e6f / mPerf.streamBuffers[i],
+                          (mStreams[i].rowsOf >= 0) ? " (rows of another stream)" : "");
                 }
             }
             mPerf = Perf();

@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <algorithm>
 #include <vector>
 
 #include "RawImage.h"
@@ -39,6 +40,55 @@ int main() {
         }
         Tone tone;
         tone.set(s.geo.black, 1.7f, 1.0f, 1.3f);
+
+        // RAWIMAGE_BENCH=1: what each step of the colour path costs, for the preview
+        // sizes the camera app uses (roll-off: a made-up mesh, 1.0 in the middle to 2.0
+        // in the corners; matrix: a made-up one with rows summing to 1)
+        if (getenv("RAWIMAGE_BENCH")) {
+            static Mesh mesh;
+            for (int c = 0; c < 4; ++c) {
+                for (int i = 0; i < kMeshWidth * kMeshHeight; ++i) {
+                    const float dx = (i % kMeshWidth) / float(kMeshWidth - 1) - 0.5f;
+                    const float dy = (i / kMeshWidth) / float(kMeshHeight - 1) - 0.5f;
+                    mesh[c][i] = 1.0f + 2.0f * (dx * dx + dy * dy);
+                }
+            }
+            const float matrix[9] = {1.6f, -0.4f, -0.2f, -0.3f, 1.5f, -0.2f, -0.1f, -0.6f, 1.7f};
+            const uint16_t w = (s.geo.width > 2000) ? 1280 : 640, h = (s.geo.width > 2000) ? 960 : 480;
+            const struct { const char* name; bool mesh, ccm; float gain; } steps[] = {
+                {"plain", false, false, 1}, {"matrix", false, true, 1}, {"roll-off", true, false, 1},
+                {"roll-off + matrix", true, true, 1}, {"... + noise 4x", true, true, 4},
+                {"... + noise 8x", true, true, 8},
+            };
+            for (const auto& step : steps) {
+                Tone t2;
+                t2.set(s.geo.black, 1.7f, 1.0f, 1.3f, step.ccm ? matrix : nullptr);
+                t2.setNoise(step.gain);
+                const Scaler scaler(s.geo, w, h, step.mesh ? &mesh : nullptr);
+                const size_t stride = w * 4 + 64;
+                std::vector<uint8_t> rgba(stride * h, 0xA5);
+                std::vector<uint8_t> yPlane(size_t(w) * h), cPlane(size_t(w) * h / 2 + 2);
+                android_ycbcr d;
+                memset(&d, 0, sizeof(d));
+                d.y = yPlane.data();
+                d.ystride = w;
+                d.cstride = w;
+                d.cb = cPlane.data();
+                d.cr = cPlane.data() + 1;
+                d.chroma_step = 2;
+                double best[2] = {1e9, 1e9};
+                for (int i = 0; i < 12; ++i) {
+                    double t = nowMs();
+                    toRGBA(raw.data(), s.bpl, scaler, t2, rgba.data(), stride);
+                    best[0] = std::min(best[0], nowMs() - t);
+                    t = nowMs();
+                    toYCbCr(raw.data(), s.bpl, scaler, t2, d, true);
+                    best[1] = std::min(best[1], nowMs() - t);
+                }
+                fprintf(stderr, "%ux%u %-20s toRGBA %6.2f ms  toYCbCr %6.2f ms (best of 12)\n",
+                        w, h, step.name, best[0], best[1]);
+            }
+        }
 
         for (const auto& z : sizes) {
             if (z.w > s.geo.width || z.h > s.geo.height) continue;

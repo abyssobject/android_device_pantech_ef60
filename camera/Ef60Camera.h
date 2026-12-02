@@ -85,6 +85,10 @@ private:
         bool still;             // JPEG larger than the streaming mode: taken in the still mode
         Rect<uint16_t> size;
         raw::Scaler scaler;     // from the streaming mode's frame (still: from the still mode's)
+        // The rows of this stream are rows of that one (index in mStreams, -1: none),
+        // from firstRow on: filled by that stream's conversion when a request has both.
+        int rowsOf = -1;
+        unsigned firstRow = 0;
     };
 
     // an exposure setting and the first frame it shows in
@@ -100,8 +104,12 @@ private:
     void runAutoExposure(const raw::Stats& stats, const float wbGains[3], uint32_t sequence);
     void runAutoWhiteBalance(const raw::Stats& stats);
     CameraMetadata makeResultMetadata(const Exposure& exposure, const float wbGains[3]);
+    // twin: a buffer of a stream whose rows are rows of this one (or nullptr); *twinOk
+    // says whether it was filled
     bool fillBuffer(CachedStreamBuffer* csb, const StreamInfo& si, const raw::Scaler& scaler,
-                    const CamssPipeline::Frame& frame, const raw::Tone& tone) const;
+                    const CamssPipeline::Frame& frame, const raw::Tone& tone,
+                    CachedStreamBuffer* twin = nullptr, const StreamInfo* twinSi = nullptr,
+                    bool* twinOk = nullptr) const;
     const StreamInfo* streamInfoOf(CachedStreamBuffer* csb) const;
     void fillBuffers(Span<CachedStreamBuffer*> csbs, const CamssPipeline::Frame& frame,
                      bool stillFrame, const raw::Tone& tone, const CameraMetadata& resultMetadata,

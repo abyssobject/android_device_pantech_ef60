@@ -97,6 +97,13 @@ struct Tone {
     int32_t ccm[9];     // x1024; rows R, G, B out
     bool hasCcm = false;
 
+    // The same as the tables, as arithmetic for eight pixels at a time (NEON):
+    // linear = ((8 * v + offset) << 4) * mul / 32768, v the 8-bit value (for green the
+    // sum of the two / 2). arithmetic: the gains are small enough for that.
+    int16_t offset = 0;
+    int16_t mulR = 0, mulG = 0, mulB = 0;
+    bool arithmetic = false;
+
     // Low-pass of the colour (red - green, blue - green, linear) for a noisy picture:
     // a box of 2^chromaBox pixels along the row, and down the rows a first-order
     // filter taking 1 / 2^chromaShift of each new row. chromaBox 0 = none.
@@ -119,14 +126,29 @@ struct Tone {
 // blue and the mean of the two greens).
 struct Scaler {
     Scaler() = default;
+    // cropWidth: not more than this many sensor columns (0: all the aspect ratio allows)
     Scaler(const Geometry& geo, uint16_t outWidth, uint16_t outHeight,
-           const Mesh* mesh = nullptr);
+           const Mesh* mesh = nullptr, uint32_t cropWidth = 0);
     // another roll-off mesh for the same output (nullptr: none)
     void setShading(const Geometry& geo, const Mesh* mesh);
 
+    // Is every row of this output a row of that one - same columns, same sensor rows,
+    // from row *firstRow of that one on? (A 16:9 output and a 4:3 one of the same width
+    // and the same crop width.) One conversion can then fill both: toRGBA().
+    bool sharesRowsOf(const Scaler& other, unsigned* firstRow) const;
+
     uint16_t width = 0;
     uint16_t height = 0;
+    uint32_t cropWidth = 0;             // the part of the sensor frame that is used
+    uint32_t cropHeight = 0;
     std::vector<uint16_t> colR, colB;   // byte offsets inside a line
+    // The same for eight columns at a time (NEON table look-up), where the bytes of
+    // eight output pixels lie within 32 bytes of a line (a reduction below about 3):
+    // the first of those bytes per block of eight columns, and each column's place
+    // among them. gather: this is filled in.
+    std::vector<uint16_t> gatherBase;
+    std::vector<uint8_t> gatherR, gatherB;
+    bool gather = false;
     std::vector<uint16_t> rowR, rowB;   // lines
 
     // lens roll-off for this output (empty: none): the gain of every output column on
@@ -137,8 +159,17 @@ struct Scaler {
     std::vector<uint16_t> shadeWeight;
 };
 
+// a second picture made of rows [firstRow, firstRow + rows) of the one being converted
+struct SharedRows {
+    uint8_t* dst;
+    size_t bytesPerLine;
+    unsigned firstRow;
+    unsigned rows;
+};
+
 void toRGBA(const uint8_t* data, uint32_t bytesPerLine, const Scaler& scaler,
-            const Tone& tone, uint8_t* dst, size_t dstBytesPerLine);
+            const Tone& tone, uint8_t* dst, size_t dstBytesPerLine,
+            const SharedRows* second = nullptr);
 
 // 4:2:0, any chroma_step; BT.601, full range (JFIF: the JPEG path) or narrow range (what a
 // display or a GLES consumer expects of a camera stream: Mesa samples every YUV buffer as
