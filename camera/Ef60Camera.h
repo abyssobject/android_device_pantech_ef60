@@ -116,6 +116,7 @@ private:
     int32_t gainCodeOf(float gain) const;
     const raw::Mesh* rolloff() const;
     const float* ccm() const;
+    void updateIlluminant(bool force);
     const raw::WhitePoints* white() const;
     // the camera light (rear camera only), see Torch.h
     bool torchWanted() const;       // ANDROID_FLASH_MODE_TORCH in the current settings
@@ -190,6 +191,12 @@ private:
     // white balance (gains relative to green)
     float mWbR = 1.0f;
     float mWbB = 1.0f;
+    // the colour calibration in use: blended for a light at mIlluminant between A (0)
+    // and D65 (1) that is mFluorescent (0..1) of the way to TL84, see updateIlluminant()
+    float mIlluminant = 0.5f;
+    float mFluorescent = 0.0f;
+    raw::Mesh mMesh;
+    float mCcm[9];
     bool mAwbPrimed = false;
     uint8_t mAwbState;
 

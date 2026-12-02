@@ -229,12 +229,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
 
 # ---- Camera: AIDL provider HAL on the mainline qcom-camss driver (camera/): rear IMX135 and
-#      front S5K6B2YX as RAW10, debayered on the CPU. Fixed focus, no flash: only the plain
-#      camera features are declared. ----
+#      front S5K6B2YX as RAW10, debayered on the CPU. The rear camera has autofocus (WV560
+#      actuator) and the camera light (PM8941 flash LED, torch mode): the flash-autofocus
+#      feature file declares android.hardware.camera.flash - without it SystemUI offers no
+#      Flashlight tile, whatever the HAL says - and android.hardware.camera.autofocus. ----
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider.ef60
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+    frameworks/native/data/etc/android.hardware.camera.flash-autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.flash-autofocus.xml \
     frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
 
 # ---- Init / fstab / ueventd ----

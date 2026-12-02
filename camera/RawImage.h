@@ -74,12 +74,41 @@ float sharpness(const Geometry& geo, const uint8_t* data, uint32_t bytesPerLine)
 //   sRGB gamma -> 8 bit
 struct Tone {
     static constexpr int kWhite = 4096;
+    // the lowest linear value kept (far below what the black level times any gain
+    // gives): differences of two channels then fit 16 bits
+    static constexpr int kFloor = -8000;
 
-    uint16_t r[256];
-    uint16_t g[256];
-    uint16_t b[256];
+    // Indexed by the high 8 bits of a red or blue pixel, and by the sum of the two
+    // green pixels of a cell. The 8-bit value v stands for v + 0.375 (the two low bits
+    // that are cut off are 1.5 of 4 on average) and the greens are not rounded to one
+    // value first: in a dark picture at high gain the signal is a few units above
+    // black, and a cut of 0.375 that weighs more on the weaker red and blue, plus
+    // 0.25 of rounding up on green, turned the dark edges green and the middle purple
+    // (front camera indoors, p54, 2026-12-02).
+    //
+    // Signed: a pixel below the black level stays negative until the very end. Noise
+    // cut off at zero here has a mean above zero, larger for red and blue with their
+    // larger gains - where there is no light at all the picture came out purple
+    // instead of black (the edges of colour9, 2026-12-02). Not above kWhite: a
+    // saturated pixel is white, whatever the gains.
+    int16_t r[256];
+    int16_t g[511];
+    int16_t b[256];
     int32_t ccm[9];     // x1024; rows R, G, B out
     bool hasCcm = false;
+
+    // Low-pass of the colour (red - green, blue - green, linear) for a noisy picture:
+    // a box of 2^chromaBox pixels along the row, and down the rows a first-order
+    // filter taking 1 / 2^chromaShift of each new row. chromaBox 0 = none.
+    // The three channels of a pixel then carry the same noise - green's, the least -
+    // and what the display's zero and the gamma curve make of noise is the same for
+    // all three: dark grey, not a colour. (As seen after the gamma curve the middle of
+    // a grey ceiling at 16x gain had red/green 0.95 and blue/green 0.92 from this
+    // alone, 1.06 and 1.08 with the low-pass - raw_noise_sim.py, gain2/.)
+    uint8_t chromaBox = 0;
+    uint8_t chromaShift = 0;
+    // ... as the sensor's analogue gain asks for: none below 4x
+    void setNoise(float analogueGain);
 
     // ccm: 9 floats, rows summing to 1, or nullptr for none
     void set(uint8_t black, float gainR, float gainG, float gainB, const float* ccm = nullptr);
@@ -92,6 +121,8 @@ struct Scaler {
     Scaler() = default;
     Scaler(const Geometry& geo, uint16_t outWidth, uint16_t outHeight,
            const Mesh* mesh = nullptr);
+    // another roll-off mesh for the same output (nullptr: none)
+    void setShading(const Geometry& geo, const Mesh* mesh);
 
     uint16_t width = 0;
     uint16_t height = 0;

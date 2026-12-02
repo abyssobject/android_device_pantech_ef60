@@ -62,12 +62,12 @@ struct Ef60Camera::Sensor {
     int32_t stillMaxExposureLines;
     double stillLineTimeNs;
     Span<const Rect<uint16_t>> stillResolutions;    // JPEG sizes taken in that mode
-    // The vendor's colour calibration of the module (ChromatixTables.h), for the light
-    // "TL84" (fluorescent, 4000 K - the middle one of its three): lens roll-off and
-    // colour correction matrix. One light for every scene: there is no estimate of the
-    // light's colour temperature here to choose or blend by.
-    const raw::Mesh* rolloff;
-    const float* ccm;
+    // The vendor's colour calibration of the module (ChromatixTables.h): lens roll-off
+    // meshes (chromatix::Light) and colour correction matrices (chromatix::Matrix) for
+    // its calibration lights, blended by where the white balance sits between them
+    // (updateIlluminant()).
+    const float (*rolloffs)[chromatix::kChannels][raw::kMeshWidth * raw::kMeshHeight];
+    const float (*ccms)[9];
     const raw::WhitePoints* white;  // grey under A, TL84, D50, D65: for the white balance
 };
 
@@ -105,6 +105,9 @@ constexpr float kAwbLeaveBand = 0.08f;
 constexpr float kAwbDamping = 0.15f;
 constexpr float kAwbMaxGain = 4.0f;
 constexpr float kAwbMinGreyFraction = 0.02f;    // of the statistics cells
+// the calibration is blended anew when the light has moved this far (1 = from one
+// calibration light to the next)
+constexpr float kIlluminantStep = 0.1f;
 constexpr int kAwbDefaultWhitePoint = 2;        // D50 (white points: A, TL84, D50, D65)
 
 // Keep below kFatalDeadlineMs of CameraDeviceSession.cpp: a flush waits for the
@@ -209,8 +212,8 @@ const Ef60Camera::Sensor kSensors[] = {
         .stillMaxExposureLines = 3272,
         .stillLineTimeNs = 4572 / 359.68e6 * 1e9,
         .stillResolutions = kRearStillResolutions,
-        .rolloff = &chromatix::k_imx135_rolloff[chromatix::kTL84],
-        .ccm = chromatix::k_imx135_ccm[chromatix::kCcmTL84],
+        .rolloffs = chromatix::k_imx135_rolloff,
+        .ccms = chromatix::k_imx135_ccm,
         .white = &chromatix::k_imx135_white,
     },
     {   // Ef60Camera::kFront: Samsung S5K6B2YX
@@ -231,8 +234,8 @@ const Ef60Camera::Sensor kSensors[] = {
         .focalLength = 1.86f, .aperture = 2.4f,
         .physicalWidth = 2.57f, .physicalHeight = 1.46f,    // 1.34 um pixels
         .resolutions = kFrontResolutions,
-        .rolloff = &chromatix::k_s5k6b2yx_rolloff[chromatix::kTL84],
-        .ccm = chromatix::k_s5k6b2yx_ccm[chromatix::kCcmTL84],
+        .rolloffs = chromatix::k_s5k6b2yx_rolloff,
+        .ccms = chromatix::k_s5k6b2yx_ccm,
         .white = &chromatix::k_s5k6b2yx_white,
     },
 };
@@ -268,7 +271,9 @@ Ef60Camera::Ef60Camera(const Id id)
         , mHasFlash(mSensor.backFacing && torch::present())
         , mLines(mSensor.maxExposureLines / 4)
         , mAeState(ANDROID_CONTROL_AE_STATE_SEARCHING)
-        , mAwbState(ANDROID_CONTROL_AWB_STATE_SEARCHING) {}
+        , mAwbState(ANDROID_CONTROL_AWB_STATE_SEARCHING) {
+    updateIlluminant(true);
+}
 
 Ef60Camera::~Ef60Camera() {
     close();
@@ -401,11 +406,70 @@ void Ef60Camera::close() {
 // The module's colour calibration - not for the colour bars of debug.ef60.camera.pattern,
 // which are there to show what the path after this does to known colours.
 const raw::Mesh* Ef60Camera::rolloff() const {
-    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mSensor.rolloff;
+    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : &mMesh;
 }
 
 const float* Ef60Camera::ccm() const {
-    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mSensor.ccm;
+    return property_get_bool("debug.ef60.camera.pattern", false) ? nullptr : mCcm;
+}
+
+// The calibration for the light the white balance has settled on. The vendor
+// calibrated the roll-off and the colour matrix under three lights - A (2850 K),
+// TL84 (4000 K), D65 - because both change with the light's spectrum; the white
+// balance gains say which light the scene has. A and D65 are lights with a full
+// spectrum, and a lamp, an LED or daylight lies between them: by how warm it is, the
+// place of the gains (their logarithms) along the line from A to D65. TL84 is a
+// three-band fluorescent tube, greenish: its gains lie off that line, red and blue
+// both higher, and only a light off the line on that side gets TL84's tables, by how
+// far it is. (Taken as "the light between A and D65 in warmth" TL84's roll-off left
+// the middle of the front camera's picture red and its edges green in a room lit by
+// something else of that warmth: red/green 0.72..0.87 over the frame, 0.85..0.97
+// with A's table - gain-front-512.raw, 2026-12-02.) Only redone when the light has
+// moved noticeably - the tables of every stream's scaler are rebuilt then.
+void Ef60Camera::updateIlluminant(const bool force) {
+    const raw::WhitePoints& w = *mSensor.white;     // A, TL84, D50, D65
+    const auto along = [&w](const float r, const float b, float* const offR, float* const offB) {
+        const float ax = logf(w[0][0]), ay = logf(w[0][1]);
+        const float dx = logf(w[3][0]) - ax, dy = logf(w[3][1]) - ay;
+        const float px = logf(r) - ax, py = logf(b) - ay;
+        const float s = std::clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+        *offR = px - s * dx;
+        *offB = py - s * dy;
+        return s;
+    };
+    float tlR, tlB, offR, offB;
+    along(w[1][0], w[1][1], &tlR, &tlB);
+    const float pos = along(mWbR, mWbB, &offR, &offB);          // 0 = A, 1 = D65
+    const float tube = std::clamp((offR * tlR + offB * tlB) /
+                                  std::max(tlR * tlR + tlB * tlB, 1e-6f), 0.0f, 1.0f);
+    if (!force && (fabsf(pos - mIlluminant) < kIlluminantStep) &&
+            (fabsf(tube - mFluorescent) < kIlluminantStep)) {
+        return;
+    }
+    mIlluminant = pos;
+    mFluorescent = tube;
+
+    const float wA = (1.0f - tube) * (1.0f - pos), wD = (1.0f - tube) * pos;
+    const auto& meshA = mSensor.rolloffs[chromatix::kA];
+    const auto& meshD = mSensor.rolloffs[chromatix::kD65];
+    const auto& meshT = mSensor.rolloffs[chromatix::kTL84];
+    for (int c = 0; c < chromatix::kChannels; ++c) {
+        for (int i = 0; i < raw::kMeshWidth * raw::kMeshHeight; ++i) {
+            mMesh[c][i] = wA * meshA[c][i] + wD * meshD[c][i] + tube * meshT[c][i];
+        }
+    }
+    const float* const ccmA = mSensor.ccms[chromatix::kCcmA];
+    const float* const ccmD = mSensor.ccms[chromatix::kCcmD65];
+    const float* const ccmT = mSensor.ccms[chromatix::kCcmTL84];
+    for (int i = 0; i < 9; ++i) {
+        mCcm[i] = wA * ccmA[i] + wD * ccmD[i] + tube * ccmT[i];
+    }
+    ALOGI("light %s: gains %.2f %.2f -> A %.2f D65 %.2f TL84 %.2f", mSensor.pipeline.sensorEntity,
+          mWbR, mWbB, wA, wD, tube);
+
+    for (StreamInfo& si : mStreams) {
+        si.scaler.setShading(si.still ? mStillGeometry : mGeometry, rolloff());
+    }
 }
 
 const raw::WhitePoints* Ef60Camera::white() const {
@@ -829,12 +893,20 @@ void Ef60Camera::runAutoWhiteBalance(const raw::Stats& stats) {
         mAwbState = ANDROID_CONTROL_AWB_STATE_INACTIVE;     // the gains stay as they are
         return;
     }
-    if (!stats.colorValid) {
+    if (!stats.colorValid && (mAwbPrimed || !white())) {
         return;     // too dark or clipped all over: nothing to measure
     }
 
     float wantedR, wantedB;
-    if (white()) {
+    if (!stats.colorValid) {
+        // Nothing to measure from the first frame on (a dark room): daylight, not
+        // the gains 1.0 the camera starts with - those are no white balance at all,
+        // and the sensor's green then stays in the picture until something bright
+        // comes into view (front camera at dusk: red/green 0.63, blue/green 0.38 in
+        // the middle of a grey ceiling, colour8, 2026-12-02).
+        wantedR = (*white())[kAwbDefaultWhitePoint][0];
+        wantedB = (*white())[kAwbDefaultWhitePoint][1];
+    } else if (white()) {
         // From what could be grey under a real light (RawImage.h). A frame with too
         // little of that - one colour all over - says nothing about the light: the
         // gains stay, or start at daylight (D50).
@@ -859,6 +931,7 @@ void Ef60Camera::runAutoWhiteBalance(const raw::Stats& stats) {
         mWbR = wantedR;
         mWbB = wantedB;
         mAwbState = ANDROID_CONTROL_AWB_STATE_CONVERGED;
+        updateIlluminant(false);
         return;
     }
 
@@ -873,6 +946,7 @@ void Ef60Camera::runAutoWhiteBalance(const raw::Stats& stats) {
     mWbR += kAwbDamping * (wantedR - mWbR);
     mWbB += kAwbDamping * (wantedB - mWbB);
     mAwbState = ANDROID_CONTROL_AWB_STATE_SEARCHING;
+    updateIlluminant(false);
 }
 
 CameraMetadata Ef60Camera::makeResultMetadata(const Exposure& exposure,
@@ -1172,6 +1246,7 @@ Ef60Camera::processStillRequest(Span<CachedStreamBuffer*> csbs) {
         const float wbGains[3] = {mWbR * wbScale, wbScale, mWbB * wbScale};
         raw::Tone tone;
         tone.set(mStillGeometry.black, wbGains[0], wbGains[1], wbGains[2], ccm());
+        tone.setNoise(gainOf(mGainCode));
         resultMetadata = makeResultMetadata({previewLines, mGainCode, 0}, wbGains);
 
         uint64_t pixels = 0;
@@ -1313,6 +1388,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
     runAutoFocus(frame);
     raw::Tone tone;
     tone.set(mGeometry.black, wbGains[0], wbGains[1], wbGains[2], ccm());
+    tone.setNoise(gainOf(exposure.gainCode));
 
     CameraMetadata resultMetadata = makeResultMetadata(exposure, wbGains);
     const int64_t fillStartNs = monotonicNs();
@@ -1368,6 +1444,7 @@ Ef60Camera::processCaptureRequest(CameraMetadata metadataUpdate,
                   mPerf.fillNs / n / 1e6f, mPerf.fenceNs / n / 1e6f, mPerf.lockNs / n / 1e6f,
                   mPerf.convertNs / n / 1e6f, mPerf.unlockNs / n / 1e6f,
                   mPerf.buffers / n, mPerf.pixels / n / 1e6f);
+            ALOGI("perf   gain %.1fx, white balance %.2f %.2f", gainOf(mGainCode), mWbR, mWbB);
             for (size_t i = 0; (i < 4) && (i < mStreams.size()); ++i) {
                 if (mPerf.streamBuffers[i]) {
                     ALOGI("perf   stream %zu %ux%u format 0x%x: %u buffers, convert %.1f ms each", i,
