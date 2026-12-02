@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -22,9 +23,10 @@
 
 namespace aidl::android::hardware::usb::gadget {
 
+using ::android::base::GetBoolProperty;
 using ::android::base::GetProperty;
+using ::android::base::WaitForPropertyCreation;
 using ::android::base::ReadFileToString;
-using ::android::base::SetProperty;
 using ::android::base::Trim;
 using ::android::base::WriteStringToFile;
 using ::ndk::ScopedAStatus;
@@ -89,7 +91,59 @@ UsbGadget::UsbGadget() {
     mUdc = GetProperty("vendor.usb.controller", GetProperty("sys.usb.controller", "ci_hdrc.0"));
     mCurrentFunctions = readBoundFunctions();
     mApplied = mCurrentFunctions != 0;
-    LOG(INFO) << "udc " << mUdc << ", bound at start: " << describe(mCurrentFunctions);
+    // Debuggable builds: adb before the framework is up (and when it never comes up).
+    mWanted = mCurrentFunctions;
+    if (!mWanted && GetBoolProperty("ro.debuggable", false)) mWanted = GadgetFunction::ADB;
+    LOG(INFO) << "udc " << mUdc << ", bound at start: " << describe(mCurrentFunctions)
+              << ", wanted: " << describe(mWanted);
+    std::thread([this] { monitor(); }).detach();
+}
+
+// This HAL is the only owner of the gadget (sys.usb.configfs=2: the init.usb.configfs.rc
+// actions do not run). Until 2026-12-03 init owned it too (configfs=1): every time adbd
+// reported its FunctionFS ready, init linked ffs.adb and wrote the UDC name, also in the
+// middle of a function switch made here - 1354 failed init commands in the logs, and a
+// switch could end with nothing bound (phone gone from the host at the adb -> mtp+adb
+// switch of 2026-12-03 07:16:23, no gadget until a restart).
+//
+// What init did have right: the kernel unbinds the whole gadget when a FunctionFS instance
+// is closed (adbd restarted or stopped), and somebody has to bind it again once the
+// descriptors are back. That is done here, driven by the property adbd sets - an event,
+// not a timer (the same job as MonitorFfs in the AOSP reference HAL).
+void UsbGadget::monitor() {
+    constexpr char kReady[] = "sys.usb.ffs.ready";
+    WaitForPropertyCreation(kReady);
+    const prop_info* pi = __system_property_find(kReady);
+    if (!pi) {
+        LOG(ERROR) << kReady << " not found, no rebind after an adbd restart";
+        return;
+    }
+    uint32_t serial = 0;
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            rebindIfUnbound();
+        }
+        __system_property_wait(pi, serial, &serial, nullptr);
+    }
+}
+
+void UsbGadget::rebindIfUnbound() {
+    if (!mWanted || readBoundFunctions() != 0) return;
+    if ((mWanted & GadgetFunction::ADB) && !ffsReady("adb")) return;
+    LOG(INFO) << "gadget not bound, wanted " << describe(mWanted) << ": binding";
+    unbind();
+    if (bind(mWanted, 3000)) {
+        mCurrentFunctions = mWanted;
+        mApplied = true;
+        return;
+    }
+    unbind();
+    if ((mWanted & GadgetFunction::ADB) && mWanted != GadgetFunction::ADB &&
+        bind(GadgetFunction::ADB, 3000)) {
+        LOG(WARNING) << "bound adb only";
+        mCurrentFunctions = GadgetFunction::ADB;
+    }
 }
 
 int64_t UsbGadget::readBoundFunctions() {
@@ -127,9 +181,8 @@ bool UsbGadget::bind(int64_t functions, int64_t timeoutMs) {
     if (timeoutMs <= 0) timeoutMs = 2000;
 
     if (functions & GadgetFunction::ADB) {
-        // adbd owns /dev/usb-ffs/adb; make sure it runs (init starts it only for its own
-        // sys.usb.config=adb setup).
-        if (GetProperty("init.svc.adbd", "") != "running") SetProperty("ctl.start", "adbd");
+        // adbd owns /dev/usb-ffs/adb. It is started by init (debuggable builds, at boot) or
+        // by the framework's adb service; a vendor process may not start it.
         if (!waitFor("adb", timeoutMs)) {
             LOG(ERROR) << "adb: FunctionFS not ready";
             return false;
@@ -197,9 +250,11 @@ ScopedAStatus UsbGadget::setCurrentUsbFunctions(int64_t functions,
         // Already bound like that (e.g. "adb" set up by init before the framework started):
         // do not drop the connection for nothing.
         mCurrentFunctions = functions;
+        mWanted = functions;
         mApplied = true;
     } else {
         mCurrentFunctions = functions;
+        mWanted = functions;
         mApplied = false;
         if (!unbind()) {
             status = Status::ERROR;
@@ -216,6 +271,8 @@ ScopedAStatus UsbGadget::setCurrentUsbFunctions(int64_t functions,
                 LOG(WARNING) << "fell back to adb only";
                 mCurrentFunctions = GadgetFunction::ADB;
             }
+            // Nothing bound (adbd still writing its descriptors again after the unbind):
+            // monitor() binds what is wanted as soon as adbd reports ready.
         }
     }
 

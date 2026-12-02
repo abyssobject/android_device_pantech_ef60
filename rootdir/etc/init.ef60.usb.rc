@@ -38,23 +38,15 @@ on early-boot
     chown system shell /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
     chmod 0664 /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
     setprop sys.usb.mtp.device_type 3
-    # configfs=1: init (init.usb.configfs.rc) binds the functions itself, so ADB works before
-    # system_server is up (bring-up; the gadget HAL path is configfs=2)
-    setprop sys.usb.configfs 1
+    # configfs=2: the USB gadget HAL is the only one that links functions and binds the UDC
+    # (init.usb.configfs.rc acts on configfs=1 only). With 1, init and the HAL both drove
+    # this gadget and a function switch could end with nothing bound (2026-12-03 07:16).
+    # The HAL binds adb by itself on debuggable builds, before system_server is up.
+    setprop sys.usb.configfs 2
     setprop sys.usb.controller ci_hdrc.0
     setprop vendor.usb.controller ci_hdrc.0
 
 # bring-up: ADB as early as possible on debuggable builds (runs after init.usb.rc's boot action)
 on boot && property:ro.debuggable=1
-    # persist.sys.usb.config=adb comes from the system properties of debuggable builds
-    # (device.mk): it is a system property, which vendor_init may not set.
-    setprop sys.usb.config adb
-
-on property:sys.usb.config=adb && property:sys.usb.configfs=1
-    write /config/usb_gadget/g1/idProduct 0x4ee7
-
-on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
-    write /config/usb_gadget/g1/idProduct 0x4ee2
-
-on property:sys.usb.config=mtp && property:sys.usb.configfs=1
-    write /config/usb_gadget/g1/idProduct 0x4ee1
+    # adbd writes its FunctionFS descriptors and sets sys.usb.ffs.ready; the gadget HAL binds.
+    start adbd

@@ -37,10 +37,14 @@ class UsbGadget : public BnUsbGadget {
     int64_t readBoundFunctions();
     bool unbind();
     bool bind(int64_t functions, int64_t timeoutMs);
+    // Binds mWanted again when the kernel has unbound the gadget (FunctionFS closed).
+    void monitor();
+    void rebindIfUnbound();
 
     std::mutex mLock;
     std::string mUdc;
     int64_t mCurrentFunctions = 0;
+    int64_t mWanted = 0;  // what should be bound whenever the FunctionFS side is ready
     bool mApplied = false;
 };
 
