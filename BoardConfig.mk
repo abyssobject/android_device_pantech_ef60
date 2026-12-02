@@ -40,6 +40,10 @@ BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
 # sync_state and the GPU then starts on a never-collapsed oxili GDSC and the SoC resets (11-30)
 BOARD_KERNEL_CMDLINE += fw_devlink.sync_state=timeout
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
+# The kernel offers "deep" (secondary cores offline, kernel 5d1eaaea7) next to s2idle and would
+# make it the default by itself. s2idle stays the default until deep has been through the same
+# tests (cable wake-up, long standby); deep is selected in /sys/power/mem_sleep for experiments.
+BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle
 # SELinux is enforcing since 2026-11-29 (four RAM boot trials without the permissive argument:
 # docs/PROJECT_STATUS.md). For a bring-up experiment add androidboot.selinux=permissive to a
 # test boot image (scripts/mk_diag_boot.sh), not here.
