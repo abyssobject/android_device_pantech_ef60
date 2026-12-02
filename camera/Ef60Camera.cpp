@@ -118,6 +118,8 @@ constexpr int kFrameTimeoutMs = 500;
 constexpr int kCaptureAttempts = 2;
 constexpr useconds_t kRestartPauseUs = 150000;  // rails and reset settle before the next power-up
 constexpr unsigned kFenceTimeoutMs = 100;
+// buffers up to this size stay mapped (CachedStreamBuffer::keepMapped())
+constexpr uint32_t kKeepMappedPixels = 1920 * 1088;
 constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many requests
 
 // Still mode (a JPEG larger than the streaming mode): two V4L2 buffers of
@@ -1150,6 +1152,7 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
             }
             void* twinMem = nullptr;
             if (gbm.lock(twinBuffer, usage, twinBounds, &twinMem) == NO_ERROR) {
+                twin->keepMapped(twinSi->size.width, twinSi->size.height);
                 second.dst = static_cast<uint8_t*>(twinMem);
                 second.firstRow = twinSi->firstRow;
                 second.rows = twinSi->size.height;
@@ -1180,6 +1183,10 @@ bool Ef60Camera::fillBuffer(CachedStreamBuffer* const csb, const StreamInfo& si,
     }
     const int64_t t3 = monotonicNs();
 
+    // (not the buffers of a still picture: few, large, used once in a while)
+    if (si.size.width * si.size.height <= kKeepMappedPixels) {
+        csb->keepMapped(si.size.width, si.size.height);
+    }
     LOG_ALWAYS_FATAL_IF(gbm.unlock(buffer) != NO_ERROR);
     const int64_t t4 = monotonicNs();
     mPerf.fenceNs += t1 - t0;

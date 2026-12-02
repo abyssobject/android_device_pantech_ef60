@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <inttypes.h>
 
+#include <aidl/android/hardware/graphics/common/BufferUsage.h>
 #include <aidlcommonsupport/NativeHandle.h>
 #include <sync/sync.h>
 #include <ui/GraphicBufferMapper.h>
@@ -110,7 +111,8 @@ CachedStreamBuffer::CachedStreamBuffer(CachedStreamBuffer&& rhs) noexcept
         , mBufferId(std::exchange(rhs.mBufferId, 0))
         , mAcquireFence(std::exchange(rhs.mAcquireFence, {}))
         , mStreamId(std::exchange(rhs.mStreamId, -1))
-        , mProcessed(std::exchange(rhs.mProcessed, true)) {
+        , mProcessed(std::exchange(rhs.mProcessed, true))
+        , mMapped(std::exchange(rhs.mMapped, false)) {
     LOG_ALWAYS_FATAL_IF(!mBuffer);
     LOG_ALWAYS_FATAL_IF(!mBufferId);
     LOG_ALWAYS_FATAL_IF(mStreamId < 0);
@@ -120,8 +122,22 @@ CachedStreamBuffer::~CachedStreamBuffer() {
     LOG_ALWAYS_FATAL_IF(!mProcessed);
     if (mStreamId >= 0) {
         LOG_ALWAYS_FATAL_IF(!mBuffer);
+        if (mMapped) {
+            GraphicBufferMapper::get().unlock(mBuffer);
+        }
         LOG_ALWAYS_FATAL_IF(GraphicBufferMapper::get().freeBuffer(mBuffer) != NO_ERROR);
     }
+}
+
+void CachedStreamBuffer::keepMapped(const uint32_t width, const uint32_t height) {
+    if (mMapped) {
+        return;
+    }
+    void* mem = nullptr;
+    mMapped = (GraphicBufferMapper::get().lock(
+                   mBuffer, static_cast<uint32_t>(
+                       aidl::android::hardware::graphics::common::BufferUsage::CPU_WRITE_OFTEN),
+                   ::android::Rect(width, height), &mem) == NO_ERROR);
 }
 
 void CachedStreamBuffer::importAcquireFence(const NativeHandle& fence) {

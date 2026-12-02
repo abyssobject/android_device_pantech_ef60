@@ -40,6 +40,13 @@ struct CachedStreamBuffer {
     int64_t getBufferId() const { return mBufferId; }
     const native_handle_t* getBuffer() const { return mBuffer; }
 
+    // Keeps the buffer mapped until it leaves the cache. To be called while the buffer
+    // is locked: one more lock, given back in the destructor. minigbm unmaps a buffer
+    // with its last unlock, and a new mapping takes a page fault for every page that
+    // is written (msm_gem_fault(): 900 for a 1280x720 RGBA buffer); in a recording
+    // that was a third of the conversion threads' time (p56-recperf-report).
+    void keepMapped(uint32_t width, uint32_t height);
+
     void importAcquireFence(const NativeHandle& fence);
     bool waitAcquireFence(unsigned timeoutMs);
 
@@ -58,6 +65,7 @@ private:
     base::unique_fd mAcquireFence;
     int32_t mStreamId;
     bool mProcessed = false;
+    bool mMapped = false;
 
     CachedStreamBuffer(const CachedStreamBuffer&) = delete;
     CachedStreamBuffer& operator=(const CachedStreamBuffer&) = delete;

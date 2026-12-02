@@ -227,7 +227,7 @@ class Rows {
             : mData(data), mBytesPerLine(bytesPerLine), mScaler(scaler), mTone(tone)
             , mWidth(scaler.width), mShaded(!scaler.shadeCols.empty())
             , mLinear(3 * size_t(scaler.width)), mShade(mShaded ? 3 * size_t(scaler.width) : 0)
-            , mChroma(tone.chromaBox ? 3 * size_t(scaler.width) : 0)
+            , mChroma(tone.chromaBox ? 2 * size_t(scaler.width) : 0)
             , mDiff(tone.chromaBox ? size_t(scaler.width) + (size_t(1) << tone.chromaBox) : 0) {}
 
     const int16_t* r() const { return mLinear.data(); }
@@ -335,10 +335,10 @@ class Rows {
     }
 
     // Tone::chromaBox, chromaShift: red and blue become green plus the low-passed
-    // difference. Sums of a box are kept as they are (no division until the end), and
-    // the three steps are loops of their own so that the compiler can make vector
-    // code of the first and the last (one loop with a 64-bit product in it took as
-    // long as the rest of the conversion: 17 -> 33 ms for 1280x960, colour10).
+    // difference: a box along the row (sums kept as they are, no division until the
+    // end), then a recursive filter down the rows. Eight pixels at a time; with the
+    // box as a running sum, one pixel after the other, this step was 38 % of the
+    // HAL's time in a recording at 8x gain (p56-recperf-report, 2026-12-02).
     EF60_STEP void smooth() {
         const int width = int(mWidth);
         const int boxShift = mTone.chromaBox;
@@ -347,7 +347,6 @@ class Rows {
         const int shift = mTone.chromaShift;
         const int16_t* const lg = mLinear.data() + mWidth;
         int16_t* const diff = mDiff.data() + half;      // [-half, width + half)
-        int32_t* const sums = mChroma.data() + 2 * mWidth;
         for (int c = 0; c < 2; ++c) {
             int16_t* const l = mLinear.data() + (c ? 2 * mWidth : 0);
             int32_t* const state = mChroma.data() + (c ? mWidth : 0);
@@ -359,23 +358,51 @@ class Rows {
                 diff[-i] = diff[0];
                 diff[width - 1 + i] = diff[width - 1];
             }
-            int32_t sum = 0;
-            for (int i = -half; i < half; ++i) {
-                sum += diff[i];
-            }
-            for (int x = 0; x < width; ++x) {
-                sums[x] = sum;
-                sum += diff[x + half] - diff[x - half];
-            }
-            if (mPrimed) {
-                for (int x = 0; x < width; ++x) {
-                    state[x] += (sums[x] - state[x]) >> shift;
+            int x = 0;
+#if defined(__ARM_NEON)
+            if (box == 4 || box == 8) {
+                const int32x4_t down = vdupq_n_s32(-shift);
+                const int32x4_t mean = vdupq_n_s32(-boxShift);
+                const int16x8_t floor = vdupq_n_s16(Tone::kFloor);
+                const int16x8_t white = vdupq_n_s16(Tone::kWhite);
+                for (; x + 8 <= width; x += 8) {
+                    const int16_t* const d = diff + x - half;
+                    // pairs stay within 16 bits (a difference is at most 12096)
+                    const int16x8_t p0 = vaddq_s16(vld1q_s16(d), vld1q_s16(d + 1));
+                    const int16x8_t p1 = vaddq_s16(vld1q_s16(d + 2), vld1q_s16(d + 3));
+                    int32x4_t lo = vaddl_s16(vget_low_s16(p0), vget_low_s16(p1));
+                    int32x4_t hi = vaddl_s16(vget_high_s16(p0), vget_high_s16(p1));
+                    if (box == 8) {
+                        const int16x8_t p2 = vaddq_s16(vld1q_s16(d + 4), vld1q_s16(d + 5));
+                        const int16x8_t p3 = vaddq_s16(vld1q_s16(d + 6), vld1q_s16(d + 7));
+                        lo = vaddq_s32(lo, vaddl_s16(vget_low_s16(p2), vget_low_s16(p3)));
+                        hi = vaddq_s32(hi, vaddl_s16(vget_high_s16(p2), vget_high_s16(p3)));
+                    }
+                    if (mPrimed) {
+                        const int32x4_t s0 = vld1q_s32(state + x);
+                        const int32x4_t s1 = vld1q_s32(state + x + 4);
+                        lo = vaddq_s32(s0, vshlq_s32(vsubq_s32(lo, s0), down));
+                        hi = vaddq_s32(s1, vshlq_s32(vsubq_s32(hi, s1), down));
+                    }
+                    vst1q_s32(state + x, lo);
+                    vst1q_s32(state + x + 4, hi);
+                    const int16x8_t m = vcombine_s16(vqmovn_s32(vshlq_s32(lo, mean)),
+                                                     vqmovn_s32(vshlq_s32(hi, mean)));
+                    const int16x8_t v = vqaddq_s16(vld1q_s16(lg + x), m);
+                    vst1q_s16(l + x, vminq_s16(vmaxq_s16(v, floor), white));
                 }
-            } else {
-                memcpy(state, sums, sizeof(int32_t) * mWidth);
             }
-            for (int x = 0; x < width; ++x) {
-                const int32_t v = lg[x] + (state[x] >> boxShift);
+#endif
+            for (; x < width; ++x) {
+                int32_t sum = 0;
+                for (int i = -half; i < half; ++i) {
+                    sum += diff[x + i];
+                }
+                if (mPrimed) {
+                    sum = state[x] + ((sum - state[x]) >> shift);
+                }
+                state[x] = sum;
+                const int32_t v = lg[x] + (sum >> boxShift);
                 l[x] = int16_t(std::min(std::max(v, int32_t(Tone::kFloor)), int32_t(Tone::kWhite)));
             }
         }
@@ -390,7 +417,7 @@ class Rows {
     const bool mShaded;
     std::vector<int16_t> mLinear;       // R, G, B rows
     std::vector<uint16_t> mShade;
-    std::vector<int32_t> mChroma;       // state R-G, state B-G (box sums), box sums of a row
+    std::vector<int32_t> mChroma;       // state R-G, state B-G (box sums)
     std::vector<int16_t> mDiff;         // R-G or B-G of a row, continued at both ends
     bool mPrimed = false;
 };
