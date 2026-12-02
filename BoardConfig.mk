@@ -43,9 +43,14 @@ BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # System sleep is "deep" with the RPM told (kernel 295df4bb6): the secondary cores go offline, the
 # last core and the L2 take their "pc" SPM sequences, the vMPM is handed to the RPM, which then
 # applies the sleep set and reaches vdd_min (qcom_stats vmin counts; 0 before). deep_l2=2 selects
-# that, deep_wake_s=0 leaves the MPM timer out (alarms come from the PMIC RTC through the MPM).
+# that. Alarms come from the PMIC RTC through the MPM; deep_wake_s=900 adds an MPM timer as a safety
+# net (a sleep never lasts longer than 15 minutes) for as long as the wake-up by power key, cable and
+# incoming call has not been seen by a person - 0 leaves the timer out.
 # Back to the former behaviour at run time: echo s2idle > /sys/power/mem_sleep.
-BOARD_KERNEL_CMDLINE += mem_sleep_default=deep cpuidle_qcom_spm.deep_l2=2 cpuidle_qcom_spm.deep_wake_s=0
+# 12-03 07:15: with deep as the default the phone left USB after a reboot and did not come back
+# until it was restarted by hand. s2idle is the default again; deep (with the RPM, 15 min safety
+# timer) is chosen at run time for tests: echo deep > /sys/power/mem_sleep.
+BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle cpuidle_qcom_spm.deep_l2=2 cpuidle_qcom_spm.deep_wake_s=900
 # SELinux is enforcing since 2026-11-29 (four RAM boot trials without the permissive argument:
 # docs/PROJECT_STATUS.md). For a bring-up experiment add androidboot.selinux=permissive to a
 # test boot image (scripts/mk_diag_boot.sh), not here.

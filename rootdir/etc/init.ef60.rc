@@ -200,3 +200,10 @@ on property:sys.boot_completed=1 && property:persist.vendor.ef60.modem=1
     start rmtfs
     start vendor.radio-ef60
     start vendor.gnss-ef60
+
+# Reboot and power off: no system sleep from here on. "adb reboot" takes no wake lock, and adbd -
+# with it the USB wake-up source - goes away early in the shutdown. With the deep sleep (RPM
+# assisted: only the PMIC RTC, the power key and the cable end it) a suspend in the middle of
+# the shutdown leaves the phone asleep with nothing left that would wake it.
+on shutdown
+    write /sys/power/wake_lock ef60-shutdown
