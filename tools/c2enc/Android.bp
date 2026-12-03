@@ -2,6 +2,6 @@
 cc_binary {
     name: "ef60_c2enc",
     srcs: ["c2enc.cpp"],
-    shared_libs: ["libmediandk"],
+    shared_libs: ["libmediandk", "libnativewindow"],
     cflags: ["-Wall", "-Werror"],
 }

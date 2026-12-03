@@ -9,9 +9,14 @@
  * The pattern is the one of tools/v4l2enc (its host build writes the same frames as I420, for a
  * PSNR comparison on the PC). C2ENC_COLOR: the input color format to ask for (default 19,
  * YUV420Planar; 21 = YUV420SemiPlanar).
+ * C2ENC_SURFACE=1: input through the encoder's input Surface instead (the path of screen and
+ * camera recording): gray RGBA frames of the same luma pattern, posted at the frame rate.
+ * C2ENC_SYNC_AT=<n>: ask for a key frame before input frame n ("request-sync").
+ * C2ENC_RATE_AT=<n>:<bit rate>: change the bit rate before input frame n ("video-bitrate").
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <android/native_window.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
@@ -21,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <vector>
 
@@ -74,6 +80,22 @@ static size_t fill(uint8_t* dst, size_t cap, const std::vector<uint8_t>& f, unsi
     return need;
 }
 
+/* frame n as gray RGBA into the locked window buffer (luma of the pattern, square included) */
+static bool post_rgba(ANativeWindow* win, unsigned width, unsigned height, unsigned n) {
+    ANativeWindow_Buffer b;
+    if (ANativeWindow_lock(win, &b, nullptr) != 0) return false;
+    const unsigned bx = (n * 6) % (width - 64), by = (n * 3) % (height - 64);
+    for (unsigned r = 0; r < height && r < (unsigned)b.height; r++) {
+        uint32_t* row = (uint32_t*)((uint8_t*)b.bits + (size_t)r * b.stride * 4);
+        for (unsigned c = 0; c < width && c < (unsigned)b.width; c++) {
+            uint32_t y = (c + r + 4 * n) & 0xff;
+            if (r >= by && r < by + 64 && c >= bx && c < bx + 64) y = 235;
+            row[c] = 0xff000000u | (y << 16) | (y << 8) | y;
+        }
+    }
+    return ANativeWindow_unlockAndPost(win) == 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 9) {
         printf("usage: c2enc <codec name> <mime> <width> <height> <frames> <fps> <bit rate> <out> [frame list]\n");
@@ -84,6 +106,11 @@ int main(int argc, char** argv) {
     const unsigned width = atoi(argv[3]), height = atoi(argv[4]);
     const int frames = atoi(argv[5]), fps = atoi(argv[6]), bitrate = atoi(argv[7]);
     int color = getenv("C2ENC_COLOR") ? atoi(getenv("C2ENC_COLOR")) : 19;
+    const int surface = getenv("C2ENC_SURFACE") && atoi(getenv("C2ENC_SURFACE"));
+    const int sync_at = getenv("C2ENC_SYNC_AT") ? atoi(getenv("C2ENC_SYNC_AT")) : -1;
+    int rate_at = -1, rate_new = 0;
+    if (getenv("C2ENC_RATE_AT") && sscanf(getenv("C2ENC_RATE_AT"), "%d:%d", &rate_at, &rate_new) != 2) rate_at = -1;
+    if (surface) color = 0x7f000789; /* COLOR_FormatSurface */
 
     if (width < 96 || height < 96 || frames < 1 || fps < 1) {
         printf("RESULT C2ENC bad arguments\n");
@@ -127,7 +154,17 @@ int main(int argc, char** argv) {
         printf("RESULT C2ENC configure failed (%d)\n", (int)st);
         return 1;
     }
-    printf("configured\n");
+    ANativeWindow* win = nullptr;
+    if (surface) {
+        st = AMediaCodec_createInputSurface(codec, &win);
+        if (st != AMEDIA_OK || !win) {
+            printf("RESULT C2ENC no input surface (%d)\n", (int)st);
+            AMediaCodec_delete(codec);
+            return 1;
+        }
+        ANativeWindow_setBuffersGeometry(win, width, height, 1 /* RGBA_8888 */);
+    }
+    printf("configured%s\n", surface ? ", input surface" : "");
     st = AMediaCodec_start(codec);
     if (st != AMEDIA_OK) {
         printf("RESULT C2ENC start failed (%d)\n", (int)st);
@@ -142,13 +179,27 @@ int main(int argc, char** argv) {
         if (AMediaFormat_getInt32(in, AMEDIAFORMAT_KEY_SLICE_HEIGHT, &v) && v >= (int32_t)height) slice = v;
         AMediaFormat_delete(in);
     }
-    if (color != 19 && color != 21) {
+    if (!surface && color != 19 && color != 21) {
         printf("RESULT C2ENC input color format %d is not one this tool writes\n", color);
         AMediaCodec_stop(codec);
         AMediaCodec_delete(codec);
         return 1;
     }
-    printf("codec: %s, input color %d stride %d slice %d\n", name, color, stride, slice);
+    printf("codec: %s, input color 0x%x stride %d slice %d\n", name, color, stride, slice);
+    /* dynamic parameters, applied right before input frame n goes in */
+    auto params = [&](int n) {
+        if (n != sync_at && n != rate_at) return;
+        AMediaFormat* p = AMediaFormat_new();
+        if (n == sync_at) AMediaFormat_setInt32(p, "request-sync", 0);
+        if (n == rate_at) AMediaFormat_setInt32(p, "video-bitrate", rate_new);
+        media_status_t r = AMediaCodec_setParameters(codec, p);
+        printf("parameters before frame %d:%s%s -> %d\n", n, n == sync_at ? " request-sync" : "",
+               n == rate_at ? " video-bitrate" : "", (int)r);
+        AMediaFormat_delete(p);
+    };
+    std::vector<int> key_at;
+    long long bytes_a = 0, bytes_b = 0; /* coded bytes before / from the bit rate change */
+    int n_a = 0, n_b = 0;
 
     std::vector<uint8_t> frame((size_t)width * height * 3 / 2);
     int n_in = 0, n_out = 0, keys = 0, in_eos = 0, out_eos = 0;
@@ -157,7 +208,24 @@ int main(int argc, char** argv) {
     long first = -1, deadline = t0 + 120000;
 
     while (!out_eos && now_ms() < deadline) {
-        if (!in_eos) {
+        if (surface && !in_eos) {
+            if (n_in < frames) {
+                if (now_ms() - t0 >= (long)n_in * 1000 / fps) {
+                    params(n_in);
+                    if (!post_rgba(win, width, height, n_in)) {
+                        printf("RESULT C2ENC cannot post frame %d to the input surface\n", n_in);
+                        AMediaCodec_stop(codec);
+                        AMediaCodec_delete(codec);
+                        return 1;
+                    }
+                    n_in++;
+                }
+            } else {
+                AMediaCodec_signalEndOfInputStream(codec);
+                in_eos = 1;
+            }
+        }
+        if (!surface && !in_eos) {
             ssize_t i = AMediaCodec_dequeueInputBuffer(codec, 5000);
             if (i >= 0) {
                 size_t cap = 0;
@@ -173,6 +241,7 @@ int main(int argc, char** argv) {
                         AMediaCodec_delete(codec);
                         return 1;
                     }
+                    params(n_in);
                     AMediaCodec_queueInputBuffer(codec, i, 0, len, pts, 0);
                     n_in++;
                 } else {
@@ -197,6 +266,9 @@ int main(int argc, char** argv) {
                     if (first < 0) first = now_ms() - t0;
                     if (list) fprintf(list, "%d %d %lld\n", info.size, key, (long long)info.presentationTimeUs);
                     bytes += info.size;
+                    if (key) key_at.push_back(n_out);
+                    if (rate_at >= 0 && n_out >= rate_at) { bytes_b += info.size; n_b++; }
+                    else { bytes_a += info.size; n_a++; }
                     keys += key;
                     n_out++;
                 }
@@ -217,6 +289,12 @@ int main(int argc, char** argv) {
     printf("frames in %d, coded %d (%d key), %lld bytes + %lld config in %ld ms (%.1f fps), first after %ld ms, %lld kbit/s\n",
            n_in, n_out, keys, bytes, csd, ms, ms ? n_out * 1000.0 / ms : 0.0, first,
            n_out ? bytes * 8 * fps / n_out / 1000 : 0);
+    printf("key frames at:");
+    for (int k : key_at) printf(" %d", k);
+    printf("\n");
+    if (rate_at >= 0 && n_a && n_b)
+        printf("bit rate before frame %d: %lld kbit/s (%d frames), from it: %lld kbit/s (%d frames)\n", rate_at,
+               bytes_a * 8 * fps / n_a / 1000, n_a, bytes_b * 8 * fps / n_b / 1000, n_b);
     printf("RESULT C2ENC in=%d coded=%d eos=%d\n", n_in, n_out, out_eos);
     return n_out > 0 && out_eos ? 0 : 1;
 }
