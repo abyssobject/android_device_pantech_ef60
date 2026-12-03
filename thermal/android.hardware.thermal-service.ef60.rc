@@ -1,0 +1,4 @@
+service vendor.thermal-ef60 /vendor/bin/hw/android.hardware.thermal-service.ef60
+    class hal
+    user system
+    group system

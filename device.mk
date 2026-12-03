@@ -177,6 +177,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default
 
+# ---- Thermal (temperatures of the tsens zones; the kernel does the limiting) ----
+PRODUCT_PACKAGES += \
+    android.hardware.thermal-service.ef60
+
 # ---- Lights (backlight only, /sys/class/backlight) ----
 PRODUCT_PACKAGES += \
     android.hardware.light-service.ef60

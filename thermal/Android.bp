@@ -1,0 +1,18 @@
+// Thermal HAL for ef60 (mainline kernel): reports the tsens zones of /sys/class/thermal.
+cc_binary {
+    name: "android.hardware.thermal-service.ef60",
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.thermal-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.thermal-service.ef60.xml"],
+    vendor: true,
+    srcs: [
+        "Thermal.cpp",
+        "service.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+        "android.hardware.thermal-V3-ndk",
+    ],
+}
