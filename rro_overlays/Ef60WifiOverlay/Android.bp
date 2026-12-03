@@ -1,0 +1,10 @@
+// Wi-Fi module resource overlay for the Pantech ef60 (WCN3680, mainline wcn36xx).
+// The Wi-Fi service reads its configuration from the Wi-Fi module's own resource package
+// (com.android.wifi.resources), not from framework-res, so a framework overlay has no effect.
+
+runtime_resource_overlay {
+    name: "Ef60WifiOverlay",
+    resource_dirs: ["res"],
+    vendor: true,
+    sdk_version: "current",
+}

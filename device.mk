@@ -185,13 +185,17 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     hostapd \
     libwpa_client \
-    wpa_supplicant
+    wpa_supplicant \
+    Ef60WifiOverlay
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
     $(LOCAL_PATH)/configs/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf \
     $(LOCAL_PATH)/configs/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
+# Default regulatory country until telephony reports one: the IM-A900S/K/L are Korean-market
+# models. With country 00 every 5 GHz channel is passive-scan only.
 PRODUCT_VENDOR_PROPERTIES += \
-    wifi.interface=wlan0
+    wifi.interface=wlan0 \
+    ro.boot.wificountrycode=KR
 
 # ---- Modem support daemons (mainline remoteproc/QRTR) ----
 PRODUCT_PACKAGES += \

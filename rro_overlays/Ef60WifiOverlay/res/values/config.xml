@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pantech ef60 Wi-Fi module overlay (WCN3680, mainline wcn36xx) -->
+<resources>
+    <!-- The chip has a 5 GHz radio (802.11a/n/ac). -->
+    <bool name="config_wifi5ghzSupport">true</bool>
+
+    <!-- Scheduled (PNO) scan: with the screen off and no connection the framework scans only
+         through nl80211 scheduled scans. The kernel driver provides them (wcn36xx: repeated
+         offloaded scans with match-set filtering). Without this the phone never connects or
+         reconnects while the screen is off. -->
+    <bool name="config_wifi_background_scan_support">true</bool>
+</resources>
