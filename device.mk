@@ -125,8 +125,22 @@ PRODUCT_COPY_FILES += \
 
 # ---- Bring-up diagnostics ----
 PRODUCT_PACKAGES += ef60-btaddr ef60-chargerd ef60-timekeepd
-# Radio HAL (modem QMI over QMUX); only runs with persist.vendor.ef60.modem=1, see init.ef60.rc
+# Radio HAL (modem QMI over QMUX). Started with the modem at boot unless
+# persist.vendor.ef60.modem is set to 0, see init.ef60.rc.
 PRODUCT_PACKAGES += android.hardware.radio-service.ef60
+
+# Without the telephony features the framework creates no Phone at all: no "phone" service,
+# nothing asks the HAL for the baseband version or the SIM state (Settings: baseband "unknown").
+# GSM/WCDMA/LTE through the QMI HAL; no IMS and no CDMA interface is implemented, so those
+# features are not declared.
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.telephony.gsm.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.gsm.xml
+
+# persist.vendor.ef60.modem: default on (a stored value wins). Preferred network type until the
+# user chooses one: 9 = LTE/GSM/WCDMA.
+PRODUCT_VENDOR_PROPERTIES += \
+    persist.vendor.ef60.modem=1 \
+    ro.telephony.default_network=9
 # GNSS HAL on the modem's location engine (QMI LOC over QRTR); runs with the modem
 PRODUCT_PACKAGES += android.hardware.gnss-service.ef60
 PRODUCT_COPY_FILES += \

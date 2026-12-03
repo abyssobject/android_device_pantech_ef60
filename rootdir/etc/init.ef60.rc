@@ -192,9 +192,11 @@ service ef60-timekeepd /vendor/bin/ef60-timekeepd
 on boot
     write /sys/bus/platform/drivers/qcom-venus/bind fdc00000.video-codec
 
-# Modem (docs/MODEM.md in the project tree). Off unless persist.vendor.ef60.modem=1: the radio
-# HAL is new (SIM state, registration, signal; no data, SMS or calls yet).
-on property:sys.boot_completed=1 && property:persist.vendor.ef60.modem=1
+# Modem (docs/MODEM.md in the project tree) and the radio / GNSS HALs that talk to it. On by
+# default (vendor build.prop), persist.vendor.ef60.modem=0 keeps the modem off. Started during
+# boot, not after it: the telephony framework looks for the radio HALs as soon as the phone
+# process starts. The EFS partitions stay read-only (rmtfs -r).
+on property:persist.vendor.ef60.modem=1
     start rmtfs
     start vendor.radio-ef60
     start vendor.gnss-ef60
