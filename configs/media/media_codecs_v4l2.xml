@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-  Venus hardware codecs (MSM8974) through the V4L2 Codec2 service. H.264 only: the hardware has
-  no VP9/AV1, and HEVC/VP8 are not enabled in the kernel driver yet. One 1080p30 stream (the
-  kernel runs the core clock at the 133.33 MHz level only).
+  Venus hardware codecs (MSM8974) through the V4L2 Codec2 service: H.264 decoding and encoding,
+  VP8 decoding. The hardware has no VP9/AV1 and this firmware (VIDEO.VE.1.4-00034) lists no
+  HEVC. One 1080p30 stream (the kernel runs the core clock at the 133.33 MHz level only).
+
+  VP8 decoder (2026-12-04): identical output to c2.android.vp8.decoder for the AOSP clips
+  (176x144, 640x360) and for 1280x720 / 1920x1080 streams made with the Venus encoder.
   Included from media_codecs.xml only after the codec is verified on the phone.
 
   Encoder (2026-12-01): tools/v4l2enc on the device node - 1280x720 at 83 fps, 1920x1080 at
@@ -14,6 +17,16 @@
 <Included>
     <Decoders>
         <MediaCodec name="c2.v4l2.avc.decoder" type="video/avc">
+            <Limit name="size" min="64x64" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="1" />
+            <Limit name="performance-point-1920x1080" range="30-30" />
+            <Feature name="adaptive-playback" />
+        </MediaCodec>
+        <MediaCodec name="c2.v4l2.vp8.decoder" type="video/x-vnd.on2.vp8">
             <Limit name="size" min="64x64" max="1920x1088" />
             <Limit name="alignment" value="2x2" />
             <Limit name="block-size" value="16x16" />

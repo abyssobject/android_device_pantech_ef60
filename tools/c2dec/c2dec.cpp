@@ -4,6 +4,9 @@
  * service on top of the Venus kernel driver - and write the visible frames as I420, so that the
  * PC can compare them bit for bit with its software reference. Test tool, not part of the ROM.
  *   c2dec <codec name> <in.h264> <width> <height> <out.yuv> [surface]
+ * Other codecs: C2DEC_MIME=video/x-vnd.on2.vp8 C2DEC_INFO=<frame list> with a raw frame sequence
+ * and the list of its frame sizes (first number of each line), as in the bbb_vp8 clips of
+ * hardware/interfaces/media/res.
  * With "surface" the codec renders into the Surface of an ImageReader (the buffer queue path a
  * video player uses, without anything on the display) and the frames are read back from there.
  *
@@ -25,6 +28,8 @@
 
 static std::vector<uint8_t> bs;
 static size_t bs_pos;
+static std::vector<size_t> fr_size; /* C2DEC_INFO: frame sizes instead of the H.264 splitter */
+static size_t fr_i;
 
 static long next_nal(size_t p) {
     for (size_t i = p; i + 3 <= bs.size(); i++)
@@ -34,6 +39,12 @@ static long next_nal(size_t p) {
 
 /* same splitter as tools/v4l2dec: one picture per access unit */
 static size_t next_access_unit(size_t* start) {
+    if (!fr_size.empty()) {
+        if (fr_i >= fr_size.size() || bs_pos + fr_size[fr_i] > bs.size()) return 0;
+        *start = bs_pos;
+        bs_pos += fr_size[fr_i];
+        return fr_size[fr_i++];
+    }
     long n = next_nal(bs_pos);
     int seen_slice = 0;
     if (n < 0) return 0;
@@ -141,6 +152,19 @@ int main(int argc, char** argv) {
     size_t r;
     while ((r = fread(chunk, 1, sizeof(chunk), in)) > 0) bs.insert(bs.end(), chunk, chunk + r);
     fclose(in);
+    const char* mime = getenv("C2DEC_MIME") ? getenv("C2DEC_MIME") : "video/avc";
+    if (const char* info = getenv("C2DEC_INFO")) {
+        FILE* inf = fopen(info, "r");
+        char line[128];
+        while (inf && fgets(line, sizeof(line), inf))
+            if (atoi(line) > 0) fr_size.push_back(atoi(line));
+        if (inf) fclose(inf);
+        printf("frame list: %zu frames\n", fr_size.size());
+        if (fr_size.empty()) {
+            printf("RESULT C2DEC no frame sizes in %s\n", info);
+            return 1;
+        }
+    }
 
     /*
      * A codec service hands its output buffers over with a call INTO this process (buffer pool
@@ -161,7 +185,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     AMediaFormat* fmt = AMediaFormat_new();
-    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, mime);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, w);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, h);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, 0x7f420888);  // YUV420Flexible
@@ -253,8 +277,14 @@ int main(int argc, char** argv) {
                 const uint8_t* y = ob + info.offset + (size_t)ct * stride + cl;
                 const uint8_t* c = ob + info.offset + (size_t)stride * slice;
                 const bool planar = color == 19 /* YUV420Planar */;
-                if ((size_t)info.offset + (size_t)stride * slice * 3 / 2 > osz ||
-                    ct + ch > slice || cl + cw > stride) {
+                /* the last byte read below; the last row of a plane need not be padded to the
+                 * stride (Venus: 61360 bytes for 256x160, 80 short of stride * slice * 3 / 2) */
+                const size_t chroma_rows = (size_t)(ct / 2 + ch / 2);
+                const size_t need = (size_t)info.offset + (size_t)stride * slice +
+                        (planar ? (size_t)(stride / 2) * (slice / 2) + (chroma_rows - 1) * (stride / 2) +
+                                          cl / 2 + cw / 2
+                                : (chroma_rows - 1) * stride + cl + cw);
+                if (need > osz || ct + ch > slice || cl + cw > stride) {
                     printf("output buffer of %zu bytes too small for %dx%d (stride %d slice %d)\n",
                            osz, cw, ch, stride, slice);
                     break;
