@@ -282,7 +282,7 @@ PRODUCT_SOONG_NAMESPACES += \
 # ---- Venus hardware video codecs: V4L2 Codec2 service (docs/VIDEO_DECODER.md) ----
 # The service is an AIDL Codec2 store: the framework only uses AIDL stores with
 # media.c2.hal.selection=aidl. The store declares only the components named by the
-# ro.vendor.v4l2_codec2.*.supported.* properties: H.264 decoding and encoding and VP8 decoding
+# ro.vendor.v4l2_codec2.*.supported.* properties: H.264 and VP8, decoding and encoding
 # (the hardware has no VP9/AV1 and this firmware no HEVC; the decoder node also lists MPEG-4,
 # MPEG-2, H.263 and VC-1, which v4l2_codec2 has no components for). The encoder needs the kernel with
 # "venus: venc: no 8x8 transform property for HFI 1xx/3xx" (da481f9bb) and the v4l2_codec2
@@ -299,6 +299,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.v4l2_codec2.decoder.supported.h264=true \
     ro.vendor.v4l2_codec2.decoder.supported.vp8=true \
     ro.vendor.v4l2_codec2.encoder.supported.h264=true \
+    ro.vendor.v4l2_codec2.encoder.supported.vp8=true \
     ro.vendor.v4l2_codec2.decode_concurrent_instances=1 \
     ro.vendor.v4l2_codec2.encode_concurrent_instances=1 \
     debug.stagefright.c2-poolmask=0xfc0000
