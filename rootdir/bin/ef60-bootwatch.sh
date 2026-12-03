@@ -1,6 +1,5 @@
 #!/system/bin/sh
 # ef60 bring-up boot watchdog (no UART on this phone).
-# - 15 s after early-init: run the SELinux diagnostics once (results go to the kernel log)
 # - from $1 s (default 180): every 60 s decide whether boot is progressing
 #     progressing = zygote, system_server, odsign/odrefresh/dex2oat (first-boot compilation)
 #                   or apexd activation is running
@@ -11,10 +10,7 @@
 T=${1:-180}
 k() { echo "<3>ef60-bootwatch: $*" > /dev/kmsg; }
 
-sleep 15
-/vendor/bin/ef60-sediag
-[ -x /system/bin/ef60-secheck ] && /system/bin/ef60-secheck
-sleep $((T - 15))
+sleep $T
 
 waited=$T
 idle=0

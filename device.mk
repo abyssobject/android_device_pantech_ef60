@@ -124,7 +124,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
 
 # ---- Bring-up diagnostics ----
-PRODUCT_PACKAGES += ef60-secheck ef60-btaddr ef60-chargerd ef60-timekeepd
+PRODUCT_PACKAGES += ef60-btaddr ef60-chargerd ef60-timekeepd
 # Radio HAL (modem QMI over QMUX); only runs with persist.vendor.ef60.modem=1, see init.ef60.rc
 PRODUCT_PACKAGES += android.hardware.radio-service.ef60
 # GNSS HAL on the modem's location engine (QMI LOC over QRTR); runs with the modem
@@ -253,7 +253,6 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-adbguard.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-adbguard.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-deadman.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-deadman.sh \
-    $(LOCAL_PATH)/rootdir/bin/ef60-sediag:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-sediag \
     $(LOCAL_PATH)/rootdir/bin/ef60-rproc.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-rproc.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-gpu-gate.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-gpu-gate.sh \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.ef60 \
