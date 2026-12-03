@@ -11,6 +11,8 @@ allow kernel firmware_file:file r_file_perms;
 # eMMC discard limit, written by init (storaged's reads of rev/stat stay on generic sysfs:
 # storaged is a private platform type that vendor policy cannot name)
 type ef60_sysfs_emmc, fs_type, sysfs_type;
+# eMMC I/O statistics and EXT_CSD life time attributes, read by the health HAL (health/main.cpp)
+type ef60_sysfs_emmc_stat, fs_type, sysfs_type;
 
 # /proc/sys/kernel/firmware_config: init.ef60.rc forces the sysfs firmware fallback (without it
 # no firmware loads on Linux 7, see the rc file). The platform's proc_firmware_config is private

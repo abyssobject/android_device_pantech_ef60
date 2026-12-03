@@ -1,0 +1,19 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Health HAL of the ef60: the default implementation plus the eMMC statistics storaged asks
+// for (getDiskStats / getStorageInfo). Without them storaged falls back to reading sysfs
+// itself, which its SELinux domain may not.
+cc_binary {
+    name: "android.hardware.health-service.ef60",
+    vendor: true,
+    relative_install_path: "hw",
+    defaults: ["libhealth_aidl_impl_user"],
+    static_libs: ["libhealth_aidl_impl"],
+    srcs: ["main.cpp"],
+    init_rc: ["android.hardware.health-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.health-service.ef60.xml"],
+    overrides: ["charger"],
+}

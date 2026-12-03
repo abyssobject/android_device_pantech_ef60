@@ -1,0 +1,121 @@
+/*
+ * Copyright (C) 2026 The LineageOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Health HAL of the ef60: the default implementation (battery through the power supply
+ * class) plus the eMMC statistics.
+ */
+
+#define LOG_TAG "health-ef60"
+
+#include <android-base/file.h>
+#include <android-base/logging.h>
+#include <android-base/parseint.h>
+#include <android-base/strings.h>
+#include <android/binder_interface_utils.h>
+#include <health-impl/ChargerUtils.h>
+#include <health-impl/Health.h>
+#include <health/utils.h>
+
+#include <sstream>
+
+using aidl::android::hardware::health::DiskStats;
+using aidl::android::hardware::health::HalHealthLoop;
+using aidl::android::hardware::health::Health;
+using aidl::android::hardware::health::StorageInfo;
+using aidl::android::hardware::health::charger::ChargerCallback;
+using aidl::android::hardware::health::charger::ChargerModeMain;
+
+namespace {
+
+// The eMMC (sdhci f9824900, card mmc0:0001). The real path, not /sys/block/mmcblk0 or
+// /sys/bus/mmc/devices: those are symbolic links.
+constexpr char kCard[] = "/sys/devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/";
+
+class HealthEf60 : public Health {
+  public:
+    using Health::Health;
+
+    // Documentation/block/stat.rst: the first eleven fields, in the order of DiskStats.
+    ndk::ScopedAStatus getDiskStats(std::vector<DiskStats>* out) override {
+        std::string text;
+        if (!android::base::ReadFileToString(std::string(kCard) + "block/mmcblk0/stat", &text)) {
+            PLOG(ERROR) << "block/mmcblk0/stat";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        }
+        std::istringstream in(text);
+        int64_t v[11] = {};
+        for (auto& x : v) {
+            if (!(in >> x)) {
+                LOG(ERROR) << "block/mmcblk0/stat: fewer than 11 fields";
+                return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+            }
+        }
+        DiskStats s;
+        s.reads = v[0];
+        s.readMerges = v[1];
+        s.readSectors = v[2];
+        s.readTicks = v[3];
+        s.writes = v[4];
+        s.writeMerges = v[5];
+        s.writeSectors = v[6];
+        s.writeTicks = v[7];
+        s.ioInFlight = v[8];
+        s.ioTicks = v[9];
+        s.ioInQueue = v[10];
+        out->clear();
+        out->push_back(s);
+        return ndk::ScopedAStatus::ok();
+    }
+
+    // EXT_CSD of the card as the mmc core shows it: rev (EXT_CSD_REV), pre_eol_info and
+    // life_time ("0xAA 0xBB") exist for eMMC 5.0 and later; an older card reports 0 for them.
+    ndk::ScopedAStatus getStorageInfo(std::vector<StorageInfo>* out) override {
+        static const char* const kVersion[] = {"4.0", "4.1", "4.2", "4.3", "Obsolete",
+                                               "4.41", "4.5", "5.0", "5.1"};
+        std::string rev;
+        if (!android::base::ReadFileToString(std::string(kCard) + "rev", &rev)) {
+            PLOG(ERROR) << "rev";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        }
+        StorageInfo info;
+        unsigned r = 0;
+        info.version = "emmc";
+        if (android::base::ParseUint(android::base::Trim(rev), &r) && r < std::size(kVersion)) {
+            info.version = std::string("emmc ") + kVersion[r];
+        }
+        std::string text;
+        unsigned eol = 0, a = 0, b = 0;
+        if (android::base::ReadFileToString(std::string(kCard) + "pre_eol_info", &text)) {
+            android::base::ParseUint(android::base::Trim(text), &eol);
+        }
+        if (android::base::ReadFileToString(std::string(kCard) + "life_time", &text)) {
+            const auto parts = android::base::Tokenize(text, " \n");
+            if (parts.size() >= 2) {
+                android::base::ParseUint(parts[0], &a);
+                android::base::ParseUint(parts[1], &b);
+            }
+        }
+        info.eol = static_cast<int32_t>(eol);
+        info.lifetimeA = static_cast<int32_t>(a);
+        info.lifetimeB = static_cast<int32_t>(b);
+        out->clear();
+        out->push_back(info);
+        return ndk::ScopedAStatus::ok();
+    }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    auto config = std::make_unique<healthd_config>();
+    ::android::hardware::health::InitHealthdConfig(config.get());
+    auto binder = ndk::SharedRefBase::make<HealthEf60>("default", std::move(config));
+
+    if (argc >= 2 && std::string_view(argv[1]) == "--charger") {
+        return ChargerModeMain(binder, std::make_shared<ChargerCallback>(binder));
+    }
+    LOG(INFO) << "Starting health HAL.";
+    auto loop = std::make_shared<HalHealthLoop>(binder, binder);
+    return loop->StartLoop();
+}

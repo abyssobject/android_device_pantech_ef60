@@ -135,7 +135,7 @@ PRODUCT_PACKAGES_DEBUG += ef60-light-test
 
 # ---- Health / power / lights / vibrator ----
 PRODUCT_PACKAGES += \
-    android.hardware.health-service.example \
+    android.hardware.health-service.ef60 \
     android.hardware.health-service.example_recovery \
     android.hardware.power-service.example
 
