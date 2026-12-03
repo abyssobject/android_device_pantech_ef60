@@ -11,7 +11,10 @@
 EF60_QCDT_TOOL := device/pantech/ef60/tools/mkqcdtboot.py
 EF60_DT_IMAGE := device/pantech/ef60-kernel/dt.img
 
-$(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(INTERNAL_BOOTIMAGE_FILES) $(EF60_DT_IMAGE) $(EF60_QCDT_TOOL)
+# The kernel must be a prerequisite: INTERNAL_BOOTIMAGE_FILES does not name it. Without it the
+# image could be packed before the new prebuilt kernel was copied to $(PRODUCT_OUT)/kernel
+# (2026-12-03: boot.img 15:40:54.87 with the previous kernel, kernel copied 15:40:55.08).
+$(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(call bootimage-to-kernel,$(INSTALLED_BOOTIMAGE_TARGET)) $(INTERNAL_BOOTIMAGE_FILES) $(EF60_DT_IMAGE) $(EF60_QCDT_TOOL)
 	$(call pretty,"Target boot image (QCDT): $@")
 	$(MKBOOTIMG) --kernel $(call bootimage-to-kernel,$@) $(INTERNAL_BOOTIMAGE_ARGS) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(BOARD_MKBOOTIMG_ARGS) --output $@.nodt
 	prebuilts/build-tools/path/linux-x86/python3 $(EF60_QCDT_TOOL) $@.nodt $(EF60_DT_IMAGE) $@
