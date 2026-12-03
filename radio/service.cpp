@@ -67,8 +67,10 @@ void main() {
             if (const auto mode = tlvs.u8(0x14)) radioModem->onOperatingMode(*mode);
         } else if (svc == qmi::UIM && msg == kUimStatusChangeInd) {
             sim->onCardStatusChanged();
-        } else if (svc == qmi::NAS && (msg == kNasServingSystemInd || msg == kNasEventReportInd)) {
+        } else if (svc == qmi::NAS && msg == kNasServingSystemInd) {
             network->onNetworkStateChanged();
+        } else if (svc == qmi::NAS && msg == kNasEventReportInd) {
+            network->onSignalChanged();
         } else if (svc == qmi::WMS) {
             messaging->onIndication(msg, tlvs);
         } else if (svc == 0x09 /* VOICE */) {
@@ -86,6 +88,7 @@ void main() {
     LOG(INFO) << "Modem operating mode " << modem->operatingMode();
     modem->qmux.request(qmi::DMS, kDmsSetEventReport, qmi::Tlvs().u8(0x14, 1));
     modem->qmux.request(qmi::UIM, kUimEventRegistration, qmi::Tlvs().u32(0x01, 0x1));
+    network->setup();
     messaging->setup();
     voice->setup();
 

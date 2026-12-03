@@ -42,6 +42,8 @@ constexpr uint16_t kDmsUimGetImsi = 0x0043;
 constexpr uint16_t kUimGetCardStatus = 0x002f;
 constexpr uint16_t kNasGetSignalStrength = 0x0020;
 constexpr uint16_t kNasGetServingSystem = 0x0024;
+constexpr uint16_t kNasSetEventReport = 0x0002;
+constexpr uint16_t kNasGetSignalInfo = 0x004f;
 
 constexpr uint16_t kUimReadTransparent = 0x0020;
 constexpr uint16_t kUimReadRecord = 0x0021;
@@ -256,9 +258,21 @@ void RadioModem::onOperatingMode(uint8_t mode) {
 ScopedAStatus RadioModem::getBasebandVersion(int32_t serial) {
     LOG_CALL;
     const auto resp = mModem->qmux.request(qmi::DMS, kDmsGetRevision);
+    // The modem's revision: "M8974A-AAAANAZM-1.0.190113  1  [Sep 08 2014 04:00:00]". The
+    // framework keeps the last 45 characters only (GsmCdmaPhone, half a property value), which
+    // cuts the front of the build name off. Report the build name and its date, both as the
+    // modem gave them, without the padding and the time of day.
+    std::string version = resp ? resp->string(0x01).value_or("") : "";
+    if (version.size() > 45) {
+        const size_t nameEnd = version.find(' ');
+        const size_t dateStart = version.find('[');
+        if (nameEnd != std::string::npos && dateStart != std::string::npos &&
+            version.size() >= dateStart + 12) {
+            version = version.substr(0, nameEnd) + " " + version.substr(dateStart, 12) + "]";
+        }
+    }
     respond()->getBasebandVersionResponse(
-            resp ? noError(serial) : errorResponse(serial, RadioError::MODEM_ERR),
-            resp ? resp->string(0x01).value_or("") : "");
+            resp ? noError(serial) : errorResponse(serial, RadioError::MODEM_ERR), version);
     return ok();
 }
 
@@ -435,18 +449,22 @@ void RadioNetwork::onNetworkStateChanged() {
     indicate()->networkStateChanged(RadioIndicationType::UNSOLICITED);
 }
 
-ScopedAStatus RadioNetwork::getDataRegistrationState(int32_t serial) {
-    LOG_CALL;
+/**
+ * NAS serving system as a registration state of one domain: circuit switched (voice, SMS) or
+ * packet switched (data).
+ */
+aidlNetwork::RegStateResult RadioNetwork::servingSystem(bool voice) {
     aidlNetwork::RegStateResult res{};
     const auto resp = mModem->qmux.request(qmi::NAS, kNasGetServingSystem);
     const auto sys = resp ? resp->find(0x01) : std::nullopt;
     if (!sys || sys->size() < 5) {
         res.regState = aidlNetwork::RegState::UNKNOWN;
-        respond()->getDataRegistrationStateResponse(noError(serial), res);
-        return ok();
+        return res;
     }
     // registration_state cs_attach ps_attach selected_network n radio_if[n]
     const uint8_t reg = (*sys)[0];
+    const bool attached = (*sys)[voice ? 1 : 2] == 1;  // 1 = attached, 2 = detached
+    const bool registered = reg == 1 && attached;
     uint8_t radioIf = 0;
     for (size_t i = 0; i < (*sys)[4] && 5 + i < sys->size(); i++) radioIf = (*sys)[5 + i];
 
@@ -461,15 +479,34 @@ ScopedAStatus RadioNetwork::getDataRegistrationState(int32_t serial) {
 
     switch (reg) {
         case 1:
-            res.regState = roaming ? aidlNetwork::RegState::REG_ROAMING
-                                   : aidlNetwork::RegState::REG_HOME;
+            // on the network, but this domain is not attached (yet): still looking for service
+            res.regState = !attached ? aidlNetwork::RegState::NOT_REG_MT_SEARCHING_OP
+                           : roaming ? aidlNetwork::RegState::REG_ROAMING
+                                     : aidlNetwork::RegState::REG_HOME;
             break;
         case 2: res.regState = aidlNetwork::RegState::NOT_REG_MT_SEARCHING_OP; break;
         case 3: res.regState = aidlNetwork::RegState::REG_DENIED; break;
         case 0: res.regState = aidlNetwork::RegState::NOT_REG_MT_NOT_SEARCHING_OP; break;
         default: res.regState = aidlNetwork::RegState::UNKNOWN; break;
     }
-    if (reg == 1) {
+    // Limited service: not registered, but the modem sits on a cell (no SIM, or the network
+    // refused it). Emergency calls are possible there; the voice domain says so.
+    if (voice && !registered && radioIf != 0) {
+        switch (res.regState) {
+            case aidlNetwork::RegState::NOT_REG_MT_NOT_SEARCHING_OP:
+                res.regState = aidlNetwork::RegState::NOT_REG_MT_NOT_SEARCHING_OP_EM;
+                break;
+            case aidlNetwork::RegState::NOT_REG_MT_SEARCHING_OP:
+                res.regState = aidlNetwork::RegState::NOT_REG_MT_SEARCHING_OP_EM;
+                break;
+            case aidlNetwork::RegState::REG_DENIED:
+                res.regState = aidlNetwork::RegState::REG_DENIED_EM;
+                break;
+            default:
+                break;
+        }
+    }
+    if (registered) {
         const aidlNetwork::OperatorInfo names{
                 .alphaLong = name,
                 .alphaShort = name,
@@ -514,15 +551,82 @@ ScopedAStatus RadioNetwork::getDataRegistrationState(int32_t serial) {
             res.cellIdentity = id;
         }
     }
-    LOG(INFO) << "Serving system: registration " << static_cast<int>(reg) << " radio interface "
+    LOG(INFO) << "Serving system (" << (voice ? "voice" : "data") << "): registration "
+              << static_cast<int>(reg) << " attached " << attached << " radio interface "
               << static_cast<int>(radioIf) << " plmn " << mcc << mnc;
-    respond()->getDataRegistrationStateResponse(noError(serial), res);
+    return res;
+}
+
+ScopedAStatus RadioNetwork::getDataRegistrationState(int32_t serial) {
+    LOG_CALL;
+    respond()->getDataRegistrationStateResponse(noError(serial), servingSystem(false));
     return ok();
 }
 
-ScopedAStatus RadioNetwork::getSignalStrength(int32_t serial) {
+ScopedAStatus RadioNetwork::getVoiceRegistrationState(int32_t serial) {
     LOG_CALL;
+    respond()->getVoiceRegistrationStateResponse(noError(serial), servingSystem(true));
+    return ok();
+}
+
+ScopedAStatus RadioNetwork::getVoiceRadioTechnology(int32_t serial) {
+    LOG_CALL;
+    // The phone type follows this: the modem is a 3GPP one whatever it is camped on.
+    const auto rat = servingSystem(true).rat;
+    respond()->getVoiceRadioTechnologyResponse(
+            noError(serial), rat == RadioTechnology::UNKNOWN ? RadioTechnology::UMTS : rat);
+    return ok();
+}
+
+/** Ask the modem to report when the signal crosses one of these levels (RSSI, dBm). */
+void RadioNetwork::setup() {
+    const uint8_t report[] = {1, 5, static_cast<uint8_t>(-105), static_cast<uint8_t>(-95),
+                              static_cast<uint8_t>(-85), static_cast<uint8_t>(-75),
+                              static_cast<uint8_t>(-65)};
+    uint16_t error = 0;
+    if (!mModem->qmux.request(qmi::NAS, kNasSetEventReport,
+                              qmi::Tlvs().add(0x10, report, sizeof(report)), &error)) {
+        LOG(ERROR) << "NAS set event report failed: " << error;
+    }
+}
+
+/**
+ * The signal of the serving cell. NAS "get signal info" has the values the framework derives
+ * its level from (LTE: RSRP/RSRQ/SNR, WCDMA: RSSI and Ec/Io); older firmware only has the plain
+ * signal strength (RSSI).
+ */
+aidlNetwork::SignalStrength RadioNetwork::signal() {
     auto signal = minimal::structs::makeSignalStrength();
+    const auto s16 = [](const qmi::Bytes& b, size_t o) {
+        return static_cast<int16_t>(b[o] | b[o + 1] << 8);
+    };
+    if (const auto info = mModem->qmux.request(qmi::NAS, kNasGetSignalInfo)) {
+        if (const auto lte = info->find(0x14); lte && lte->size() >= 6) {
+            // rssi(1, dBm) rsrq(1, dB) rsrp(2, dBm) snr(2, 0.1 dB)
+            signal.lte.signalStrength = toAsu(static_cast<int8_t>((*lte)[0]));
+            signal.lte.rsrq = -static_cast<int8_t>((*lte)[1]);
+            signal.lte.rsrp = -s16(*lte, 2);
+            signal.lte.rssnr = s16(*lte, 4);
+            LOG(INFO) << "Signal: LTE rsrp " << s16(*lte, 2) << " dBm";
+            return signal;
+        }
+        if (const auto wcdma = info->find(0x13); wcdma && wcdma->size() >= 3) {
+            // rssi(1, dBm) ecio(2, steps of -0.5 dB); RSCP = RSSI + Ec/Io
+            const int rssi = static_cast<int8_t>((*wcdma)[0]);
+            const int ecio = s16(*wcdma, 1);
+            signal.wcdma.signalStrength = toAsu(rssi);
+            signal.wcdma.rscp = std::clamp(rssi - ecio / 2 + 120, 0, 96);
+            signal.wcdma.ecno = std::clamp(49 - ecio, 0, 49);
+            LOG(INFO) << "Signal: WCDMA rssi " << rssi << " dBm, Ec/Io " << -ecio / 2.0 << " dB";
+            return signal;
+        }
+        if (const auto gsm = info->find(0x12); gsm && gsm->size() >= 1) {
+            signal.gsm.signalStrength = toAsu(static_cast<int8_t>((*gsm)[0]));
+            LOG(INFO) << "Signal: GSM rssi " << static_cast<int>(static_cast<int8_t>((*gsm)[0]))
+                      << " dBm";
+            return signal;
+        }
+    }
     const auto resp = mModem->qmux.request(qmi::NAS, kNasGetSignalStrength);
     if (const auto v = resp ? resp->find(0x01) : std::nullopt; v && v->size() >= 2) {
         const int dbm = static_cast<int8_t>((*v)[0]);
@@ -534,9 +638,26 @@ ScopedAStatus RadioNetwork::getSignalStrength(int32_t serial) {
         } else if (radioIf == kRadioIfGsm) {
             signal.gsm.signalStrength = toAsu(dbm);
         }
+        LOG(INFO) << "Signal: rssi " << dbm << " dBm on radio interface "
+                  << static_cast<int>(radioIf);
     }
-    respond()->getSignalStrengthResponse(noError(serial), signal);
+    return signal;
+}
+
+ScopedAStatus RadioNetwork::getSignalStrength(int32_t serial) {
+    LOG_CALL;
+    respond()->getSignalStrengthResponse(noError(serial), signal());
     return ok();
+}
+
+/**
+ * NAS event report: the signal crossed a threshold. Called on the QMUX reader thread, which
+ * must not wait for a QMI answer itself: the new values are read on a thread of their own.
+ */
+void RadioNetwork::onSignalChanged() {
+    std::thread([this] {
+        indicate()->currentSignalStrength(RadioIndicationType::UNSOLICITED, signal());
+    }).detach();
 }
 
 // ---- IRadioData ----------------------------------------------------------------------------

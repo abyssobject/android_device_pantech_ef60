@@ -59,15 +59,15 @@ std::shared_ptr<aidl::IRadioMessagingIndication> RadioMessaging::indicate() {
 
 void RadioMessaging::setup() {
     // route: GW point-to-point, every class -> transfer only (not stored), ack by the client
-    // n_routes(1) { message_type(1)=0 point-to-point, message_class(1), storage(1)=0xff none,
-    //               receipt_action(1)=1 transfer only }
-    qmi::Bytes routes = {5};
+    // n_routes(2) { message_type(1)=0 point-to-point, message_class(1), storage(1)=0xff none,
+    //               receipt_action(1)=1 transfer only }   (libqmi: "Route List", guint16 count)
+    qmi::Bytes routes = {5, 0};
     for (uint8_t cls = 0; cls < 5; cls++) {
         routes.insert(routes.end(), {0x00, cls, 0xff, 0x01});
     }
     qmi::Tlvs tlvs;
     tlvs.add(0x01, routes.data(), routes.size());
-    tlvs.u8(0x10, 0x00);  // transfer status reports to the client as well
+    tlvs.u8(0x10, 0x01);  // transfer status reports to the client as well (1 = client)
     uint16_t error = 0;
     if (!mModem->qmux.request(qmi::WMS, kWmsSetRoutes, tlvs, &error)) {
         LOG(ERROR) << "WMS set routes failed: " << error;

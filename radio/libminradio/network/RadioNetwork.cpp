@@ -45,6 +45,9 @@ std::vector<aidl::CellInfo> RadioNetwork::getCellInfoListBase() {
     auto signalStrength = mResponseTracker()->getSignalStrength();
     if (!dataRegistrationState.expectOk() || !signalStrength.expectOk()) return {};
 
+    // ef60: a real modem has no serving cell while it is not registered (no SIM, searching,
+    // radio off); makeCellInfo() aborts on an identity without a type.
+    if (dataRegistrationState->cellIdentity.getTag() == aidl::CellIdentity::Tag::noinit) return {};
     return {structs::makeCellInfo(*dataRegistrationState, *signalStrength)};
 }
 

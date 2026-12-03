@@ -113,9 +113,17 @@ class RadioNetwork : public minimal::RadioNetwork {
 
     /** NAS told us the serving system or the signal changed. */
     void onNetworkStateChanged();
+    /** NAS reported a signal change: read the new values and tell the framework. */
+    void onSignalChanged();
+    /** Once after the QMUX client is up. */
+    void setup();
 
   protected:
     ::ndk::ScopedAStatus getDataRegistrationState(int32_t serial) override;
+    ::ndk::ScopedAStatus getVoiceRegistrationState(int32_t serial) override;
+    ::ndk::ScopedAStatus getVoiceRadioTechnology(int32_t serial) override;
+    ::aidl::android::hardware::radio::network::RegStateResult servingSystem(bool voice);
+    ::aidl::android::hardware::radio::network::SignalStrength signal();
     ::ndk::ScopedAStatus getSignalStrength(int32_t serial) override;
 
   private:
