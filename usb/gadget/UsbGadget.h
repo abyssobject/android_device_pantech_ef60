@@ -40,6 +40,10 @@ class UsbGadget : public BnUsbGadget {
     // Binds mWanted again when the kernel has unbound the gadget (FunctionFS closed).
     void monitor();
     void rebindIfUnbound();
+    // After an unbind of a gadget that carried adb: waits until adbd has opened its FunctionFS
+    // again (it closes and reopens it on every unbind).
+    void waitForAdbdReopen(uint32_t serialBefore, int64_t timeoutMs);
+    uint32_t adbReadySerial();
 
     std::mutex mLock;
     std::string mUdc;

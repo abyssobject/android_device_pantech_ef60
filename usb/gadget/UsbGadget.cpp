@@ -146,6 +146,39 @@ void UsbGadget::rebindIfUnbound() {
     }
 }
 
+// adbd answers FUNCTIONFS_UNBIND by closing its FunctionFS files and opening them again
+// (packages/modules/adb/daemon/usb.cpp: the monitor thread ends, the connection object is
+// destroyed and a new one opens ep0 and writes the descriptors, then sets sys.usb.ffs.ready
+// again). A gadget bound before that close is unbound by the kernel when the close comes:
+// on 2026-12-03 every function switch enumerated twice (bound here at once, dropped by the
+// kernel 0.2 s later, bound again by monitor()). So after an unbind the bind waits for adbd's
+// next "ready" - the property's serial changes even though the value stays "1".
+uint32_t UsbGadget::adbReadySerial() {
+    const prop_info* pi = __system_property_find("sys.usb.ffs.ready");
+    return pi ? __system_property_serial(pi) : 0;
+}
+
+void UsbGadget::waitForAdbdReopen(uint32_t serialBefore, int64_t timeoutMs) {
+    const prop_info* pi = __system_property_find("sys.usb.ffs.ready");
+    if (!pi) return;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    uint32_t serial = serialBefore;
+    for (;;) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                end - std::chrono::steady_clock::now()).count();
+        if (left <= 0) {
+            LOG(WARNING) << "adbd did not reopen its FunctionFS within " << timeoutMs << " ms";
+            return;
+        }
+        struct timespec ts = {static_cast<time_t>(left / 1000),
+                              static_cast<long>((left % 1000) * 1000000L)};
+        uint32_t now = serial;
+        if (!__system_property_wait(pi, serial, &now, &ts)) continue;  // timed out: loop ends above
+        serial = now;
+        if (ffsReady("adb")) return;  // "1" written again (a "0" in between is init, adbd stopped)
+    }
+}
+
 int64_t UsbGadget::readBoundFunctions() {
     std::string udc;
     if (!ReadFileToString(std::string(kGadget) + "UDC", &udc) || Trim(udc).empty()) return 0;
@@ -256,7 +289,13 @@ ScopedAStatus UsbGadget::setCurrentUsbFunctions(int64_t functions,
         mCurrentFunctions = functions;
         mWanted = functions;
         mApplied = false;
-        if (!unbind()) {
+        // adb was bound and stays in the configuration: adbd will reopen its FunctionFS
+        const bool adbCycle = (readBoundFunctions() & GadgetFunction::ADB) &&
+                              (functions & GadgetFunction::ADB);
+        const uint32_t serial = adbReadySerial();
+        const bool unbound = unbind();
+        if (unbound && adbCycle) waitForAdbdReopen(serial, 1500);
+        if (!unbound) {
             status = Status::ERROR;
         } else if (functions == 0) {
             mApplied = true;
@@ -302,8 +341,13 @@ ScopedAStatus UsbGadget::reset(const std::shared_ptr<IUsbGadgetCallback>& callba
     const int64_t functions = readBoundFunctions();
     std::string udcFile = std::string(kGadget) + "UDC";
     if (functions != 0) {
+        const uint32_t serial = adbReadySerial();
         WriteStringToFile("\n", udcFile);
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (functions & GadgetFunction::ADB) {
+            waitForAdbdReopen(serial, 1500);
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
         if (!WriteStringToFile(mUdc, udcFile)) {
             PLOG(ERROR) << "reset: bind to " << mUdc;
             status = Status::ERROR;
