@@ -10,8 +10,7 @@ ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000
 bluetooth.core.le.vendor_capabilities.enabled=false
 persist.bluetooth.a2dp_offload.disabled=true
 
-# Wi-Fi
-wifi.direct.interface=p2p-dev-wlan0
+# Wi-Fi: no wifi.direct.interface (the driver has no P2P interface types)
 
 # USB
 vendor.usb.controller=ci_hdrc.0

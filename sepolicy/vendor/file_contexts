@@ -74,3 +74,8 @@
 /(vendor|system/vendor)/bin/hw/android\.hardware\.usb\.gadget-service\.ef60                     u:object_r:hal_usb_gadget_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.health-service\.ef60                          u:object_r:hal_health_default_exec:s0
 /dev/rfkill                                                                                  u:object_r:ef60_rfkill_device:s0
+
+# /vendor is /system/vendor here. The platform labels /(odm|vendor/odm)/etc as vendor_configs_file,
+# which does not match /system/vendor/odm/etc: its (empty) passwd and group files were vendor_file
+# and bionic group lookups of platform daemons were denied (dnsmasq, when tethering starts).
+/system/vendor/odm/etc(/.*)?                               u:object_r:vendor_configs_file:s0
