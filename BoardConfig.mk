@@ -120,6 +120,9 @@ DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
 # Wi-Fi (wcn36xx, nl80211, no vendor HAL)
 BOARD_HOSTAPD_DRIVER := NL80211
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+# Driver commands of the Wi-Fi service (setCountryCode -> COUNTRY xx): without a private
+# library wpa_supplicant has no handler and every command fails (wpa_supplicant_8_lib/).
+BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_ef60
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 # install the AIDL supplicant init service (otherwise servicemanager retries it forever)
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
