@@ -63,10 +63,12 @@ class Qmux {
     /**
      * One request. Returns the response TLVs when the modem answered with QMI success.
      * On a QMI error the optional is empty and *qmiError holds the error code; on a transport
-     * error or timeout *qmiError is 0xffff.
+     * error or timeout *qmiError is 0xffff. Some answers carry information next to a QMI error
+     * (the PIN retries left): *failed receives the TLVs of such an answer.
      */
     std::optional<Tlvs> request(uint8_t svc, uint16_t msg, const Tlvs& tlvs = Tlvs(),
-                                uint16_t* qmiError = nullptr, int timeoutMs = 5000);
+                                uint16_t* qmiError = nullptr, int timeoutMs = 5000,
+                                Tlvs* failed = nullptr);
 
     bool connected() const { return mConnected; }
 

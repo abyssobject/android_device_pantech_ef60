@@ -48,6 +48,33 @@ constexpr uint16_t kNasGetSignalInfo = 0x004f;
 constexpr uint16_t kUimReadTransparent = 0x0020;
 constexpr uint16_t kUimReadRecord = 0x0021;
 constexpr uint16_t kUimGetFileAttributes = 0x0024;
+constexpr uint16_t kUimSetPinProtection = 0x0025;
+constexpr uint16_t kUimVerifyPin = 0x0026;
+constexpr uint16_t kUimUnblockPin = 0x0027;
+constexpr uint16_t kUimChangePin = 0x0028;
+constexpr uint16_t kUimGetServiceStatus = 0x0036;
+constexpr uint8_t kPin1 = 1;
+constexpr uint16_t kDmsGetCapabilities = 0x0020;
+constexpr uint16_t kNasInitiateNetworkRegister = 0x0022;
+constexpr uint16_t kNasSetSystemSelectionPreference = 0x0033;
+constexpr uint16_t kNasGetSystemSelectionPreference = 0x0034;
+// QMI errors
+constexpr uint16_t kQmiErrIncorrectPin = 12;
+constexpr uint16_t kQmiErrNoEffect = 26;
+constexpr uint16_t kQmiErrPinBlocked = 35;
+constexpr uint16_t kQmiErrPinPermBlocked = 36;
+// QMI mode preference bits
+constexpr uint16_t kModeCdma = 1 << 0;
+constexpr uint16_t kModeEvdo = 1 << 1;
+constexpr uint16_t kModeGsm = 1 << 2;
+constexpr uint16_t kModeUmts = 1 << 3;
+constexpr uint16_t kModeLte = 1 << 4;
+// android.hardware.radio.RadioAccessFamily, grouped the way the modem sees it
+constexpr int32_t kRafGsm = 1 << 16 | 1 << 1 | 1 << 2;                       // GSM GPRS EDGE
+constexpr int32_t kRafUmts = 1 << 3 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 15;  // UMTS HSxPA HSPA+
+constexpr int32_t kRafLte = 1 << 14 | 1 << 19;                               // LTE LTE_CA
+constexpr int32_t kRafCdma = 1 << 4 | 1 << 5 | 1 << 6;                       // IS95A/B 1xRTT
+constexpr int32_t kRafEvdo = 1 << 7 | 1 << 8 | 1 << 12 | 1 << 13;            // EVDO 0/A/B eHRPD
 
 // UIM session types
 constexpr uint8_t kSessionPrimaryGw = 0;  // files of the GSM/UMTS subscription (ADF, 7FFF)
@@ -118,6 +145,18 @@ qmi::Tlvs uimFileRequest(uint8_t session, int fileId, const std::string& pathHex
     file[2] = file.size() - 3;
     tlvs.add(0x02, file.data(), file.size());
     return tlvs;
+}
+
+/** Appends a length byte and the characters: how QMI carries a PIN or PUK. */
+void appendCode(qmi::Bytes& bytes, const std::string& code) {
+    bytes.push_back(code.size());
+    bytes.insert(bytes.end(), code.begin(), code.end());
+}
+
+/** A PIN/PUK the card can take at all (4 to 8 digits). */
+bool plausibleCode(const std::string& code) {
+    return code.size() >= 4 && code.size() <= 8 &&
+           std::all_of(code.begin(), code.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
 bool containsIgnoreCase(const std::string& haystack, const std::string& needle) {
@@ -439,6 +478,147 @@ ScopedAStatus RadioSim::iccIoForApp(int32_t serial, const aidlSim::IccIo& iccIo)
     return ok();
 }
 
+// PIN and PUK values are never logged, only that the request was made and how it ended.
+RadioError RadioSim::pinRequest(uint16_t message, const qmi::Bytes& pinTlv, bool unblock,
+                                int32_t* retries) {
+    *retries = -1;
+    if (cardStateForFramework(mModem->cardInfo()) != aidlSim::CardStatus::STATE_PRESENT) {
+        return RadioError::SIM_ABSENT;
+    }
+    qmi::Tlvs req;
+    const uint8_t session[] = {kSessionPrimaryGw, 0 /* no AID */};
+    req.add(0x01, session, sizeof(session));
+    req.add(0x02, pinTlv.data(), pinTlv.size());
+    uint16_t error = 0;
+    qmi::Tlvs failed;
+    const auto resp = mModem->qmux.request(qmi::UIM, message, req, &error, 5000, &failed);
+    // attempts left: verify (PIN), unblock (PUK)
+    if (const auto left = (resp ? *resp : failed).find(0x10); left && left->size() >= 2) {
+        *retries = (*left)[unblock ? 1 : 0];
+    }
+    if (resp) return RadioError::NONE;
+    LOG(WARNING) << "UIM PIN request 0x" << std::hex << message << std::dec << " failed: QMI error "
+                 << error << ", attempts left " << *retries;
+    switch (error) {
+        case kQmiErrIncorrectPin:
+        case kQmiErrPinBlocked:
+        case kQmiErrPinPermBlocked:
+            return RadioError::PASSWORD_INCORRECT;
+        case 0xffff:
+            return RadioError::MODEM_ERR;
+        default:
+            return RadioError::SIM_ERR;
+    }
+}
+
+ScopedAStatus RadioSim::supplyIccPinForApp(int32_t serial, const std::string& pin,
+                                           const std::string&) {
+    LOG_CALL;
+    int32_t retries = -1;
+    RadioError error = RadioError::PASSWORD_INCORRECT;
+    if (plausibleCode(pin)) {
+        qmi::Bytes tlv = {kPin1};
+        appendCode(tlv, pin);
+        error = pinRequest(kUimVerifyPin, tlv, false, &retries);
+    }
+    respond()->supplyIccPinForAppResponse(errorResponse(serial, error), retries);
+    return ok();
+}
+
+ScopedAStatus RadioSim::supplyIccPukForApp(int32_t serial, const std::string& puk,
+                                           const std::string& pin, const std::string&) {
+    LOG_CALL;
+    int32_t retries = -1;
+    RadioError error = RadioError::PASSWORD_INCORRECT;
+    if (plausibleCode(puk) && plausibleCode(pin)) {
+        qmi::Bytes tlv = {kPin1};
+        appendCode(tlv, puk);
+        appendCode(tlv, pin);
+        error = pinRequest(kUimUnblockPin, tlv, true, &retries);
+    }
+    respond()->supplyIccPukForAppResponse(errorResponse(serial, error), retries);
+    return ok();
+}
+
+ScopedAStatus RadioSim::changeIccPinForApp(int32_t serial, const std::string& oldPin,
+                                           const std::string& newPin, const std::string&) {
+    LOG_CALL;
+    int32_t retries = -1;
+    RadioError error = RadioError::PASSWORD_INCORRECT;
+    if (plausibleCode(oldPin) && plausibleCode(newPin)) {
+        qmi::Bytes tlv = {kPin1};
+        appendCode(tlv, oldPin);
+        appendCode(tlv, newPin);
+        error = pinRequest(kUimChangePin, tlv, false, &retries);
+    }
+    respond()->changeIccPinForAppResponse(errorResponse(serial, error), retries);
+    return ok();
+}
+
+/**
+ * "SC" is the PIN1 lock of the card, "FD" fixed dialling: both are answered from the card. The
+ * network's call barring facilities are not implemented and say so.
+ */
+ScopedAStatus RadioSim::getFacilityLockForApp(int32_t serial, const std::string& facility,
+                                              const std::string&, int32_t serviceClass,
+                                              const std::string&) {
+    LOG_CALL << facility << " class " << serviceClass;
+    const auto fail = [&](RadioError error) {
+        respond()->getFacilityLockForAppResponse(errorResponse(serial, error), 0);
+        return ok();
+    };
+    if (facility != "SC" && facility != "FD") return fail(RadioError::REQUEST_NOT_SUPPORTED);
+
+    const CardInfo card = mModem->cardInfo();
+    if (cardStateForFramework(card) != aidlSim::CardStatus::STATE_PRESENT) {
+        return fail(RadioError::SIM_ABSENT);
+    }
+    bool enabled = false;
+    if (facility == "SC") {
+        if (card.gwAppIndex < 0 || card.gwAppIndex >= static_cast<int>(card.apps.size())) {
+            return fail(RadioError::SIM_ERR);
+        }
+        const uint8_t pin1 = card.apps[card.gwAppIndex].pin1State;
+        if (pin1 == 0) return fail(RadioError::SIM_ERR);  // the modem does not know yet
+        enabled = pin1 != 3;  // everything but "disabled"
+    } else {
+        qmi::Tlvs req;
+        const uint8_t session[] = {kSessionPrimaryGw, 0};
+        req.add(0x01, session, sizeof(session));
+        req.u32(0x02, 0x1);  // capability: fixed dialling
+        uint16_t error = 0;
+        const auto resp = mModem->qmux.request(qmi::UIM, kUimGetServiceStatus, req, &error);
+        const auto fdn = resp ? resp->u8(0x10) : std::nullopt;
+        if (!fdn) {
+            LOG(WARNING) << "UIM get service status failed: QMI error " << error;
+            return fail(RadioError::SIM_ERR);
+        }
+        enabled = *fdn == 2;  // 0 not on the card, 1 available and off, 2 on
+    }
+    // the answer is the set of service classes the lock is active for
+    respond()->getFacilityLockForAppResponse(noError(serial),
+                                             enabled ? (serviceClass ? serviceClass : 1) : 0);
+    return ok();
+}
+
+ScopedAStatus RadioSim::setFacilityLockForApp(int32_t serial, const std::string& facility,
+                                              bool lockState, const std::string& password,
+                                              int32_t, const std::string&) {
+    LOG_CALL << facility << ' ' << lockState;
+    int32_t retries = -1;
+    RadioError error = RadioError::REQUEST_NOT_SUPPORTED;
+    if (facility == "SC") {
+        error = RadioError::PASSWORD_INCORRECT;
+        if (plausibleCode(password)) {
+            qmi::Bytes tlv = {kPin1, static_cast<uint8_t>(lockState ? 1 : 0)};
+            appendCode(tlv, password);
+            error = pinRequest(kUimSetPinProtection, tlv, false, &retries);
+        }
+    }
+    respond()->setFacilityLockForAppResponse(errorResponse(serial, error), retries);
+    return ok();
+}
+
 // ---- IRadioNetwork -------------------------------------------------------------------------
 
 RadioNetwork::RadioNetwork(std::shared_ptr<minimal::SlotContext> context,
@@ -578,6 +758,149 @@ ScopedAStatus RadioNetwork::getVoiceRadioTechnology(int32_t serial) {
     return ok();
 }
 
+uint16_t RadioNetwork::modemModes() {
+    const std::lock_guard lock(mGuard);
+    if (mModemModes != 0) return mModemModes;
+    // max tx (4), max rx (4), data service capability, SIM capability, then the radio interfaces
+    const auto resp = mModem->qmux.request(qmi::DMS, kDmsGetCapabilities);
+    const auto caps = resp ? resp->find(0x01) : std::nullopt;
+    if (!caps || caps->size() < 11) return 0;
+    uint16_t modes = 0;
+    for (size_t i = 0; i < (*caps)[10] && 11 + i < caps->size(); i++) {
+        switch ((*caps)[11 + i]) {
+            case 1: modes |= kModeCdma; break;
+            case 2: modes |= kModeEvdo; break;
+            case kRadioIfGsm: modes |= kModeGsm; break;
+            case kRadioIfUmts: modes |= kModeUmts; break;
+            case kRadioIfLte: modes |= kModeLte; break;
+        }
+    }
+    LOG(INFO) << "Modem radio technologies (QMI mode bits): 0x" << std::hex << modes;
+    return mModemModes = modes;
+}
+
+ScopedAStatus RadioNetwork::getAllowedNetworkTypesBitmap(int32_t serial) {
+    LOG_CALL;
+    // What the modem really uses, in the framework's terms; before anything was set that is all
+    // the modem has.
+    uint16_t mode = modemModes();
+    const auto resp = mModem->qmux.request(qmi::NAS, kNasGetSystemSelectionPreference);
+    if (const auto v = resp ? resp->find(0x11) : std::nullopt; v && v->size() >= 2) {
+        mode &= (*v)[0] | (*v)[1] << 8;
+    }
+    if (mode == 0) {
+        respond()->getAllowedNetworkTypesBitmapResponse(
+                errorResponse(serial, RadioError::MODEM_ERR), 0);
+        return ok();
+    }
+    int32_t types = 0;
+    if (mode & kModeGsm) types |= kRafGsm;
+    if (mode & kModeUmts) types |= kRafUmts;
+    if (mode & kModeLte) types |= kRafLte;
+    if (mode & kModeCdma) types |= kRafCdma;
+    if (mode & kModeEvdo) types |= kRafEvdo;
+    respond()->getAllowedNetworkTypesBitmapResponse(noError(serial), types);
+    return ok();
+}
+
+ScopedAStatus RadioNetwork::setAllowedNetworkTypesBitmap(int32_t serial, int32_t types) {
+    LOG_CALL << "0x" << std::hex << types;
+    uint16_t mode = 0;
+    if (types & kRafGsm) mode |= kModeGsm;
+    if (types & kRafUmts) mode |= kModeUmts;
+    if (types & kRafLte) mode |= kModeLte;
+    if (types & kRafCdma) mode |= kModeCdma;
+    if (types & kRafEvdo) mode |= kModeEvdo;
+    mode &= modemModes();
+    if (mode == 0) {
+        LOG(WARNING) << "setAllowedNetworkTypesBitmap: nothing of 0x" << std::hex << types
+                     << " is a technology of this modem";
+        respond()->setAllowedNetworkTypesBitmapResponse(
+                errorResponse(serial, RadioError::MODE_NOT_SUPPORTED));
+        return ok();
+    }
+    const uint8_t pref[] = {static_cast<uint8_t>(mode), static_cast<uint8_t>(mode >> 8)};
+    uint16_t error = 0;
+    // change duration 0 = until the modem restarts: the framework sets it again at every start
+    // and nothing is stored in the modem's own settings.
+    const auto resp = mModem->qmux.request(qmi::NAS, kNasSetSystemSelectionPreference,
+                                           qmi::Tlvs().add(0x11, pref, 2).u8(0x17, 0), &error);
+    if (!resp && error != kQmiErrNoEffect) {
+        LOG(ERROR) << "NAS set mode preference 0x" << std::hex << mode << std::dec
+                   << " failed: QMI error " << error;
+        respond()->setAllowedNetworkTypesBitmapResponse(
+                errorResponse(serial, RadioError::MODEM_ERR));
+        return ok();
+    }
+    LOG(INFO) << "Mode preference set to 0x" << std::hex << mode;
+    respond()->setAllowedNetworkTypesBitmapResponse(noError(serial));
+    return ok();
+}
+
+ScopedAStatus RadioNetwork::getNetworkSelectionMode(int32_t serial) {
+    LOG_CALL;
+    uint16_t error = 0;
+    const auto resp =
+            mModem->qmux.request(qmi::NAS, kNasGetSystemSelectionPreference, qmi::Tlvs(), &error);
+    const auto selection = resp ? resp->u8(0x16) : std::nullopt;  // 0 automatic, 1 manual
+    if (!selection) {
+        LOG(WARNING) << "NAS get system selection preference: no network selection, QMI error "
+                     << error;
+        respond()->getNetworkSelectionModeResponse(errorResponse(serial, RadioError::MODEM_ERR),
+                                                   false);
+        return ok();
+    }
+    respond()->getNetworkSelectionModeResponse(noError(serial), *selection == 1);
+    return ok();
+}
+
+ScopedAStatus RadioNetwork::setNetworkSelectionModeAutomatic(int32_t serial) {
+    LOG_CALL;
+    uint16_t error = 0;
+    const auto resp = mModem->qmux.request(qmi::NAS, kNasInitiateNetworkRegister,
+                                           qmi::Tlvs().u8(0x01, 1 /* automatic */), &error, 30000);
+    const bool done = resp || error == kQmiErrNoEffect;  // "no effect": it is automatic already
+    if (!done) LOG(ERROR) << "NAS automatic registration failed: QMI error " << error;
+    respond()->setNetworkSelectionModeAutomaticResponse(
+            done ? noError(serial) : errorResponse(serial, RadioError::MODEM_ERR));
+    return ok();
+}
+
+ScopedAStatus RadioNetwork::setNetworkSelectionModeManual(
+        int32_t serial, const std::string& operatorNumeric,
+        ::aidl::android::hardware::radio::AccessNetwork ran) {
+    LOG_CALL << operatorNumeric << " ran " << static_cast<int>(ran);
+    using ::aidl::android::hardware::radio::AccessNetwork;
+    const bool digits = std::all_of(operatorNumeric.begin(), operatorNumeric.end(),
+                                    [](char c) { return c >= '0' && c <= '9'; });
+    if (!digits || (operatorNumeric.size() != 5 && operatorNumeric.size() != 6)) {
+        respond()->setNetworkSelectionModeManualResponse(
+                errorResponse(serial, RadioError::INVALID_ARGUMENTS));
+        return ok();
+    }
+    const uint16_t mcc = atoi(operatorNumeric.substr(0, 3).c_str());
+    const uint16_t mnc = atoi(operatorNumeric.substr(3).c_str());
+    uint8_t radioIf = 0xff;  // any
+    if (ran == AccessNetwork::GERAN) radioIf = kRadioIfGsm;
+    if (ran == AccessNetwork::UTRAN) radioIf = kRadioIfUmts;
+    if (ran == AccessNetwork::EUTRAN) radioIf = kRadioIfLte;
+    const uint8_t manual[] = {static_cast<uint8_t>(mcc), static_cast<uint8_t>(mcc >> 8),
+                              static_cast<uint8_t>(mnc), static_cast<uint8_t>(mnc >> 8), radioIf};
+    qmi::Tlvs req;
+    req.u8(0x01, 2 /* manual */);
+    req.add(0x10, manual, sizeof(manual));
+    req.u8(0x11, 0);  // until the modem restarts
+    req.u8(0x12, operatorNumeric.size() == 6);  // the MNC has three digits
+    uint16_t error = 0;
+    const auto resp =
+            mModem->qmux.request(qmi::NAS, kNasInitiateNetworkRegister, req, &error, 60000);
+    const bool done = resp || error == kQmiErrNoEffect;
+    if (!done) LOG(ERROR) << "NAS manual registration failed: QMI error " << error;
+    respond()->setNetworkSelectionModeManualResponse(
+            done ? noError(serial) : errorResponse(serial, RadioError::ILLEGAL_SIM_OR_ME));
+    return ok();
+}
+
 /** Ask the modem to report when the signal crosses one of these levels (RSSI, dBm). */
 void RadioNetwork::setup() {
     const uint8_t report[] = {1, 5, static_cast<uint8_t>(-105), static_cast<uint8_t>(-95),
@@ -588,6 +911,13 @@ void RadioNetwork::setup() {
                               qmi::Tlvs().add(0x10, report, sizeof(report)), &error)) {
         LOG(ERROR) << "NAS set event report failed: " << error;
     }
+    // For the log: what the modem has and what it is set to use (read only).
+    const auto pref = mModem->qmux.request(qmi::NAS, kNasGetSystemSelectionPreference);
+    const auto mode = pref ? pref->find(0x11) : std::nullopt;
+    LOG(INFO) << "Modem technologies 0x" << std::hex << modemModes() << ", mode preference 0x"
+              << (mode && mode->size() >= 2 ? (*mode)[0] | (*mode)[1] << 8 : 0) << std::dec
+              << ", network selection "
+              << static_cast<int>((pref ? pref->u8(0x16) : std::nullopt).value_or(0xff));
 }
 
 /**
@@ -798,6 +1128,32 @@ ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware
     setupDataCallBase(result);
     respond()->setupDataCallResponse(noError(serial), result);
     return ok();
+}
+
+/**
+ * The network (or the modem) ended the data connection: take the interface down and tell the
+ * framework, which otherwise keeps a data call that no longer carries anything. Called on the
+ * QMUX reader thread, so the work is done on a thread of its own. Our own stop arrives here as
+ * well; then the call is gone from the list already and nothing is left to do.
+ */
+void RadioData::onPacketServiceStatus(uint8_t status) {
+    if (status != 1 /* disconnected */) return;
+    std::thread([this] {
+        std::vector<int32_t> cids;
+        {
+            const std::lock_guard lock(mGuard);
+            if (mPacketDataHandles.empty()) return;
+            LOG(WARNING) << "Data connection ended by the network";
+            for (const auto& [cid, handle] : mPacketDataHandles) {
+                // release our handle, or the next start reports the stale one
+                mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, handle));
+                cids.push_back(cid);
+            }
+            mPacketDataHandles.clear();
+            netdevice::down(kDataInterface);
+        }
+        for (const int32_t cid : cids) deactivateDataCallBase(cid);
+    }).detach();
 }
 
 ScopedAStatus RadioData::deactivateDataCall(int32_t serial, int32_t cid,

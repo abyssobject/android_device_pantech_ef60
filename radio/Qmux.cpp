@@ -179,7 +179,7 @@ int Qmux::clientId(uint8_t svc) {
 }
 
 std::optional<Tlvs> Qmux::request(uint8_t svc, uint16_t msg, const Tlvs& tlvs, uint16_t* qmiError,
-                                  int timeoutMs) {
+                                  int timeoutMs, Tlvs* failed) {
     if (qmiError) *qmiError = 0xffff;
     int cid = 0;
     if (svc != CTL) {
@@ -195,6 +195,7 @@ std::optional<Tlvs> Qmux::request(uint8_t svc, uint16_t msg, const Tlvs& tlvs, u
     const uint16_t error = (*result)[2] | (*result)[3] << 8;
     if (code != 0) {
         if (qmiError) *qmiError = error;
+        if (failed) *failed = out;
         return std::nullopt;
     }
     if (qmiError) *qmiError = 0;

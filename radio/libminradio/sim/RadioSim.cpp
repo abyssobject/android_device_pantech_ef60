@@ -67,14 +67,14 @@ ScopedAStatus RadioSim::areUiccApplicationsEnabled(int32_t serial) {
 
 ScopedAStatus RadioSim::changeIccPin2ForApp(int32_t serial, const std::string& oldPin2,
                                             const std::string& newPin2, const std::string& aid) {
-    LOG_NOT_SUPPORTED << oldPin2 << ' ' << newPin2 << ' ' << aid;
+    LOG_NOT_SUPPORTED << aid << " code lengths" << ' ' << oldPin2.size() << ' ' << newPin2.size();  // values are not logged
     respond()->changeIccPin2ForAppResponse(notSupported(serial), -1);
     return ok();
 }
 
 ScopedAStatus RadioSim::changeIccPinForApp(int32_t serial, const std::string& oldPin,
                                            const std::string& newPin, const std::string& aid) {
-    LOG_NOT_SUPPORTED << oldPin << ' ' << newPin << ' ' << aid;
+    LOG_NOT_SUPPORTED << aid << " code lengths" << ' ' << oldPin.size() << ' ' << newPin.size();  // values are not logged
     respond()->changeIccPinForAppResponse(notSupported(serial), -1);
     return ok();
 }
@@ -103,7 +103,7 @@ ScopedAStatus RadioSim::getCdmaSubscriptionSource(int32_t serial) {
 ScopedAStatus RadioSim::getFacilityLockForApp(  //
         int32_t serial, const std::string& facility, const std::string& password,
         int32_t serviceClass, const std::string& appId) {
-    LOG_CALL << facility << ' ' << password << ' ' << serviceClass << ' ' << appId;
+    LOG_CALL << facility << ' ' << password.size() << ' ' << serviceClass << ' ' << appId;
     respond()->getFacilityLockForAppResponse(noError(serial), 0);  // 0 means "disabled for all"
     return ok();
 }
@@ -225,7 +225,7 @@ ScopedAStatus RadioSim::setCdmaSubscriptionSource(int32_t serial, aidl::CdmaSubs
 ScopedAStatus RadioSim::setFacilityLockForApp(  //
         int32_t serial, const std::string& facility, bool lockState, const std::string& password,
         int32_t serviceClass, const std::string& appId) {
-    LOG_NOT_SUPPORTED << facility << ' ' << lockState << ' ' << password << ' ' << serviceClass
+    LOG_NOT_SUPPORTED << facility << ' ' << lockState << ' ' << password.size() << ' ' << serviceClass
                       << ' ' << appId;
     respond()->setFacilityLockForAppResponse(notSupported(serial), -1);
     return ok();
@@ -255,7 +255,7 @@ ScopedAStatus RadioSim::setUiccSubscription(int32_t serial, const aidl::SelectUi
 
 ScopedAStatus RadioSim::supplyIccPin2ForApp(int32_t serial, const std::string& pin2,
                                             const std::string& aid) {
-    LOG_NOT_SUPPORTED << pin2 << ' ' << aid;
+    LOG_NOT_SUPPORTED << aid << " code lengths" << ' ' << pin2.size();  // values are not logged
     respond()->supplyIccPin2ForAppResponse(notSupported(serial), -1);
     return ok();
 }
@@ -270,21 +270,21 @@ ScopedAStatus RadioSim::supplyIccPinForApp(int32_t serial, const std::string& pi
 
 ScopedAStatus RadioSim::supplyIccPuk2ForApp(int32_t serial, const std::string& puk2,
                                             const std::string& pin2, const std::string& aid) {
-    LOG_NOT_SUPPORTED << puk2 << ' ' << pin2 << ' ' << aid;
+    LOG_NOT_SUPPORTED << aid << " code lengths" << ' ' << puk2.size() << ' ' << pin2.size();  // values are not logged
     respond()->supplyIccPuk2ForAppResponse(notSupported(serial), -1);
     return ok();
 }
 
 ScopedAStatus RadioSim::supplyIccPukForApp(int32_t serial, const std::string& puk,
                                            const std::string& pin, const std::string& aid) {
-    LOG_NOT_SUPPORTED << puk << ' ' << pin << ' ' << aid;
+    LOG_NOT_SUPPORTED << aid << " code lengths" << ' ' << puk.size() << ' ' << pin.size();  // values are not logged
     respond()->supplyIccPukForAppResponse(notSupported(serial), -1);
     return ok();
 }
 
 ScopedAStatus RadioSim::supplySimDepersonalization(int32_t serial, aidl::PersoSubstate pss,
                                                    const std::string& controlKey) {
-    LOG_NOT_SUPPORTED << pss << ' ' << controlKey;
+    LOG_NOT_SUPPORTED << pss << ' ' << controlKey.size();  // the key is not logged
     return ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 }
 

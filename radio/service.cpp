@@ -26,6 +26,7 @@ static constexpr uint16_t kUimEventRegistration = 0x002e;
 static constexpr uint16_t kUimStatusChangeInd = 0x0032;
 static constexpr uint16_t kNasEventReportInd = 0x0002;
 static constexpr uint16_t kNasServingSystemInd = 0x0024;
+static constexpr uint16_t kWdsPacketServiceStatusInd = 0x0022;
 
 static std::vector<std::shared_ptr<ndk::ICInterface>> gPublishedHals;
 
@@ -71,6 +72,10 @@ void main() {
             network->onNetworkStateChanged();
         } else if (svc == qmi::NAS && msg == kNasEventReportInd) {
             network->onSignalChanged();
+        } else if (svc == qmi::WDS && msg == kWdsPacketServiceStatusInd) {
+            if (const auto v = tlvs.find(0x01); v && !v->empty()) {
+                data->onPacketServiceStatus((*v)[0]);
+            }
         } else if (svc == qmi::WMS) {
             messaging->onIndication(msg, tlvs);
         } else if (svc == 0x09 /* VOICE */) {

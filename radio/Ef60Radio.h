@@ -102,8 +102,32 @@ class RadioSim : public minimal::RadioSim {
     // attributes), not from libminradio's in-memory file system.
     ::ndk::ScopedAStatus iccIoForApp(
             int32_t serial, const ::aidl::android::hardware::radio::sim::IccIo& iccIo) override;
+    // PIN1 of the card: verify, unblock with the PUK, change, switch the lock on and off.
+    ::ndk::ScopedAStatus supplyIccPinForApp(int32_t serial, const std::string& pin,
+                                            const std::string& aid) override;
+    ::ndk::ScopedAStatus supplyIccPukForApp(int32_t serial, const std::string& puk,
+                                            const std::string& pin,
+                                            const std::string& aid) override;
+    ::ndk::ScopedAStatus changeIccPinForApp(int32_t serial, const std::string& oldPin,
+                                            const std::string& newPin,
+                                            const std::string& aid) override;
+    ::ndk::ScopedAStatus getFacilityLockForApp(int32_t serial, const std::string& facility,
+                                               const std::string& password, int32_t serviceClass,
+                                               const std::string& appId) override;
+    ::ndk::ScopedAStatus setFacilityLockForApp(int32_t serial, const std::string& facility,
+                                               bool lockState, const std::string& password,
+                                               int32_t serviceClass,
+                                               const std::string& appId) override;
 
   private:
+    /**
+     * One UIM PIN1 request (pinTlv is the value of its TLV 0x02). *retries receives the
+     * attempts left (of the PUK if unblock), -1 when the modem did not say.
+     */
+    ::aidl::android::hardware::radio::RadioError pinRequest(uint16_t message,
+                                                            const qmi::Bytes& pinTlv,
+                                                            bool unblock, int32_t* retries);
+
     std::shared_ptr<Modem> mModem;
 };
 
@@ -125,9 +149,23 @@ class RadioNetwork : public minimal::RadioNetwork {
     ::aidl::android::hardware::radio::network::RegStateResult servingSystem(bool voice);
     ::aidl::android::hardware::radio::network::SignalStrength signal();
     ::ndk::ScopedAStatus getSignalStrength(int32_t serial) override;
+    // Which radio technologies the modem may use, and how it picks the network.
+    ::ndk::ScopedAStatus getAllowedNetworkTypesBitmap(int32_t serial) override;
+    ::ndk::ScopedAStatus setAllowedNetworkTypesBitmap(int32_t serial,
+                                                      int32_t networkTypeBitmap) override;
+    ::ndk::ScopedAStatus getNetworkSelectionMode(int32_t serial) override;
+    ::ndk::ScopedAStatus setNetworkSelectionModeAutomatic(int32_t serial) override;
+    ::ndk::ScopedAStatus setNetworkSelectionModeManual(
+            int32_t serial, const std::string& operatorNumeric,
+            ::aidl::android::hardware::radio::AccessNetwork ran) override;
 
   private:
+    /** QMI mode preference bits (GSM, UMTS, LTE, ...) of the technologies the modem has. */
+    uint16_t modemModes();
+
     std::shared_ptr<Modem> mModem;
+    std::mutex mGuard;
+    uint16_t mModemModes = 0;
 };
 
 /**
@@ -138,6 +176,9 @@ class RadioNetwork : public minimal::RadioNetwork {
 class RadioData : public minimal::RadioData {
   public:
     RadioData(std::shared_ptr<minimal::SlotContext> context, std::shared_ptr<Modem> modem);
+
+    /** WDS told us the packet data connection changed (1 = disconnected). */
+    void onPacketServiceStatus(uint8_t status);
 
   protected:
     ::ndk::ScopedAStatus deactivateDataCall(
