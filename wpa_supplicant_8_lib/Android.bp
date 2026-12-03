@@ -11,6 +11,7 @@ cc_library_static {
     ],
     shared_libs: [
         "libc",
+        "libcutils",
         "liblog",
         "libnl",
     ],

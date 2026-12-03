@@ -8,8 +8,11 @@
  *
  * Only commands that have a meaning with a mainline cfg80211 driver are implemented:
  *   COUNTRY <alpha2>   NL80211_CMD_REQ_SET_REG (user regulatory hint)
+ *   MACADDR            current address of the station interface ("Macaddr = xx:..."); the
+ *                      Wi-Fi service uses it for WifiInfo and as the factory address
+ *                      fallback when there is no vendor HAL
  * Everything else (vendor ioctl commands of out-of-tree drivers: BTCOEXMODE, RXFILTER-*,
- * SETSUSPENDMODE, MACADDR ...) is refused, as before.
+ * SETSUSPENDMODE ...) is refused, as before.
  *
  * The file deliberately uses nothing from wpa_supplicant's internal headers: the layout
  * of its driver structures depends on build flags this library does not see.
@@ -20,9 +23,17 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
+#include <net/if.h>
+#include <net/if_arp.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+
+#include <cutils/properties.h>
 #include <linux/nl80211.h>
 #include <log/log.h>
 #include <netlink/genl/ctrl.h>
@@ -82,10 +93,43 @@ out:
 	return ret < 0 ? -1 : 0;
 }
 
+/*
+ * The interface is the one station interface of this device (wifi.interface): wcn36xx has
+ * no interface combinations, so the supplicant never drives a second one.
+ */
+static int ef60_get_macaddr(char *buf, size_t buf_len)
+{
+	char ifname[PROPERTY_VALUE_MAX];
+	struct ifreq ifr;
+	const unsigned char *a;
+	int fd, ret;
+
+	property_get("wifi.interface", ifname, "wlan0");
+	fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return -1;
+	memset(&ifr, 0, sizeof(ifr));
+	strlcpy(ifr.ifr_name, ifname, sizeof(ifr.ifr_name));
+	ret = ioctl(fd, SIOCGIFHWADDR, &ifr);
+	close(fd);
+	if (ret < 0 || ifr.ifr_hwaddr.sa_family != ARPHRD_ETHER) {
+		ALOGE("ef60 driver cmd: MACADDR: cannot read the address of %s", ifname);
+		return -1;
+	}
+	a = (const unsigned char *)ifr.ifr_hwaddr.sa_data;
+	ret = snprintf(buf, buf_len, "Macaddr = %02x:%02x:%02x:%02x:%02x:%02x\n",
+		       a[0], a[1], a[2], a[3], a[4], a[5]);
+	if (ret < 0 || (size_t)ret >= buf_len)
+		return -1;
+	return ret;
+}
+
 int wpa_driver_nl80211_driver_cmd(void *priv, char *cmd, char *buf, size_t buf_len)
 {
 	if (strncasecmp(cmd, "COUNTRY ", 8) == 0)
 		return ef60_set_country(cmd + 8);
+	if (strcasecmp(cmd, "MACADDR") == 0)
+		return ef60_get_macaddr(buf, buf_len);
 
 	ALOGD("ef60 driver cmd: not supported by this driver: %.32s", cmd);
 	return -1;
