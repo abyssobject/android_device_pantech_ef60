@@ -154,6 +154,10 @@ class RadioNetwork : public minimal::RadioNetwork {
     ::ndk::ScopedAStatus setAllowedNetworkTypesBitmap(int32_t serial,
                                                       int32_t networkTypeBitmap) override;
     ::ndk::ScopedAStatus getNetworkSelectionMode(int32_t serial) override;
+    ::ndk::ScopedAStatus getAvailableNetworks(int32_t serial) override;
+    /** The networks the modem finds (NAS network scan, up to a few minutes). */
+    bool scanNetworks(std::vector<::aidl::android::hardware::radio::network::OperatorInfo>* found,
+                      uint16_t* qmiError);
     ::ndk::ScopedAStatus setNetworkSelectionModeAutomatic(int32_t serial) override;
     ::ndk::ScopedAStatus setNetworkSelectionModeManual(
             int32_t serial, const std::string& operatorNumeric,

@@ -55,6 +55,7 @@ constexpr uint16_t kUimChangePin = 0x0028;
 constexpr uint16_t kUimGetServiceStatus = 0x0036;
 constexpr uint8_t kPin1 = 1;
 constexpr uint16_t kDmsGetCapabilities = 0x0020;
+constexpr uint16_t kNasNetworkScan = 0x0021;
 constexpr uint16_t kNasInitiateNetworkRegister = 0x0022;
 constexpr uint16_t kNasSetSystemSelectionPreference = 0x0033;
 constexpr uint16_t kNasGetSystemSelectionPreference = 0x0034;
@@ -851,6 +852,79 @@ ScopedAStatus RadioNetwork::getNetworkSelectionMode(int32_t serial) {
         return ok();
     }
     respond()->getNetworkSelectionModeResponse(noError(serial), *selection == 1);
+    return ok();
+}
+
+bool RadioNetwork::scanNetworks(std::vector<aidlNetwork::OperatorInfo>* found,
+                                uint16_t* qmiError) {
+    const auto resp =
+            mModem->qmux.request(qmi::NAS, kNasNetworkScan, qmi::Tlvs(), qmiError, 300000);
+    const auto nets = resp ? resp->find(0x10) : std::nullopt;
+    if (!nets || nets->size() < 2) return false;
+    const auto le16 = [](const qmi::Bytes& b, size_t at) { return b[at] | b[at + 1] << 8; };
+
+    // TLV 0x12: which of the networks have a three digit MNC (count, then MCC, MNC, flag)
+    std::vector<uint32_t> threeDigitMnc;
+    if (const auto pcs = resp->find(0x12); pcs && pcs->size() >= 2) {
+        for (size_t at = 2; at + 5 <= pcs->size(); at += 5) {
+            if ((*pcs)[at + 4]) threeDigitMnc.push_back(le16(*pcs, at) << 16 | le16(*pcs, at + 2));
+        }
+    }
+    // TLV 0x10: count, then MCC (2), MNC (2), status (1), length and text of the name
+    const size_t count = le16(*nets, 0);
+    size_t at = 2;
+    for (size_t i = 0; i < count && at + 6 <= nets->size(); i++) {
+        const uint16_t mcc = le16(*nets, at);
+        const uint16_t mnc = le16(*nets, at + 2);
+        const uint8_t status = (*nets)[at + 4];
+        const size_t nameLen = std::min<size_t>((*nets)[at + 5], nets->size() - at - 6);
+        const std::string name(nets->begin() + at + 6, nets->begin() + at + 6 + nameLen);
+        at += 6 + nameLen;
+
+        const bool three = std::find(threeDigitMnc.begin(), threeDigitMnc.end(),
+                                     static_cast<uint32_t>(mcc << 16 | mnc)) != threeDigitMnc.end();
+        aidlNetwork::OperatorInfo info;
+        info.operatorNumeric = StringPrintf(three ? "%03u%03u" : "%03u%02u", mcc, mnc);
+        info.alphaLong = name.empty() ? info.operatorNumeric : name;
+        info.alphaShort = info.alphaLong;
+        // status bits: 0-1 in use (1 current, 2 available), 4-5 forbidden (1 forbidden)
+        if ((status & 0x3) == 1) {
+            info.status = aidlNetwork::OperatorInfo::STATUS_CURRENT;
+        } else if ((status >> 4 & 0x3) == 1) {
+            info.status = aidlNetwork::OperatorInfo::STATUS_FORBIDDEN;
+        } else if ((status & 0x3) == 2) {
+            info.status = aidlNetwork::OperatorInfo::STATUS_AVAILABLE;
+        } else {
+            info.status = aidlNetwork::OperatorInfo::STATUS_UNKNOWN;
+        }
+        // the modem lists a network once per radio technology: the framework wants it once
+        const auto same = std::find_if(found->begin(), found->end(), [&](const auto& other) {
+            return other.operatorNumeric == info.operatorNumeric;
+        });
+        if (same == found->end()) {
+            found->push_back(info);
+        } else if (info.status == aidlNetwork::OperatorInfo::STATUS_CURRENT) {
+            same->status = info.status;
+        }
+    }
+    return true;
+}
+
+ScopedAStatus RadioNetwork::getAvailableNetworks(int32_t serial) {
+    LOG_CALL;
+    // The scan takes the modem up to a few minutes: answer from a thread of its own.
+    std::thread([this, serial] {
+        std::vector<aidlNetwork::OperatorInfo> found;
+        uint16_t error = 0;
+        if (!scanNetworks(&found, &error)) {
+            LOG(ERROR) << "NAS network scan failed: QMI error " << error;
+            respond()->getAvailableNetworksResponse(errorResponse(serial, RadioError::MODEM_ERR),
+                                                    {});
+            return;
+        }
+        LOG(INFO) << "Network scan: " << found.size() << " networks";
+        respond()->getAvailableNetworksResponse(noError(serial), found);
+    }).detach();
     return ok();
 }
 
