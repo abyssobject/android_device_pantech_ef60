@@ -26,6 +26,7 @@ static constexpr uint16_t kUimEventRegistration = 0x002e;
 static constexpr uint16_t kUimStatusChangeInd = 0x0032;
 static constexpr uint16_t kNasEventReportInd = 0x0002;
 static constexpr uint16_t kNasServingSystemInd = 0x0024;
+static constexpr uint16_t kNasSignalInfoInd = 0x0051;
 static constexpr uint16_t kWdsPacketServiceStatusInd = 0x0022;
 
 static std::vector<std::shared_ptr<ndk::ICInterface>> gPublishedHals;
@@ -70,7 +71,7 @@ void main() {
             sim->onCardStatusChanged();
         } else if (svc == qmi::NAS && msg == kNasServingSystemInd) {
             network->onNetworkStateChanged();
-        } else if (svc == qmi::NAS && msg == kNasEventReportInd) {
+        } else if (svc == qmi::NAS && (msg == kNasEventReportInd || msg == kNasSignalInfoInd)) {
             network->onSignalChanged();
         } else if (svc == qmi::WDS && msg == kWdsPacketServiceStatusInd) {
             if (const auto v = tlvs.find(0x01); v && !v->empty()) {

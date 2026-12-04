@@ -44,6 +44,8 @@ constexpr uint16_t kNasGetSignalStrength = 0x0020;
 constexpr uint16_t kNasGetServingSystem = 0x0024;
 constexpr uint16_t kNasSetEventReport = 0x0002;
 constexpr uint16_t kNasGetSignalInfo = 0x004f;
+constexpr uint16_t kNasRegisterIndications = 0x0003;
+constexpr uint16_t kNasConfigSignalInfo = 0x0050;
 
 constexpr uint16_t kUimReadTransparent = 0x0020;
 constexpr uint16_t kUimReadRecord = 0x0021;
@@ -975,15 +977,48 @@ ScopedAStatus RadioNetwork::setNetworkSelectionModeManual(
     return ok();
 }
 
-/** Ask the modem to report when the signal crosses one of these levels (RSSI, dBm). */
+/**
+ * Ask the modem to report when the signal crosses a level. The framework derives the bars from
+ * RSRP on LTE and from RSCP on WCDMA, so RSSI steps alone leave them stale: "config signal
+ * info" takes thresholds for each (the framework's default level limits), reported with the
+ * "signal info" indication. Firmware without it gets the older event report (RSSI only).
+ */
 void RadioNetwork::setup() {
-    const uint8_t report[] = {1, 5, static_cast<uint8_t>(-105), static_cast<uint8_t>(-95),
-                              static_cast<uint8_t>(-85), static_cast<uint8_t>(-75),
-                              static_cast<uint8_t>(-65)};
+    const uint8_t rssi[] = {5, static_cast<uint8_t>(-105), static_cast<uint8_t>(-95),
+                            static_cast<uint8_t>(-85), static_cast<uint8_t>(-75),
+                            static_cast<uint8_t>(-65)};
+    // count, then 16-bit little-endian dBm: -128, -118, -108, -98
+    const uint8_t rsrp[] = {4, 0x80, 0xff, 0x8a, 0xff, 0x94, 0xff, 0x9e, 0xff};
+    const uint8_t rscp[] = {4, static_cast<uint8_t>(-115), static_cast<uint8_t>(-105),
+                            static_cast<uint8_t>(-95), static_cast<uint8_t>(-85)};
     uint16_t error = 0;
-    if (!mModem->qmux.request(qmi::NAS, kNasSetEventReport,
-                              qmi::Tlvs().add(0x10, report, sizeof(report)), &error)) {
-        LOG(ERROR) << "NAS set event report failed: " << error;
+    qmi::Tlvs config;
+    config.add(0x10, rssi, sizeof(rssi)).add(0x16, rsrp, sizeof(rsrp));
+    qmi::Tlvs withRscp = config;
+    withRscp.add(0x18, rscp, sizeof(rscp));
+    bool configured = mModem->qmux.request(qmi::NAS, kNasConfigSignalInfo, withRscp, &error)
+                              .has_value();
+    if (!configured) {
+        LOG(INFO) << "NAS config signal info with RSCP: QMI error " << error << ", without it";
+        configured = mModem->qmux.request(qmi::NAS, kNasConfigSignalInfo, config, &error)
+                             .has_value();
+    }
+    if (configured) {
+        configured = mModem->qmux.request(qmi::NAS, kNasRegisterIndications,
+                                          qmi::Tlvs().u8(0x19, 1), &error)
+                             .has_value();
+    }
+    LOG(INFO) << "Signal reports: " << (configured ? "signal info thresholds" : "event report")
+              << (configured ? "" : " (config signal info failed, QMI error ")
+              << (configured ? "" : std::to_string(error) + ")");
+    if (!configured) {
+        const uint8_t report[] = {1, 5, static_cast<uint8_t>(-105), static_cast<uint8_t>(-95),
+                                  static_cast<uint8_t>(-85), static_cast<uint8_t>(-75),
+                                  static_cast<uint8_t>(-65)};
+        if (!mModem->qmux.request(qmi::NAS, kNasSetEventReport,
+                                  qmi::Tlvs().add(0x10, report, sizeof(report)), &error)) {
+            LOG(ERROR) << "NAS set event report failed: " << error;
+        }
     }
     // For the log: what the modem has and what it is set to use (read only).
     const auto pref = mModem->qmux.request(qmi::NAS, kNasGetSystemSelectionPreference);
@@ -1059,6 +1094,7 @@ ScopedAStatus RadioNetwork::getSignalStrength(int32_t serial) {
  * must not wait for a QMI answer itself: the new values are read on a thread of their own.
  */
 void RadioNetwork::onSignalChanged() {
+    LOG(DEBUG) << "Signal change reported by the modem";
     std::thread([this] {
         indicate()->currentSignalStrength(RadioIndicationType::UNSOLICITED, signal());
     }).detach();
