@@ -9,11 +9,14 @@
 
 #define FAILURE_DEBUG_PREFIX "Ef60Camera"
 
+#include <dirent.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <algorithm>
 #include <memory>
+#include <string>
 
 #include <linux/media-bus-format.h>
 #include <linux/videodev2.h>
@@ -132,12 +135,18 @@ constexpr uint32_t kPerfRequests = 60;      // one "perf" log line per this many
 constexpr int32_t kLensMin = 70;
 constexpr int32_t kLensMax = 1020;
 constexpr int32_t kLensRest = 380;
-// The distance scale (diopters) over the travel is a convention, not a measurement
-// (LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED): 0 at kLensMin, this at kLensMax.
-// Which end is the far one has not been seen yet; autofocus does not need to know.
+// The module EEPROM holds its infinity and macro positions (this phone: 378, the rest
+// position, and 744; kernel wv560.c reads them, sysfs af_calibration). With them the
+// scan covers infinity..macro plus a margin for the module's tolerances instead of the
+// whole travel (finer steps, shorter scan), and the distance scale is 0 diopters at
+// infinity, kLensMaxDiopters at macro. The macro distance (10 cm) is the usual value for
+// such modules, not a measurement: LENS_INFO_FOCUS_DISTANCE_CALIBRATION stays
+// UNCALIBRATED. Without calibration: the whole travel, 0 at kLensMin.
 constexpr float kLensMaxDiopters = 10.0f;
-constexpr int32_t kAfCoarseStep = 95;       // 11 positions over the travel
-constexpr int32_t kAfFineStep = 19;         // 11 positions around the best coarse one
+constexpr int32_t kAfCalMargin = 40;
+constexpr const char* kLensCalDir = "/sys/bus/i2c/drivers/wv560";
+constexpr int32_t kAfCoarseIntervals = 10;  // 11 positions over the scan range
+constexpr int32_t kAfFineDivider = 5;       // fine step = coarse step / this
 constexpr int32_t kAfSettleFrames = 2;      // frames after a move that are not measured
 // "in focus": the sharpest position is this much sharper than the dullest one; a scene
 // without detail (a plain wall) changes less over the travel (0.72..0.85, focus-drv1)
@@ -713,19 +722,72 @@ bool Ef60Camera::moveLens(const int32_t position) {
 }
 
 float Ef60Camera::lensDiopters() const {
-    return kLensMaxDiopters * float(mLensPos - kLensMin) / float(kLensMax - kLensMin);
+    const bool cal = mLensInfinity >= 0;
+    const int32_t far = cal ? mLensInfinity : kLensMin;
+    const int32_t near = cal ? mLensMacro : kLensMax;
+    return std::clamp(kLensMaxDiopters * float(mLensPos - far) / float(near - far),
+                      0.0f, kLensMaxDiopters);
+}
+
+int32_t Ef60Camera::lensForDiopters(const float diopters) const {
+    const bool cal = mLensInfinity >= 0;
+    const int32_t far = cal ? mLensInfinity : kLensMin;
+    const int32_t near = cal ? mLensMacro : kLensMax;
+    return far + int32_t(lroundf(std::clamp(diopters, 0.0f, kLensMaxDiopters) /
+                                 kLensMaxDiopters * float(near - far)));
+}
+
+// The driver reads the EEPROM when the actuator first answers (sensor streaming), so this
+// is asked again until it has an answer.
+void Ef60Camera::readLensCalibration() {
+    if (mLensInfinity >= 0) {
+        return;
+    }
+    DIR* d = opendir(kLensCalDir);
+    if (d == nullptr) {
+        return;
+    }
+    while (const dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') {
+            continue;
+        }
+        const std::string path = std::string(kLensCalDir) + "/" + e->d_name + "/af_calibration";
+        FILE* f = fopen(path.c_str(), "re");
+        if (f == nullptr) {
+            continue;
+        }
+        int inf = -1, macro = -1;
+        if ((fscanf(f, "%d %d", &inf, &macro) == 2) && (inf >= kLensMin) &&
+            (macro <= kLensMax) && (macro > inf)) {
+            mLensInfinity = inf;
+            mLensMacro = macro;
+            ALOGI("focus: module calibration infinity %d, macro %d", inf, macro);
+        }
+        fclose(f);
+        break;
+    }
+    closedir(d);
 }
 
 void Ef60Camera::startFocusScan(const bool active) {
+    readLensCalibration();
+    if (mLensInfinity >= 0) {
+        mAfLow = std::max(mLensInfinity - kAfCalMargin, kLensMin);
+        mAfHigh = std::min(mLensMacro + kAfCalMargin, kLensMax);
+    } else {
+        mAfLow = kLensMin;
+        mAfHigh = kLensMax;
+    }
+    mAfCoarseStep = std::max((mAfHigh - mAfLow) / kAfCoarseIntervals, 1);
     mAfScan = AfScan::kCoarse;
     mAfScanActive = active;
-    mAfScanStep = kAfCoarseStep;
-    mAfScanEnd = kLensMax;
+    mAfScanStep = mAfCoarseStep;
+    mAfScanEnd = mAfHigh;
     mAfBest = -1.0f;
     mAfWorst = 1e30f;
     mAfBestPos = mLensPos;
     mAfNeedScan = false;
-    moveLens(kLensMin);
+    moveLens(mAfLow);
     mAfWait = kAfSettleFrames + 1;  // (the longest move)
     mAfState = active ? ANDROID_CONTROL_AF_STATE_ACTIVE_SCAN :
                         ANDROID_CONTROL_AF_STATE_PASSIVE_SCAN;
@@ -746,9 +808,8 @@ void Ef60Camera::runAutoFocus(const CamssPipeline::Frame& frame) {
     }
 
     if (mAfMode == ANDROID_CONTROL_AF_MODE_OFF) {
-        const int32_t wanted = kLensMin + int32_t(lroundf(
-            std::clamp(mManualDiopters, 0.0f, kLensMaxDiopters) / kLensMaxDiopters *
-            (kLensMax - kLensMin)));
+        readLensCalibration();
+        const int32_t wanted = lensForDiopters(mManualDiopters);
         if (wanted != mLensPos) {
             moveLens(wanted);
         }
@@ -794,9 +855,9 @@ void Ef60Camera::runAutoFocus(const CamssPipeline::Frame& frame) {
         if (mAfScan == AfScan::kCoarse) {
             // again, finer, between the neighbours of the best step
             mAfScan = AfScan::kFine;
-            mAfScanStep = kAfFineStep;
-            mAfScanEnd = std::min(mAfBestPos + kAfCoarseStep, kLensMax);
-            moveLens(std::max(mAfBestPos - kAfCoarseStep, kLensMin));
+            mAfScanStep = std::max(mAfCoarseStep / kAfFineDivider, 1);
+            mAfScanEnd = std::min(mAfBestPos + mAfCoarseStep, mAfHigh);
+            moveLens(std::max(mAfBestPos - mAfCoarseStep, mAfLow));
             mAfWait = kAfSettleFrames + 1;
             return;
         }

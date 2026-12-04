@@ -159,6 +159,15 @@ private:
     void startFocusScan(bool active);
     bool moveLens(int32_t position);
     float lensDiopters() const;
+    int32_t lensForDiopters(float diopters) const;
+    void readLensCalibration();
+    // the module's own infinity and macro positions (EEPROM, through the actuator
+    // driver's sysfs af_calibration), -1 while unknown
+    int32_t mLensInfinity = -1;
+    int32_t mLensMacro = -1;
+    int32_t mAfLow = 0;             // scan range and coarse step of this scan
+    int32_t mAfHigh = 0;
+    int32_t mAfCoarseStep = 0;
     const bool mHasFocus;
     uint8_t mAfMode = 0;            // ANDROID_CONTROL_AF_MODE_OFF
     uint8_t mAfState = 0;           // ANDROID_CONTROL_AF_STATE_INACTIVE
