@@ -113,8 +113,8 @@ on charger
     start ef60-chargerd
 
 on property:sys.boot_completed=1
-    # Home key boot rainbow (leds-lp5523): normally ended by the lights HAL's first LED
-    # command (stock behaviour); make sure it does not outlast the boot.
+    # Home key boot rainbow (leds-lp5523): as on the stock phone it runs until the boot has
+    # finished and the home screen is up; the kernel then applies the lights HAL's LED state.
     write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0
     # GPU boot gate: this boot completed
     rm /data/vendor/ef60_gpu_booting
