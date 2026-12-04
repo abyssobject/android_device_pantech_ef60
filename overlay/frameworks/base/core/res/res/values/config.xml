@@ -5,7 +5,38 @@
     <integer name="config_screenBrightnessSettingMinimum">5</integer>
     <integer name="config_screenBrightnessSettingMaximum">255</integer>
     <integer name="config_screenBrightnessSettingDefault">110</integer>
-    <bool name="config_automatic_brightness_available">false</bool>
+    <!-- Automatic brightness: APDS-9930 light sensor (sensors-ef60). With this false the
+         Settings toggle only stored the mode and DisplayPowerController kept the manual
+         policy (mBrightnessReason=manual, mLightSensor=null in auto mode).
+         Lux zones and levels: Pantech msm8974-common overlay. -->
+    <bool name="config_automatic_brightness_available">true</bool>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>10</item>
+        <item>50</item>
+        <item>100</item>
+        <item>200</item>
+        <item>400</item>
+        <item>500</item>
+        <item>800</item>
+        <item>1000</item>
+        <item>1600</item>
+        <item>3000</item>
+        <item>10000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>14</item>
+        <item>28</item>
+        <item>37</item>
+        <item>51</item>
+        <item>71</item>
+        <item>80</item>
+        <item>96</item>
+        <item>108</item>
+        <item>144</item>
+        <item>181</item>
+        <item>254</item>
+        <item>255</item>
+    </integer-array>
 
     <!-- Navigation: 3-button by default; gesture nav stays selectable in Settings -->
     <integer name="config_navBarInteractionMode">0</integer>
