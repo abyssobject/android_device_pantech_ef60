@@ -54,6 +54,9 @@ cc_binary {
     name: "android.hardware.radio-service.ef60",
     defaults: ["ef60-radio-defaults"],
     relative_install_path: "hw",
+    // This HAL is the phone's RIL: the reference rild that telephony_vendor.mk brings along (it
+    // talks to an emulator's AT port, here it only sleeps) is not installed.
+    overrides: ["rild"],
     init_rc: ["android.hardware.radio-service.ef60.rc"],
     vintf_fragments: ["android.hardware.radio-service.ef60.xml"],
     static_libs: [
