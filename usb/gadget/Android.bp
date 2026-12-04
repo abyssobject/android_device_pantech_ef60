@@ -18,5 +18,6 @@ cc_binary {
         "libbase",
         "libbinder_ndk",
         "liblog",
+        "libpower",
     ],
 }

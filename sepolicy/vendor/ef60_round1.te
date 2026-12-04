@@ -21,3 +21,5 @@ allow hal_usb_gadget_default functionfs:dir r_dir_perms;
 allow hal_usb_gadget_default functionfs:file getattr;
 get_prop(hal_usb_gadget_default, ffs_control_prop)
 r_dir_file(hal_usb_gadget_default, sysfs_udc)
+# 2026-12-04: a wake lock for the time a function switch leaves the gadget unbound
+wakelock_use(hal_usb_gadget_default)

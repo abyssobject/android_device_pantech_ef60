@@ -11,6 +11,7 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/strings.h>
+#include <wakelock/wakelock.h>
 
 #include <errno.h>
 #include <string.h>
@@ -19,6 +20,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <optional>
 #include <thread>
 
 namespace aidl::android::hardware::usb::gadget {
@@ -73,6 +75,19 @@ const char* productId(int64_t functions) {
     if (functions & GadgetFunction::MTP) return adb ? "0x4ee2" : "0x4ee1";
     if (functions & GadgetFunction::PTP) return adb ? "0x4ee6" : "0x4ee5";
     return "0x4ee7";  // adb
+}
+
+// Held from the unbind until the new gadget is bound. With the gadget unbound the kernel keeps
+// the phone awake for 5 s only (udc core: "not attached"); a switch waits for adbd to reopen its
+// FunctionFS (up to 1.5 s) and for the framework's mtp/ptp files (up to the caller's timeout),
+// which can take longer. Without the lock the phone could suspend half way: with the RPM sleep
+// (mem_sleep deep, deep_l2=2) only the MPM's interrupts wake it, and every short wake-up
+// (an alarm) suspends again before the bind is done - the phone stays off the host (the
+// adb -> mtp+adb switch of 2026-12-03 07:16:23: arrival and removal in the same second, then
+// nothing). After the bind the kernel takes over (pull-up: 3 s; addressed/configured: held).
+// (WakeLock can be neither copied nor moved: return the prvalue so the copy is elided.)
+std::optional<::android::wakelock::WakeLock> transitionLock() {
+    return ::android::wakelock::WakeLock::tryGet("usb-gadget-ef60");
 }
 
 std::string describe(int64_t functions) {
@@ -132,6 +147,7 @@ void UsbGadget::rebindIfUnbound() {
     if (!mWanted || readBoundFunctions() != 0) return;
     if ((mWanted & GadgetFunction::ADB) && !ffsReady("adb")) return;
     LOG(INFO) << "gadget not bound, wanted " << describe(mWanted) << ": binding";
+    const auto wl = transitionLock();
     unbind();
     if (bind(mWanted, 3000)) {
         mCurrentFunctions = mWanted;
@@ -286,6 +302,7 @@ ScopedAStatus UsbGadget::setCurrentUsbFunctions(int64_t functions,
         mWanted = functions;
         mApplied = true;
     } else {
+        const auto wl = transitionLock();
         mCurrentFunctions = functions;
         mWanted = functions;
         mApplied = false;
@@ -341,6 +358,7 @@ ScopedAStatus UsbGadget::reset(const std::shared_ptr<IUsbGadgetCallback>& callba
     const int64_t functions = readBoundFunctions();
     std::string udcFile = std::string(kGadget) + "UDC";
     if (functions != 0) {
+        const auto wl = transitionLock();
         const uint32_t serial = adbReadySerial();
         WriteStringToFile("\n", udcFile);
         if (functions & GadgetFunction::ADB) {

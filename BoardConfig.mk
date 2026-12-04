@@ -31,10 +31,15 @@ BOARD_KERNEL_IMAGE_NAME := zImage
 # at ~16 MB and the relocated zImage below 0x01e00000 (checked at every kernel build by
 # scripts/kbuild_small.sh), so the DT goes to 0x01e00000 and the ramdisk to 0x02000000.
 BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
-BOARD_KERNEL_CMDLINE := androidboot.hardware=ef60 console=ttyMSM0,115200n8
-BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/f9824900.mmc
+# The Pantech LK reads only the 512 byte cmdline field of the boot header (not extra_cmdline):
+# everything past byte 511 is dropped without a word. Until 2026-12-04 the line had grown to
+# ~560 bytes and lost "ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1" - the
+# CPUs ran at 960 MHz at most (status bar frames 32 ms). scripts/build_rom_zip.sh now refuses a
+# boot.img whose command line does not fit. "console=ttyMSM0,115200n8 androidboot.hardware=ef60"
+# come from the kernel itself (CONFIG_CMDLINE, CONFIG_CMDLINE_EXTEND) and are not repeated here.
+BOARD_KERNEL_CMDLINE := androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
-BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
+# (firmware_class.path: set by init.ef60.rc "on init"; /vendor is not mounted before that anyway)
 BOARD_KERNEL_CMDLINE += printk.devkmsg=on loop.max_part=7
 # Venus probes before its firmware is reachable; without this its failed probe keeps mmcc from
 # sync_state and the GPU then starts on a never-collapsed oxili GDSC and the SoC resets (11-30)
