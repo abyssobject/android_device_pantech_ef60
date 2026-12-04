@@ -154,6 +154,10 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example_recovery \
     android.hardware.power-service.example
 
+# Offline charging screen of the vendor health HAL (--charger): it loads its battery images from
+# /vendor/etc/res/images/default/charger/, which only these modules install.
+PRODUCT_PACKAGES += charger_res_images_vendor
+
 # ---- Vibrator (PM8941 vibrator, input FF rumble device "pm8xxx_vib_ffmemless") ----
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.ef60

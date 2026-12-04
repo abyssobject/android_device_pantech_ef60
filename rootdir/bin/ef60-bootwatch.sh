@@ -10,6 +10,14 @@
 T=${1:-180}
 k() { echo "<3>ef60-bootwatch: $*" > /dev/kmsg; }
 
+# The stock LK starts a cable power-on at a low battery (<= 4 %) with androidboot.mode=charger.
+# That boot never completes by design (init runs only the charger class): crashing it after a
+# few minutes would restart the phone - into Android at a battery LK just refused to boot at.
+if [ "$(getprop ro.bootmode)" = "charger" ]; then
+	k "charger boot (ro.bootmode=charger): no boot completion expected, not watching"
+	exit 0
+fi
+
 sleep $T
 
 waited=$T

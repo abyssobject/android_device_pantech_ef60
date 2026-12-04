@@ -97,6 +97,15 @@ on boot
     # WCNSS Bluetooth stays "unconfigured" without a public address (see tools/btaddr)
     start ef60-btaddr
 
+# Offline charging: the stock LK boots a cable power-on at <= 4 % battery with
+# androidboot.mode=charger (docs/OFFLINE_CHARGING.md). init then runs only the charger class
+# (no late-init, so nothing from "on boot" above): the charging policy needs its attribute and
+# has to run here too, otherwise a hot or cold battery would keep charging.
+on charger
+    chown system system /sys/devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode
+    chmod 0664 /sys/devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode
+    start ef60-chargerd
+
 on property:sys.boot_completed=1
     # GPU boot gate: this boot completed
     rm /data/vendor/ef60_gpu_booting

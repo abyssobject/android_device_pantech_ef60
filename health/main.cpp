@@ -110,6 +110,11 @@ class HealthEf60 : public Health {
 int main(int argc, char** argv) {
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
+    // Offline charging (androidboot.mode=charger) is what the stock LK starts at <= 4 % battery.
+    // A long power-key press there restarts the phone, and a restart boots Android: only allow
+    // it above 5 %, the level at which the stock kernel itself restarted into Android
+    // (kernel drivers/misc/ef60_pwron.c, docs/OFFLINE_CHARGING.md).
+    config->boot_min_cap = 6;
     auto binder = ndk::SharedRefBase::make<HealthEf60>("default", std::move(config));
 
     if (argc >= 2 && std::string_view(argv[1]) == "--charger") {
