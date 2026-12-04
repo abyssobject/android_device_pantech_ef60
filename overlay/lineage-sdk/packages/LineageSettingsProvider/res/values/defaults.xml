@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pantech ef60: LineageSettingsProvider defaults -->
+<resources>
+    <!-- Notification LED stays lit while the screen is on (user request 12-05); the
+         battery LED does not depend on the screen. Can still be turned off in Settings. -->
+    <bool name="def_notification_light_screen_on">true</bool>
+</resources>
