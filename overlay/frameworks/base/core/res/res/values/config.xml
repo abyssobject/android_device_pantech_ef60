@@ -72,4 +72,8 @@
     <string-array name="config_biometric_sensors" translatable="false">
         <item>0:2:255</item>
     </string-array>
+
+    <!-- First API level 19, but no fingerprintd store ever existed: give the vendor HAL
+         /data/vendor_de/<user>/fpdata (patches/frameworks_base-0002). -->
+    <bool name="config_fingerprintVendorDeStore">true</bool>
 </resources>
