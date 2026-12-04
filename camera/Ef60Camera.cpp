@@ -9,14 +9,12 @@
 
 #define FAILURE_DEBUG_PREFIX "Ef60Camera"
 
-#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <algorithm>
 #include <memory>
-#include <string>
 
 #include <linux/media-bus-format.h>
 #include <linux/videodev2.h>
@@ -144,7 +142,10 @@ constexpr int32_t kLensRest = 380;
 // UNCALIBRATED. Without calibration: the whole travel, 0 at kLensMin.
 constexpr float kLensMaxDiopters = 10.0f;
 constexpr int32_t kAfCalMargin = 40;
-constexpr const char* kLensCalDir = "/sys/bus/i2c/drivers/wv560";
+// (the device path itself: the HAL's policy may read this file only, not list
+// /sys/bus/i2c/drivers or follow its links; sepolicy sysfs_ef60_lens_cal)
+constexpr const char* kLensCalPath =
+        "/sys/devices/platform/soc/fda0c000.cci/i2c-4/4-0070/af_calibration";
 constexpr int32_t kAfCoarseIntervals = 10;  // 11 positions over the scan range
 constexpr int32_t kAfFineDivider = 5;       // fine step = coarse step / this
 constexpr int32_t kAfSettleFrames = 2;      // frames after a move that are not measured
@@ -743,30 +744,18 @@ void Ef60Camera::readLensCalibration() {
     if (mLensInfinity >= 0) {
         return;
     }
-    DIR* d = opendir(kLensCalDir);
-    if (d == nullptr) {
+    FILE* f = fopen(kLensCalPath, "re");
+    if (f == nullptr) {
         return;
     }
-    while (const dirent* e = readdir(d)) {
-        if (e->d_name[0] == '.') {
-            continue;
-        }
-        const std::string path = std::string(kLensCalDir) + "/" + e->d_name + "/af_calibration";
-        FILE* f = fopen(path.c_str(), "re");
-        if (f == nullptr) {
-            continue;
-        }
-        int inf = -1, macro = -1;
-        if ((fscanf(f, "%d %d", &inf, &macro) == 2) && (inf >= kLensMin) &&
-            (macro <= kLensMax) && (macro > inf)) {
-            mLensInfinity = inf;
-            mLensMacro = macro;
-            ALOGI("focus: module calibration infinity %d, macro %d", inf, macro);
-        }
-        fclose(f);
-        break;
+    int inf = -1, macro = -1;
+    if ((fscanf(f, "%d %d", &inf, &macro) == 2) && (inf >= kLensMin) &&
+        (macro <= kLensMax) && (macro > inf)) {
+        mLensInfinity = inf;
+        mLensMacro = macro;
+        ALOGI("focus: module calibration infinity %d, macro %d", inf, macro);
     }
-    closedir(d);
+    fclose(f);
 }
 
 void Ef60Camera::startFocusScan(const bool active) {

@@ -36,3 +36,8 @@ allow hal_camera_default sysfs_leds:dir search;
 allow hal_camera_default sysfs_leds:lnk_file read;
 # (the LED's directory is reached through /sys/devices/platform/soc/...)
 allow hal_camera_default sysfs:dir search;
+
+# Rear module AF calibration read by the lens driver from the module EEPROM:
+# .../4-0070/af_calibration (only that file is labelled; read only)
+type sysfs_ef60_lens_cal, fs_type, sysfs_type;
+allow hal_camera_default sysfs_ef60_lens_cal:file r_file_perms;
