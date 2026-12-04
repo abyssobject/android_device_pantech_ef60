@@ -5,6 +5,7 @@
  * in a scratch directory, to check that the engine runs, where it writes and
  * that a different pattern is rejected.
  *   fpc1080_engine_test <scratch dir>
+ *   fpc1080_engine_test strings <first> <last>   (matcher's built-in string table)
  */
 #include <dirent.h>
 #include <math.h>
@@ -12,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 int CS_Enrol(unsigned char* frames, int count, int finger, int trial, const char* path);
@@ -63,9 +65,37 @@ static void list_dir(const char* d) {
     closedir(dir);
 }
 
+/*
+ * Resource::getString(int) of the matcher: decrypts entry <index> of its built-in string table
+ * into a (COW libstdc++) std::string returned through the hidden first argument, whose only
+ * member is the pointer to the characters.
+ */
+void _ZN8Resource9getStringEi(char** out, int index);
+
+/* "strings <first> <last>": print the matcher's string table entries (each in its own process). */
+static int print_strings(int first, int last) {
+    for (int i = first; i <= last; i++) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            char* s = NULL;
+            _ZN8Resource9getStringEi(&s, i);
+            printf("string %d: \"%s\"\n", i, s ? s : "(null)");
+            fflush(stdout);
+            _exit(0);
+        }
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (!WIFEXITED(st))
+            printf("string %d: (crashed)\n", i);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     char tpl[512];
     int list[8], n, ret;
+    if (argc == 4 && strcmp(argv[1], "strings") == 0)
+        return print_strings(atoi(argv[2]), atoi(argv[3]));
     unsigned char* a = malloc(FRAMES * W * H);
     unsigned char* b = malloc(FRAMES * W * H);
     if (argc < 2 || !a || !b)

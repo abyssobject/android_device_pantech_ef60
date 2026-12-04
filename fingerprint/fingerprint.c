@@ -56,6 +56,8 @@ int CS_GetEnrolledFingerList(const char* path, int* list, int size);
 int CS_DeleteTemplate(int finger, const char* path);
 
 #define CS_ERROR_NO_MATCH (-60006)
+/* CS_VerifyUUIDWithAdaptiveMode: the swipe was reconstructed but no ridge feature was found. */
+#define CS_ERROR_NO_FEATURES (-60007)
 #define CS_ERROR_IMAGE_TOO_SHORT (-60011)
 
 /* kernel driver drivers/misc/fpc1080.c */
@@ -631,8 +633,16 @@ static void do_scan(fpc_dev_t* dev, uint32_t generation) {
             report_canceled(dev);
             return;
         }
+        /*
+         * Unusable swipes are not match attempts: tell the user to swipe again instead of
+         * counting a failure towards the lockout.
+         */
         if (ret == CS_ERROR_IMAGE_TOO_SHORT) {
             send_acquired(dev, FINGERPRINT_ACQUIRED_PARTIAL);
+            continue;
+        }
+        if (ret == CS_ERROR_NO_FEATURES) {
+            send_acquired(dev, FINGERPRINT_ACQUIRED_INSUFFICIENT);
             continue;
         }
         send_acquired(dev, FINGERPRINT_ACQUIRED_GOOD);
