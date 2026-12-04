@@ -1,0 +1,8 @@
+# Lineage health HAL (charging control, LIMIT mode): the charging limit thresholds of the
+# smb347 charger (charge_control_{start,end}_threshold), reached through
+# /sys/class/power_supply/smb347-usb. Nothing else of the charger is writable to it.
+allow hal_lineage_health_default ef60_sysfs_charge_limit:file rw_file_perms;
+r_dir_file(hal_lineage_health_default, sysfs_batteryinfo)
+allow hal_lineage_health_default sysfs:dir search;
+allow hal_lineage_health_default sysfs:lnk_file read;
+allow vendor_init ef60_sysfs_charge_limit:file { getattr setattr };

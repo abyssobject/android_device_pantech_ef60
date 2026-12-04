@@ -154,6 +154,15 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example_recovery \
     android.hardware.power-service.example
 
+# LineageOS charging control (Settings > Battery > Charging control): the Lineage health HAL in
+# LIMIT mode on the smb347 charge_control_{start,end}_threshold properties. The kernel stops
+# charging itself (CMD_A charge enable) when the battery reaches the end threshold and resumes
+# below the start threshold. Not a bypass: with charging off the phone runs from the battery
+# (the SMB347 has no separate system path), so no BYPASS mode and the framework keeps its
+# 10 % recharge margin. No toggle node (the default toggle paths do not exist here and the
+# default HAL would wait for them forever). Build configuration: BoardConfig.mk.
+PRODUCT_PACKAGES += vendor.lineage.health-service.default
+
 # Offline charging screen of the vendor health HAL (--charger): it loads its battery images from
 # /vendor/etc/res/images/default/charger/, which only these modules install.
 PRODUCT_PACKAGES += charger_res_images_vendor
