@@ -3,3 +3,8 @@
 # sys.usb.configfs to 0 in early-init; without this ADB and sideload never come up.
 on init
     setprop sys.usb.configfs 1
+
+# The kernel starts the home key boot rainbow (leds-lp5523); recovery has no lights HAL to
+# end it, so end it once recovery is up.
+on boot
+    write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0
