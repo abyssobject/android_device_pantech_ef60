@@ -5,8 +5,9 @@
  * the SoC temperature, every two seconds.
  *
  * What it can do to the phone: stop charging when the battery is below -5 or above 58 degC
- * (always), and - only with persist.vendor.ef60.charger.ac=1 - switch to the high-current states
- * for a wall charger. With the property unset a wall charger is only reported in the log.
+ * (always), and switch to the high-current states for a wall charger: at once for a charging
+ * port found by BC1.2 in the USB PHY (CDP/DCP, as stock), for a source only guessed to be a
+ * wall charger (not enumerated for 90 s) only with persist.vendor.ef60.charger.ac=1.
  * If the daemon dies the kernel still returns to the 500 mA state when the charger is removed.
  */
 #define LOG_TAG "ef60-chargerd"
@@ -26,6 +27,8 @@
 #define USB_ONLINE "/sys/class/power_supply/smb347-usb/online"
 #define BATT_TEMP "/sys/class/power_supply/battery/temp"
 #define UDC_STATE "/sys/class/udc/ci_hdrc.0/state"
+/* BC1.2 result of the HS PHY (sdp/cdp/dcp/none/unknown) */
+#define PHY_CHARGER_TYPE "/sys/devices/platform/soc/f9a55000.usb/ci_hdrc.0/ci_hdrc.0.ulpi/charger_type"
 #define SOC_ZONE_TYPE "modemtx-thermal" /* tsens sensor 2, the one the vendor kernel watches */
 
 static int read_line(const char *path, char *buf, size_t len) {
@@ -100,28 +103,30 @@ int main(void) {
         struct timespec ts;
         clock_gettime(CLOCK_BOOTTIME, &ts);
         int online = 0, temp = 250, soc = 0;
-        char udc[32] = "";
+        char udc[32] = "", ptype[16] = "";
         bool have_temp = read_int(BATT_TEMP, &temp) == 0;
 
         read_int(USB_ONLINE, &online);
         read_line(UDC_STATE, udc, sizeof(udc));
+        read_line(PHY_CHARGER_TYPE, ptype, sizeof(ptype));
         if (soc_path[0]) read_int(soc_path, &soc);
 
+        enum port port = port_parse(ptype);
         cable_update(&cable, online == 1, udc, ts.tv_sec);
-        enum cable kind = cable_kind(&cable, ts.tv_sec);
+        enum cable kind = cable_kind(&cable, ts.tv_sec, port);
         /* without a temperature reading keep the zone we had (unknown stays unknown = no change) */
         if (have_temp) zone = zone_next(zone, temp);
         tsens_limited = tsens_next(tsens_limited, soc);
         if (kind != CABLE_AC) tsens_limited = false;
 
-        bool allow = ac_allowed();
+        bool allow = ac_states_allowed(port, ac_allowed());
         const char *want = mode_for(kind, zone == ZONE_UNKNOWN ? ZONE_NORMAL : zone, tsens_limited,
                                     allow);
 
         if (kind != last_kind) {
-            ALOGI("power source: %s (udc \"%s\", battery %d.%d degC zone %s)",
-                  kind == CABLE_AC ? "wall charger" : kind == CABLE_USB ? "USB" : "none", udc,
-                  temp / 10, abs(temp % 10), zone_name(zone));
+            ALOGI("power source: %s (BC1.2 \"%s\", udc \"%s\", battery %d.%d degC zone %s)",
+                  kind == CABLE_AC ? "wall charger" : kind == CABLE_USB ? "USB" : "none", ptype,
+                  udc, temp / 10, abs(temp % 10), zone_name(zone));
             last_kind = kind;
             reported_ac = false;
         }

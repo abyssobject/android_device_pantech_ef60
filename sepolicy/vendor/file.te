@@ -28,5 +28,8 @@ type ef60_sysfs_charge_mode, fs_type, sysfs_type;
 # smb347-usb charge_control_{start,end}_threshold (charging limit, written by the Lineage health HAL)
 type ef60_sysfs_charge_limit, fs_type, sysfs_type;
 
+# HS PHY charger_type (BC1.2 result, read by ef60-chargerd)
+type ef60_sysfs_usb_charger_type, fs_type, sysfs_type;
+
 # /data/vendor/ef60_time: the offset between real time and the RTC counter (ef60-timekeepd)
 type ef60_time_data_file, file_type, data_file_type;

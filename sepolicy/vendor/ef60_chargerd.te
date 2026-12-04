@@ -11,3 +11,6 @@ allow vendor_init ef60_sysfs_charge_mode:file { getattr setattr };
 r_dir_file(ef60_chargerd, sysfs_batteryinfo)
 r_dir_file(ef60_chargerd, sysfs_udc)
 r_dir_file(ef60_chargerd, sysfs_thermal)
+# the BC1.2 charger type of the USB PHY (path under the generic sysfs USB controller dirs)
+allow ef60_chargerd ef60_sysfs_usb_charger_type:file r_file_perms;
+allow ef60_chargerd sysfs:dir search;

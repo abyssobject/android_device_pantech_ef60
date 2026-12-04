@@ -9,9 +9,13 @@
  *   - state per zone and cable: smb349_current_jeita()
  *   - SoC temperature limit (tsens sensor 2, on above 53 degC, off below 48 degC):
  *     t_sensor_value() / smb349_t_sense_limit()
+ *   - the charger type from BC1.2 detection in the USB PHY: CDP and DCP are a wall charger
+ *     (PANTECH_AC), SDP is USB: qpnp-charger.c:1563-1591. The kernel's HS PHY driver does the
+ *     detection (charger_type attribute, kernel phy-qcom-usb-hs.c).
  *   - a source that has not been enumerated by a USB host 90 s after it was attached is a
- *     wall charger: qpnp-charger.c check_abnormal_worker() (the vendor kernel's first means,
- *     BC1.2 in the DWC3 PHY, does not exist on the mainline USB stack of this phone)
+ *     wall charger: qpnp-charger.c check_abnormal_worker() (chargers that BC1.2 reads as SDP,
+ *     e.g. with D+/D- open; only with persist.vendor.ef60.charger.ac=1, because a PC that is
+ *     asleep does not enumerate either)
  */
 #ifndef EF60_CHARGERD_POLICY_H
 #define EF60_CHARGERD_POLICY_H
@@ -21,6 +25,18 @@
 
 enum zone { ZONE_COLD, ZONE_COOL, ZONE_NORMAL, ZONE_WARM, ZONE_HOT, ZONE_MAX, ZONE_UNKNOWN = ZONE_MAX };
 enum cable { CABLE_NONE, CABLE_USB, CABLE_AC };
+/* BC1.2 result of the USB PHY ("none", "unknown" or no attribute = PORT_UNKNOWN) */
+enum port { PORT_UNKNOWN, PORT_SDP, PORT_CDP, PORT_DCP };
+
+static inline enum port port_parse(const char *s) {
+    if (!strcmp(s, "sdp")) return PORT_SDP;
+    if (!strcmp(s, "cdp")) return PORT_CDP;
+    if (!strcmp(s, "dcp")) return PORT_DCP;
+    return PORT_UNKNOWN;
+}
+
+/* a charging port by BC1.2: allowed to draw the wall charger current */
+static inline bool port_is_charger(enum port p) { return p == PORT_CDP || p == PORT_DCP; }
 
 /* tenths of a degree Celsius */
 static const int zone_min[ZONE_MAX] = { -2000, -80, 20, 400, 550 };
@@ -79,16 +95,16 @@ static inline void cable_update(struct cable_state *c, bool online, const char *
     else if (udc_host_seen(udc)) c->host_seen = true;
 }
 
-static inline enum cable cable_kind(const struct cable_state *c, long now) {
+static inline enum cable cable_kind(const struct cable_state *c, long now, enum port port) {
     if (!c->online) return CABLE_NONE;
+    if (port_is_charger(port)) return CABLE_AC;
     if (c->host_seen) return CABLE_USB;
     return (now - c->attached_at >= AC_AFTER_SEC) ? CABLE_AC : CABLE_USB;
 }
 
 /*
  * smb349_current_jeita(): the kernel state for a cable and zone.
- * ac_allowed = false keeps a wall charger in the USB 500 mA state (the AC states have not been
- * verified on the hardware yet; see init.ef60.rc).
+ * ac_allowed = false keeps a wall charger in the USB 500 mA state: see ac_states_allowed().
  */
 static inline const char *mode_for(enum cable cable, int zone, bool tsens_limited, bool ac_allowed) {
     if (cable == CABLE_NONE) return "usb500";
@@ -99,5 +115,13 @@ static inline const char *mode_for(enum cable cable, int zone, bool tsens_limite
 }
 
 static inline bool is_ac_mode(const char *mode) { return !strncmp(mode, "ac-", 3); }
+
+/*
+ * The wall charger states: always for a charging port found by BC1.2 (as stock), for the 90 s
+ * rule only with persist.vendor.ef60.charger.ac=1.
+ */
+static inline bool ac_states_allowed(enum port port, bool prop_ac) {
+    return port_is_charger(port) || prop_ac;
+}
 
 #endif
