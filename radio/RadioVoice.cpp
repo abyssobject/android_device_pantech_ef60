@@ -208,7 +208,11 @@ void RadioVoice::onIndication(uint16_t msg, const qmi::Tlvs& tlvs) {
     if (const auto info = tlvs.find(0x01); info && !info->empty()) {
         // num(1), per call: id state type direction mode mpty als
         for (size_t i = 0; i < (*info)[0] && 1 + i * 7 + 7 <= info->size(); i++) {
-            if ((*info)[1 + i * 7 + 1] == kIncoming) ringing = true;
+            const uint8_t* c = info->data() + 1 + i * 7;
+            if (c[1] == kIncoming) ringing = true;
+            // type 0 voice, 2 voice over IP (the modem's IMS), 9 emergency; mode 3 UMTS, 4 LTE
+            LOG(INFO) << "Call " << static_cast<int>(c[0]) << ": state " << static_cast<int>(c[1])
+                      << " type " << static_cast<int>(c[2]) << " mode " << static_cast<int>(c[4]);
         }
     }
     if (const auto end = tlvs.find(0x20); end && end->size() >= 4) {

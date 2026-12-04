@@ -1005,6 +1005,16 @@ aidlNetwork::RegStateResult RadioNetwork::servingSystem(bool voice) {
             res.cellIdentity = id;
         }
     }
+    // On LTE without a circuit switched attach, voice is the business of the modem's own IMS
+    // (the firmware carries one). The registration state above stays what the modem reports;
+    // for diagnosis, log whether the network offers voice over LTE at all.
+    if (voice && radioIf == kRadioIfLte && !attached) {
+        const auto info = mModem->qmux.request(qmi::NAS, 0x004d /* get system info */);
+        LOG(INFO) << "LTE, no CS attach: voice over LTE offered by the network "
+                  << (info ? static_cast<int>(info->u8(0x21).value_or(0xff)) : -1)
+                  << ", IMS voice " << (info ? static_cast<int>(info->u8(0x29).value_or(0xff)) : -1)
+                  << " (255: not reported)";
+    }
     LOG(INFO) << "Serving system (" << (voice ? "voice" : "data") << "): registration "
               << static_cast<int>(reg) << " attached " << attached << " radio interface "
               << static_cast<int>(radioIf) << " plmn " << mcc << mnc;
