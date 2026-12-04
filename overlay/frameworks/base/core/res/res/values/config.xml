@@ -66,4 +66,10 @@
          device "ef60 Headset Jack" (SW_HEADPHONE_INSERT / SW_MICROPHONE_INSERT /
          SW_LINEOUT_INSERT); there is no legacy h2w switch uevent. -->
     <bool name="config_useDevInputEventForAudioJack">true</bool>
+
+    <!-- Rear swipe fingerprint sensor: id 0, fingerprint (2), BIOMETRIC_WEAK (0xff).
+         The matcher runs in the normal world (no TEE), so it cannot be STRONG. -->
+    <string-array name="config_biometric_sensors" translatable="false">
+        <item>0:2:255</item>
+    </string-array>
 </resources>

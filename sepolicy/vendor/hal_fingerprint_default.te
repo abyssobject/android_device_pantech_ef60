@@ -1,0 +1,5 @@
+# Fingerprint HAL (fingerprint.default in android.hardware.biometrics.fingerprint@2.1-service)
+allow hal_fingerprint_default fpc1080_device:chr_file rw_file_perms;
+# /data/vendor_de/<user>/fpdata (finger ids) and /data/vendor_ce/<user>/fpdata (templates)
+allow hal_fingerprint_default vendor_userdir_file:dir search;
+allow hal_fingerprint_default vendor_data_file:dir search;

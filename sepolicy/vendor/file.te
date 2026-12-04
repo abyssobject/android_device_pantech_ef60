@@ -33,3 +33,6 @@ type ef60_sysfs_usb_charger_type, fs_type, sysfs_type;
 
 # /data/vendor/ef60_time: the offset between real time and the RTC counter (ef60-timekeepd)
 type ef60_time_data_file, file_type, data_file_type;
+
+# /dev/fpc1080: FPC1080 swipe fingerprint sensor (frames of one swipe)
+type fpc1080_device, dev_type;

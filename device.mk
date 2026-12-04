@@ -343,3 +343,13 @@ $(call inherit-product-if-exists, vendor/pantech/ef60-mainline/ef60-mainline-ven
 
 # /vendor/firmware/{adsp,wcnss,modem,mba}.* -> /firmware/image/* (stock modem partition)
 include device/pantech/ef60/firmware/firmware.mk
+
+# ---- Fingerprint: rear FPC1080 swipe sensor (drivers/misc/fpc1080.c), stock CrucialTec
+# matcher, legacy module fingerprint.fpc1080 (ro.hardware.fingerprint) behind the HIDL 2.1
+# default service.
+# No TEE: declared BIOMETRIC_WEAK (overlay config_biometric_sensors), docs/FINGERPRINT.md ----
+PRODUCT_PACKAGES += \
+    android.hardware.biometrics.fingerprint@2.1-service \
+    fingerprint.fpc1080
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml

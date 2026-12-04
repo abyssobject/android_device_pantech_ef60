@@ -79,3 +79,7 @@
 # which does not match /system/vendor/odm/etc: its (empty) passwd and group files were vendor_file
 # and bionic group lookups of platform daemons were denied (dnsmasq, when tethering starts).
 /system/vendor/odm/etc(/.*)?                               u:object_r:vendor_configs_file:s0
+
+# Fingerprint: sensor node; templates in credential encrypted storage (created by vold)
+/dev/fpc1080                                               u:object_r:fpc1080_device:s0
+/data/vendor_ce/[0-9]+/fpdata(/.*)?                        u:object_r:fingerprint_vendor_data_file:s0

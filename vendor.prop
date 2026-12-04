@@ -14,3 +14,6 @@ persist.bluetooth.a2dp_offload.disabled=true
 
 # USB
 vendor.usb.controller=ci_hdrc.0
+
+# Fingerprint: legacy module fingerprint.fpc1080 (FPC1080 swipe sensor)
+ro.hardware.fingerprint=fpc1080
