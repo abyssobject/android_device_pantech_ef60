@@ -1,0 +1,6 @@
+# android.hardware.gatekeeper-service.ef60 logs through the kernel logger (base::KernelLogger)
+allow hal_gatekeeper_default kmsg_device:chr_file { getattr w_file_perms };
+# keystore2 negotiates the shared HMAC key with every declared ISharedSecret instance,
+# including the gatekeeper's (labelled hal_gatekeeper_service, see service_contexts)
+allow keystore hal_gatekeeper_service:service_manager find;
+binder_call(keystore, hal_gatekeeper_default)

@@ -187,7 +187,7 @@ PRODUCT_COPY_FILES += \
 # ---- Security: software KeyMint / Gatekeeper (no TrustZone apps on mainline) ----
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service.nonsecure \
-    android.hardware.gatekeeper@1.0-service.software
+    android.hardware.gatekeeper-service.ef60
 
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----
 # bring-up: adb enabled by default on debuggable builds

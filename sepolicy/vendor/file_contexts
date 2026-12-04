@@ -83,3 +83,5 @@
 # Fingerprint: sensor node; templates in credential encrypted storage (created by vold)
 /dev/fpc1080                                               u:object_r:fpc1080_device:s0
 /data/vendor_ce/[0-9]+/fpdata(/.*)?                        u:object_r:fingerprint_vendor_data_file:s0
+# Gatekeeper sharing the KeyMint HMAC key (device/pantech/ef60/gatekeeper)
+/(vendor|system/vendor)/bin/hw/android\.hardware\.gatekeeper-service\.ef60                u:object_r:hal_gatekeeper_default_exec:s0
