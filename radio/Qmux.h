@@ -53,8 +53,8 @@ class Tlvs {
 
 class Qmux {
   public:
-    /** svc, message id, TLVs of an indication. Called on the reader thread. */
-    using IndicationCallback = std::function<void(uint8_t, uint16_t, const Tlvs&)>;
+    /** svc, client id, message id, TLVs of an indication. Called on the reader thread. */
+    using IndicationCallback = std::function<void(uint8_t, uint8_t, uint16_t, const Tlvs&)>;
 
     /** Opens the port and starts the reader. onDisconnect is called once when the port dies. */
     bool start(const std::string& path, IndicationCallback onIndication,
@@ -70,6 +70,19 @@ class Qmux {
                                 uint16_t* qmiError = nullptr, int timeoutMs = 5000,
                                 Tlvs* failed = nullptr);
 
+    /** The same with a client of its own (see newClient). */
+    std::optional<Tlvs> requestAs(uint8_t svc, int cid, uint16_t msg, const Tlvs& tlvs = Tlvs(),
+                                  uint16_t* qmiError = nullptr, int timeoutMs = 5000,
+                                  Tlvs* failed = nullptr);
+
+    /** The client id request() uses for the service (allocated on first use); -1 on failure. */
+    int clientId(uint8_t svc);
+    /**
+     * One more client of the service, for state the modem keeps per client (WDS: one IP family
+     * and one data call per client). -1 on failure.
+     */
+    int newClient(uint8_t svc);
+
     bool connected() const { return mConnected; }
 
   private:
@@ -78,7 +91,6 @@ class Qmux {
         Bytes tlvs;
     };
 
-    int clientId(uint8_t svc);
     std::optional<Bytes> transact(uint8_t svc, uint8_t cid, uint16_t msg, const Bytes& tlvs,
                                   int timeoutMs);
     void readerLoop();

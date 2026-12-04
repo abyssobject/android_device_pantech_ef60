@@ -118,6 +118,20 @@ class RadioSim : public minimal::RadioSim {
                                                bool lockState, const std::string& password,
                                                int32_t serviceClass,
                                                const std::string& appId) override;
+    // Logical channels and APDUs go to the real card (UIM), not to libminradio's in-memory one.
+    ::ndk::ScopedAStatus iccOpenLogicalChannel(int32_t serial, const std::string& aid,
+                                               int32_t p2) override;
+    ::ndk::ScopedAStatus iccCloseLogicalChannelWithSessionInfo(
+            int32_t serial,
+            const ::aidl::android::hardware::radio::sim::SessionInfo& sessionInfo) override;
+    ::ndk::ScopedAStatus iccTransmitApduBasicChannel(
+            int32_t serial, const ::aidl::android::hardware::radio::sim::SimApdu& message) override;
+    ::ndk::ScopedAStatus iccTransmitApduLogicalChannel(
+            int32_t serial, const ::aidl::android::hardware::radio::sim::SimApdu& message) override;
+    // AKA / SIM authentication is computed by the card (AUTHENTICATE to the USIM or ISIM).
+    ::ndk::ScopedAStatus requestIccSimAuthentication(int32_t serial, int32_t authContext,
+                                                     const std::string& authData,
+                                                     const std::string& aid) override;
 
   private:
     /**
@@ -127,6 +141,10 @@ class RadioSim : public minimal::RadioSim {
     ::aidl::android::hardware::radio::RadioError pinRequest(uint16_t message,
                                                             const qmi::Bytes& pinTlv,
                                                             bool unblock, int32_t* retries);
+    /** One APDU to the card; channel 0 is the basic channel. */
+    ::aidl::android::hardware::radio::RadioError sendApdu(
+            const ::aidl::android::hardware::radio::sim::SimApdu& message, int channel,
+            ::aidl::android::hardware::radio::sim::IccIoResult* result);
 
     std::shared_ptr<Modem> mModem;
 };
@@ -173,16 +191,18 @@ class RadioNetwork : public minimal::RadioNetwork {
 };
 
 /**
- * Mobile data: one IPv4 data call. QMI WDS starts the network on the modem's first multiplexed
- * data port; the kernel's BAM-DMUX driver carries it as the raw-IP network device wwan0, which
- * gets the address the network assigned.
+ * Mobile data. QMI WDS starts a network on one of the modem's multiplexed data ports; the
+ * kernel's BAM-DMUX driver carries port N as the raw-IP network device wwanN, which gets the
+ * addresses the network assigned. Each data call (internet, IMS, ...) has a port of its own.
+ * The modem keeps one IP family and one call per WDS client, so a port has a client for IPv4
+ * and one for IPv6.
  */
 class RadioData : public minimal::RadioData {
   public:
     RadioData(std::shared_ptr<minimal::SlotContext> context, std::shared_ptr<Modem> modem);
 
-    /** WDS told us the packet data connection changed (1 = disconnected). */
-    void onPacketServiceStatus(uint8_t status);
+    /** WDS told that client that its packet data connection changed (1 = disconnected). */
+    void onPacketServiceStatus(uint8_t client, uint8_t status);
 
   protected:
     ::ndk::ScopedAStatus deactivateDataCall(
@@ -196,14 +216,38 @@ class RadioData : public minimal::RadioData {
             const std::vector<std::string>& dnses, int32_t pduSessionId,
             const std::optional<::aidl::android::hardware::radio::data::SliceInfo>& sliceInfo,
             bool matchAllRuleAllowed) override;
+    ::ndk::ScopedAStatus setInitialAttachApn(
+            int32_t serial,
+            const std::optional<::aidl::android::hardware::radio::data::DataProfileInfo>& info)
+            override;
 
   private:
-    bool preparePort();
+    static constexpr int kPorts = 4;  // wwan0..wwan3
+
+    /** The WDS clients of a data port, created on first use. */
+    struct Port {
+        int client4 = -1;
+        int client6 = -1;
+    };
+    /** A data call: its port and the WDS packet data handles per IP family. */
+    struct Call {
+        int port = 0;
+        std::optional<uint32_t> v4;
+        std::optional<uint32_t> v6;
+    };
+
+    /** The WDS client of that port and IP family (4 or 6), bound to the port; -1 on failure. */
+    int client(int port, uint8_t family);
+    std::optional<uint32_t> startNetwork(
+            int client, uint8_t family,
+            const ::aidl::android::hardware::radio::data::DataProfileInfo& profile);
+    void stopCall(const Call& call);
 
     std::shared_ptr<Modem> mModem;
     std::mutex mGuard;
-    bool mPortPrepared = false;
-    std::map<int32_t, uint32_t> mPacketDataHandles;  // data call id -> WDS packet data handle
+    bool mDataFormatSet = false;
+    Port mPorts[kPorts];
+    std::map<int32_t, Call> mCalls;  // data call id -> port and WDS handles
 };
 
 }  // namespace android::hardware::radio::ef60

@@ -20,6 +20,7 @@ using namespace std::string_literals;
 // The modem's QMUX control port (SMD channel DATA5_CNTL); exists while the modem runs.
 static constexpr char kQmuxPort[] = "/dev/wwan0qmi0";
 
+static constexpr uint16_t kCtlGetVersionInfo = 0x0021;
 static constexpr uint16_t kDmsSetEventReport = 0x0001;
 static constexpr uint16_t kDmsEventReportInd = 0x0001;
 static constexpr uint16_t kUimEventRegistration = 0x002e;
@@ -64,7 +65,8 @@ void main() {
 
     // Indications arrive on the QMUX reader thread: only notify the framework here, it asks
     // for the new state through the HAL (a QMI request from this thread would wait for itself).
-    const auto onIndication = [=](uint8_t svc, uint16_t msg, const qmi::Tlvs& tlvs) {
+    const auto onIndication = [=](uint8_t svc, uint8_t client, uint16_t msg,
+                                  const qmi::Tlvs& tlvs) {
         if (svc == qmi::DMS && msg == kDmsEventReportInd) {
             if (const auto mode = tlvs.u8(0x14)) radioModem->onOperatingMode(*mode);
         } else if (svc == qmi::UIM && msg == kUimStatusChangeInd) {
@@ -75,7 +77,7 @@ void main() {
             network->onSignalChanged();
         } else if (svc == qmi::WDS && msg == kWdsPacketServiceStatusInd) {
             if (const auto v = tlvs.find(0x01); v && !v->empty()) {
-                data->onPacketServiceStatus((*v)[0]);
+                data->onPacketServiceStatus(client, (*v)[0]);
             }
         } else if (svc == qmi::WMS) {
             messaging->onIndication(msg, tlvs);
@@ -92,6 +94,18 @@ void main() {
     CHECK(modem->qmux.start(kQmuxPort, onIndication, onDisconnect));
 
     LOG(INFO) << "Modem operating mode " << modem->operatingMode();
+    // For the log: the QMI services of this modem firmware (service id:major.minor).
+    if (const auto versions = modem->qmux.request(qmi::CTL, kCtlGetVersionInfo)) {
+        std::string list;
+        if (const auto v = versions->find(0x01); v && !v->empty()) {
+            for (size_t at = 1; at + 5 <= v->size() && at < 1 + 5u * (*v)[0]; at += 5) {
+                list += " " + std::to_string((*v)[at]) + ":" +
+                        std::to_string((*v)[at + 1] | (*v)[at + 2] << 8) + "." +
+                        std::to_string((*v)[at + 3] | (*v)[at + 4] << 8);
+            }
+        }
+        LOG(INFO) << "QMI services:" << list;
+    }
     modem->qmux.request(qmi::DMS, kDmsSetEventReport, qmi::Tlvs().u8(0x14, 1));
     modem->qmux.request(qmi::UIM, kUimEventRegistration, qmi::Tlvs().u32(0x01, 0x1));
     network->setup();

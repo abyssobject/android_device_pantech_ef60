@@ -7,10 +7,18 @@
 #include <aidl/android/hardware/radio/RadioIndicationType.h>
 #include <aidl/android/hardware/radio/sim/CardStatus.h>
 #include <android-base/stringprintf.h>
+#include <android-base/unique_fd.h>
 #include <libminradio/debug.h>
 #include <libnetdevice/libnetdevice.h>
 #include <libminradio/network/structs.h>
 #include <libminradio/response.h>
+
+#include <arpa/inet.h>
+#include <linux/ipv6.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 
 #define RADIO_MODULE "Ef60"
 
@@ -622,6 +630,269 @@ ScopedAStatus RadioSim::setFacilityLockForApp(int32_t serial, const std::string&
     return ok();
 }
 
+namespace {
+
+constexpr uint16_t kUimSendApdu = 0x003b;
+constexpr uint16_t kUimLogicalChannel = 0x003f;
+constexpr uint16_t kUimOpenLogicalChannel = 0x0042;
+
+qmi::Bytes fromHex(const std::string& hex) {
+    qmi::Bytes bytes;
+    for (size_t i = 0; i + 2 <= hex.size(); i += 2) {
+        bytes.push_back(strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+    }
+    return bytes;
+}
+
+/** What the card answered to SELECT (status words), as the error the framework expects. */
+RadioError channelError(const qmi::Tlvs& failed, uint16_t qmiError) {
+    if (qmiError == 0xffff) return RadioError::MODEM_ERR;
+    if (const auto sw = failed.find(0x11); sw && sw->size() >= 2) {
+        if ((*sw)[0] == 0x6a && (*sw)[1] == 0x82) return RadioError::NO_SUCH_ELEMENT;  // no such AID
+        if ((*sw)[0] == 0x6a && (*sw)[1] == 0x81) return RadioError::MISSING_RESOURCE;
+        if ((*sw)[0] == 0x68 && (*sw)[1] == 0x81) return RadioError::MISSING_RESOURCE;
+    }
+    return RadioError::GENERIC_FAILURE;
+}
+
+}  // namespace
+
+ScopedAStatus RadioSim::iccOpenLogicalChannel(int32_t serial, const std::string& aid, int32_t p2) {
+    LOG_CALL << aid << " p2 " << p2;
+    const auto fail = [&](RadioError error) {
+        respond()->iccOpenLogicalChannelResponse(errorResponse(serial, error), 0, {});
+        return ok();
+    };
+    if (cardStateForFramework(mModem->cardInfo()) != aidlSim::CardStatus::STATE_PRESENT) {
+        return fail(RadioError::SIM_ABSENT);
+    }
+    qmi::Tlvs req;
+    req.u8(0x01, 1 /* slot */);
+    if (const qmi::Bytes id = fromHex(aid); !id.empty()) {
+        qmi::Bytes value = {static_cast<uint8_t>(id.size())};
+        value.insert(value.end(), id.begin(), id.end());
+        req.add(0x10, value.data(), value.size());
+    }
+    // P2 of SELECT says what the card returns: 0x00 FCI, 0x04 FCP, 0x08 FMD, 0x0C nothing
+    switch (p2) {
+        case 0x00: req.u8(0x11, 2); break;
+        case 0x04: req.u8(0x11, 1); break;
+        case 0x08: req.u8(0x11, 4); break;
+        case 0x0c: req.u8(0x11, 0); break;
+        default: break;  // not given: the modem's default
+    }
+    uint16_t error = 0;
+    qmi::Tlvs failed;
+    const auto resp =
+            mModem->qmux.request(qmi::UIM, kUimOpenLogicalChannel, req, &error, 10000, &failed);
+    const auto channel = resp ? resp->u8(0x10) : std::nullopt;
+    if (!channel) {
+        LOG(WARNING) << "UIM open logical channel failed: QMI error " << error;
+        return fail(channelError(failed, error));
+    }
+    std::vector<uint8_t> select;
+    if (const auto v = resp->find(0x12); v && !v->empty()) {
+        const size_t n = std::min<size_t>((*v)[0], v->size() - 1);
+        select.assign(v->begin() + 1, v->begin() + 1 + n);
+    }
+    respond()->iccOpenLogicalChannelResponse(noError(serial), *channel, select);
+    return ok();
+}
+
+ScopedAStatus RadioSim::iccCloseLogicalChannelWithSessionInfo(
+        int32_t serial, const aidlSim::SessionInfo& sessionInfo) {
+    LOG_CALL << sessionInfo.sessionId;
+    RadioError result = RadioError::INVALID_ARGUMENTS;  // channel 0 is never closed
+    if (sessionInfo.sessionId > 0) {
+        qmi::Tlvs req;
+        req.u8(0x01, 1 /* slot */);
+        req.u8(0x11, sessionInfo.sessionId);  // a channel id and no AID: close
+        uint16_t error = 0;
+        if (mModem->qmux.request(qmi::UIM, kUimLogicalChannel, req, &error, 10000)) {
+            result = RadioError::NONE;
+        } else {
+            LOG(WARNING) << "UIM close logical channel failed: QMI error " << error;
+            result = error == 0xffff ? RadioError::MODEM_ERR : RadioError::INVALID_ARGUMENTS;
+        }
+    }
+    respond()->iccCloseLogicalChannelWithSessionInfoResponse(errorResponse(serial, result));
+    return ok();
+}
+
+// APDU contents can be subscriber data: only the header is logged.
+RadioError RadioSim::sendApdu(const aidlSim::SimApdu& message, int channel,
+                              aidlSim::IccIoResult* result) {
+    if (cardStateForFramework(mModem->cardInfo()) != aidlSim::CardStatus::STATE_PRESENT) {
+        return RadioError::SIM_ABSENT;
+    }
+    qmi::Bytes apdu = {static_cast<uint8_t>(message.cla), static_cast<uint8_t>(message.instruction),
+                       static_cast<uint8_t>(message.p1), static_cast<uint8_t>(message.p2)};
+    if (message.p3 >= 0) apdu.push_back(message.p3);
+    const qmi::Bytes data = fromHex(message.data);
+    apdu.insert(apdu.end(), data.begin(), data.end());
+
+    qmi::Bytes value = {static_cast<uint8_t>(apdu.size()), static_cast<uint8_t>(apdu.size() >> 8)};
+    value.insert(value.end(), apdu.begin(), apdu.end());
+    qmi::Tlvs req;
+    req.u8(0x01, 1 /* slot */);
+    req.add(0x02, value.data(), value.size());
+    if (channel > 0) req.u8(0x10, channel);
+    uint16_t error = 0;
+    const auto resp = mModem->qmux.request(qmi::UIM, kUimSendApdu, req, &error, 15000);
+    const auto answer = resp ? resp->find(0x10) : std::nullopt;
+    if (!answer || answer->size() < 4) {
+        LOG(WARNING) << "UIM send APDU (ins 0x" << std::hex << message.instruction << std::dec
+                     << ", channel " << channel << ") failed: QMI error " << error;
+        return error == 0xffff ? RadioError::MODEM_ERR : RadioError::GENERIC_FAILURE;
+    }
+    // length (2), the response data, then the two status words
+    const size_t n = std::min<size_t>((*answer)[0] | (*answer)[1] << 8, answer->size() - 2);
+    if (n < 2) return RadioError::GENERIC_FAILURE;
+    result->sw1 = (*answer)[2 + n - 2];
+    result->sw2 = (*answer)[2 + n - 1];
+    result->simResponse = toHex(answer->data() + 2, n - 2);
+    return RadioError::NONE;
+}
+
+ScopedAStatus RadioSim::iccTransmitApduBasicChannel(int32_t serial,
+                                                    const aidlSim::SimApdu& message) {
+    LOG_CALL << "ins " << std::hex << message.instruction;
+    aidlSim::IccIoResult result;
+    const RadioError error = sendApdu(message, 0, &result);
+    respond()->iccTransmitApduBasicChannelResponse(errorResponse(serial, error), result);
+    return ok();
+}
+
+ScopedAStatus RadioSim::iccTransmitApduLogicalChannel(int32_t serial,
+                                                      const aidlSim::SimApdu& message) {
+    LOG_CALL << "ins " << std::hex << message.instruction << " channel " << message.sessionId;
+    aidlSim::IccIoResult result;
+    const RadioError error = message.sessionId > 0 ? sendApdu(message, message.sessionId, &result)
+                                                   : RadioError::INVALID_ARGUMENTS;
+    respond()->iccTransmitApduLogicalChannelResponse(errorResponse(serial, error), result);
+    return ok();
+}
+
+namespace {
+
+constexpr char kBase64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+qmi::Bytes base64Decode(const std::string& text) {
+    qmi::Bytes out;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (const char c : text) {
+        const char* p = (c == '=' || c == '\0') ? nullptr : strchr(kBase64, c);
+        if (!p) continue;  // padding, line breaks
+        acc = acc << 6 | static_cast<uint32_t>(p - kBase64);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(acc >> bits & 0xff);
+        }
+    }
+    return out;
+}
+
+std::string base64Encode(const qmi::Bytes& b) {
+    std::string out;
+    for (size_t i = 0; i < b.size(); i += 3) {
+        const uint32_t v = static_cast<uint32_t>(b[i]) << 16 |
+                           (i + 1 < b.size() ? static_cast<uint32_t>(b[i + 1]) << 8 : 0) |
+                           (i + 2 < b.size() ? static_cast<uint32_t>(b[i + 2]) : 0);
+        out += kBase64[v >> 18 & 63];
+        out += kBase64[v >> 12 & 63];
+        out += i + 1 < b.size() ? kBase64[v >> 6 & 63] : '=';
+        out += i + 2 < b.size() ? kBase64[v & 63] : '=';
+    }
+    return out;
+}
+
+}  // namespace
+
+/**
+ * Authentication by the card itself (3GPP TS 31.102 7.1.2, AUTHENTICATE): the challenge of the
+ * network (RAND, AUTN) goes to the USIM or ISIM application named by its AID on a logical
+ * channel of its own, and what the card computes comes back. Nothing is computed or answered
+ * here: without a card, or when the card refuses, the request fails. The challenge and the
+ * response are key material and are never logged.
+ */
+ScopedAStatus RadioSim::requestIccSimAuthentication(int32_t serial, int32_t authContext,
+                                                    const std::string& authData,
+                                                    const std::string& aid) {
+    LOG_CALL << "context " << authContext << " aid " << aid;
+    aidlSim::IccIoResult result;
+    const auto done = [&](RadioError error) {
+        respond()->requestIccSimAuthenticationResponse(errorResponse(serial, error), result);
+        return ok();
+    };
+    if (cardStateForFramework(mModem->cardInfo()) != aidlSim::CardStatus::STATE_PRESENT) {
+        return done(RadioError::SIM_ABSENT);
+    }
+    const qmi::Bytes challenge = base64Decode(authData);
+    const qmi::Bytes id = fromHex(aid);
+    if (challenge.empty() || challenge.size() > 255 || id.empty()) {
+        return done(RadioError::INVALID_ARGUMENTS);
+    }
+
+    qmi::Tlvs open;
+    open.u8(0x01, 1 /* slot */);
+    qmi::Bytes value = {static_cast<uint8_t>(id.size())};
+    value.insert(value.end(), id.begin(), id.end());
+    open.add(0x10, value.data(), value.size());
+    uint16_t error = 0;
+    qmi::Tlvs failed;
+    const auto opened =
+            mModem->qmux.request(qmi::UIM, kUimOpenLogicalChannel, open, &error, 10000, &failed);
+    const auto channel = opened ? opened->u8(0x10) : std::nullopt;
+    if (!channel || *channel == 0 || *channel > 19) {
+        LOG(WARNING) << "Authentication: no logical channel to the application, QMI error "
+                     << error;
+        return done(channelError(failed, error));
+    }
+
+    aidlSim::SimApdu apdu;
+    apdu.sessionId = *channel;
+    // ISO 7816-4: channels 1-3 in the low bits of CLA, 4-19 in the further interindustry form
+    apdu.cla = *channel < 4 ? *channel : (0x40 | (*channel - 4));
+    apdu.instruction = 0x88;  // AUTHENTICATE
+    apdu.p1 = 0;
+    apdu.p2 = authContext & 0xff;  // 0x80 GSM context, 0x81 3G context (AKA), ...
+    apdu.p3 = challenge.size();
+    apdu.data = toHex(challenge.data(), challenge.size());
+    RadioError status = sendApdu(apdu, *channel, &result);
+    // T=0: the card announces the response length (61 xx) or corrects it (6C xx)
+    for (int i = 0; i < 3 && status == RadioError::NONE &&
+                    (result.sw1 == 0x61 || result.sw1 == 0x6c);
+         i++) {
+        aidlSim::SimApdu get;
+        get.sessionId = *channel;
+        get.cla = apdu.cla;
+        get.instruction = 0xc0;  // GET RESPONSE
+        get.p1 = 0;
+        get.p2 = 0;
+        get.p3 = result.sw2;
+        status = sendApdu(get, *channel, &result);
+    }
+
+    qmi::Tlvs close;
+    close.u8(0x01, 1 /* slot */);
+    close.u8(0x11, *channel);
+    if (!mModem->qmux.request(qmi::UIM, kUimLogicalChannel, close, &error, 10000)) {
+        LOG(WARNING) << "Authentication: closing channel " << static_cast<int>(*channel)
+                     << " failed, QMI error " << error;
+    }
+    if (status != RadioError::NONE) {
+        result = {};
+        return done(status);
+    }
+    LOG(INFO) << "Authentication answered by the card: status " << std::hex << result.sw1 << ' '
+              << result.sw2 << std::dec << ", " << result.simResponse.size() / 2 << " bytes";
+    // the framework takes this one response as Base64, not as a hex string
+    result.simResponse = base64Encode(fromHex(result.simResponse));
+    return done(RadioError::NONE);
+}
+
 // ---- IRadioNetwork -------------------------------------------------------------------------
 
 RadioNetwork::RadioNetwork(std::shared_ptr<minimal::SlotContext> context,
@@ -1104,15 +1375,25 @@ void RadioNetwork::onSignalChanged() {
 
 namespace {
 
-constexpr char kDataInterface[] = "wwan0";  // BAM-DMUX channel 0 = the modem's A2_MUX_RMNET0
+// BAM-DMUX channel N (network device wwanN) is the modem's SIO port A2_MUX_RMNET<N>
+std::string dataInterface(int port) {
+    return StringPrintf("wwan%d", port);
+}
 
 constexpr uint8_t kServiceWda = 0x1a;
 constexpr uint16_t kWdaSetDataFormat = 0x0020;
 constexpr uint16_t kWdsStartNetwork = 0x0020;
 constexpr uint16_t kWdsStopNetwork = 0x0021;
+constexpr uint16_t kWdsModifyProfile = 0x0028;
+constexpr uint16_t kWdsGetProfileSettings = 0x002b;
 constexpr uint16_t kWdsGetRuntimeSettings = 0x002d;
+constexpr uint16_t kWdsGetDefaultProfileNumber = 0x0049;
+constexpr uint16_t kWdsSetIpFamily = 0x004d;
 constexpr uint16_t kWdsBindDataPort = 0x0089;
 constexpr uint16_t kSioPortA2MuxRmnet0 = 0x0e04;
+// requested runtime settings: DNS (bit 4), IP address (bit 8), gateway (bit 9), P-CSCF address,
+// server list and domain names (bits 10-12), MTU (bit 13)
+constexpr uint32_t kRuntimeSettings = 0x3f10;
 
 /** QMI carries an IPv4 address as a little-endian 32-bit integer of the host-order value. */
 std::string ipv4(const qmi::Bytes& v) {
@@ -1120,26 +1401,124 @@ std::string ipv4(const qmi::Bytes& v) {
     return StringPrintf("%u.%u.%u.%u", v[3], v[2], v[1], v[0]);
 }
 
+/** An IPv6 address is 16 bytes in network order; "" for too short or the all-zero address. */
+std::string ipv6(const qmi::Bytes& v) {
+    if (v.size() < 16 || std::all_of(v.begin(), v.begin() + 16, [](uint8_t b) { return b == 0; })) {
+        return "";
+    }
+    char text[INET6_ADDRSTRLEN] = {};
+    if (!inet_ntop(AF_INET6, v.data(), text, sizeof(text))) return "";
+    return text;
+}
+
+/** Adds an IPv6 address to a network interface (libnetdevice only knows IPv4). */
+bool addAddr6(const std::string& name, const uint8_t* addr, int prefix) {
+    const char* ifname = name.c_str();
+    const base::unique_fd sock(socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+    struct in6_ifreq req = {};
+    memcpy(&req.ifr6_addr, addr, 16);
+    req.ifr6_prefixlen = prefix;
+    req.ifr6_ifindex = if_nametoindex(ifname);
+    if (sock.get() < 0 || req.ifr6_ifindex == 0) {
+        PLOG(ERROR) << "IPv6 socket or interface " << ifname;
+        return false;
+    }
+    if (ioctl(sock.get(), SIOCSIFADDR, &req) != 0 && errno != EEXIST) {
+        PLOG(ERROR) << "Cannot add an IPv6 address to " << ifname;
+        return false;
+    }
+    return true;
+}
+
+/** android.hardware.radio.data.PdpProtocolType to the QMI PDP type of a profile. */
+uint8_t qmiPdpType(aidlData::PdpProtocolType type) {
+    switch (type) {
+        case aidlData::PdpProtocolType::IPV6: return 2;
+        case aidlData::PdpProtocolType::IPV4V6: return 3;
+        default: return 0;  // IPv4
+    }
+}
+
 }  // namespace
 
 RadioData::RadioData(std::shared_ptr<minimal::SlotContext> context, std::shared_ptr<Modem> modem)
     : minimal::RadioData(context), mModem(std::move(modem)) {}
 
-/** Once per modem start: raw IP on the data path, WDS bound to the first multiplexed port. */
-bool RadioData::preparePort() {
-    if (mPortPrepared) return true;
+int RadioData::client(int port, uint8_t family) {
+    int& slot = family == 6 ? mPorts[port].client6 : mPorts[port].client4;
+    if (slot >= 0) return slot;
+
     uint16_t error = 0;
-    // link layer protocol 2 = raw IP (what the BAM-DMUX network devices carry)
-    if (!mModem->qmux.request(kServiceWda, kWdaSetDataFormat, qmi::Tlvs().u32(0x11, 2), &error)) {
-        LOG(WARNING) << "WDA set data format failed: " << error << " (continuing)";
+    if (!mDataFormatSet) {
+        // once per modem start: link layer protocol 2 = raw IP (what the BAM-DMUX devices carry)
+        if (!mModem->qmux.request(kServiceWda, kWdaSetDataFormat, qmi::Tlvs().u32(0x11, 2),
+                                  &error)) {
+            LOG(WARNING) << "WDA set data format failed: " << error << " (continuing)";
+        }
+        mDataFormatSet = true;
     }
-    const uint8_t port[] = {kSioPortA2MuxRmnet0 & 0xff, kSioPortA2MuxRmnet0 >> 8};
-    if (!mModem->qmux.request(qmi::WDS, kWdsBindDataPort, qmi::Tlvs().add(0x01, port, 2), &error)) {
-        LOG(ERROR) << "WDS bind data port failed: " << error;
-        return false;
+    // port 0, IPv4 is the WDS client the HAL uses anyway; every other one is a client of its own
+    const int id = port == 0 && family == 4 ? mModem->qmux.clientId(qmi::WDS)
+                                            : mModem->qmux.newClient(qmi::WDS);
+    if (id < 0) return -1;
+    const uint16_t sio = kSioPortA2MuxRmnet0 + port;
+    const uint8_t bind[] = {static_cast<uint8_t>(sio), static_cast<uint8_t>(sio >> 8)};
+    if (!mModem->qmux.requestAs(qmi::WDS, id, kWdsBindDataPort, qmi::Tlvs().add(0x01, bind, 2),
+                                &error)) {
+        LOG(ERROR) << "WDS bind data port " << port << " failed: " << error;
+        return -1;
     }
-    mPortPrepared = true;
-    return true;
+    if (family == 6 && !mModem->qmux.requestAs(qmi::WDS, id, kWdsSetIpFamily,
+                                               qmi::Tlvs().u8(0x01, 6), &error)) {
+        LOG(ERROR) << "WDS set IP family 6 failed: " << error << " (no IPv6 on this modem?)";
+        return -1;
+    }
+    return slot = id;
+}
+/** WDS start network for one IP family; the packet data handle, or nothing with the reason logged. */
+std::optional<uint32_t> RadioData::startNetwork(int client, uint8_t family,
+                                                const aidlData::DataProfileInfo& profile) {
+    qmi::Tlvs start;
+    start.add(0x14, profile.apn.data(), profile.apn.size());
+    start.u8(0x19, family);
+    // ApnAuthType and the QMI authentication preference are the same bits (1 PAP, 2 CHAP)
+    const auto auth = static_cast<uint8_t>(profile.authType);
+    if (auth != 0 && !profile.user.empty()) {
+        start.u8(0x16, auth & 0x3);
+        start.add(0x17, profile.user.data(), profile.user.size());
+        start.add(0x18, profile.password.data(), profile.password.size());
+    }
+    uint16_t error = 0;
+    qmi::Tlvs failed;
+    const auto started = mModem->qmux.requestAs(qmi::WDS, client, kWdsStartNetwork, start, &error,
+                                                60000, &failed);
+    const auto handle = started ? started->find(0x01) : std::nullopt;
+    if (!handle || handle->size() < 4) {
+        // call end reason (0x10) and its verbose form (0x11: type, reason) say why
+        int reason = -1, verboseType = -1, verboseReason = -1;
+        if (const auto v = failed.find(0x10); v && v->size() >= 2) reason = (*v)[0] | (*v)[1] << 8;
+        if (const auto v = failed.find(0x11); v && v->size() >= 4) {
+            verboseType = (*v)[0] | (*v)[1] << 8;
+            verboseReason = (*v)[2] | (*v)[3] << 8;
+        }
+        LOG(ERROR) << "WDS start network IPv" << static_cast<int>(family) << " failed: QMI error "
+                   << error << ", call end reason " << reason << ", verbose " << verboseType << "/"
+                   << verboseReason;
+        return std::nullopt;
+    }
+    return (*handle)[0] | (*handle)[1] << 8 | (*handle)[2] << 16 | (*handle)[3] << 24;
+}
+
+void RadioData::stopCall(const Call& call) {
+    const Port& port = mPorts[call.port];
+    if (call.v4) {
+        mModem->qmux.requestAs(qmi::WDS, port.client4, kWdsStopNetwork,
+                               qmi::Tlvs().u32(0x01, *call.v4));
+    }
+    if (call.v6) {
+        mModem->qmux.requestAs(qmi::WDS, port.client6, kWdsStopNetwork,
+                               qmi::Tlvs().u32(0x01, *call.v6));
+    }
 }
 
 ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware::radio::AccessNetwork,
@@ -1148,68 +1527,42 @@ ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware
                                        const std::vector<aidlData::LinkAddress>&,
                                        const std::vector<std::string>&, int32_t,
                                        const std::optional<aidlData::SliceInfo>&, bool) {
-    LOG_CALL << "apn " << dataProfileInfo.apn;
+    using aidlData::PdpProtocolType;
+    const PdpProtocolType protocol = dataProfileInfo.protocol;
+    LOG_CALL << "apn " << dataProfileInfo.apn << " protocol " << static_cast<int>(protocol);
     const std::lock_guard lock(mGuard);
     const auto fail = [&](RadioError error) {
         respond()->setupDataCallResponse(errorResponse(serial, error), {});
         return ok();
     };
-    if (!mPacketDataHandles.empty()) {
-        LOG(WARNING) << "Only one data call is supported";
+    // a free data port (network device) for this call
+    Call call;
+    for (call.port = 0; call.port < kPorts; call.port++) {
+        const bool used = std::any_of(mCalls.begin(), mCalls.end(), [&](const auto& other) {
+            return other.second.port == call.port;
+        });
+        if (!used) break;
+    }
+    if (call.port == kPorts) {
+        LOG(WARNING) << "All " << kPorts << " data ports are in use";
         return fail(RadioError::NO_RESOURCES);
     }
-    if (!preparePort()) return fail(RadioError::MODEM_ERR);
+    const std::string ifname = dataInterface(call.port);
 
-    uint16_t error = 0;
-    qmi::Tlvs start;
-    start.add(0x14, dataProfileInfo.apn.data(), dataProfileInfo.apn.size());
-    start.u8(0x19, 4);  // IPv4
-    const auto started = mModem->qmux.request(qmi::WDS, kWdsStartNetwork, start, &error, 60000);
-    const auto handle = started ? started->find(0x01) : std::nullopt;
-    if (!handle || handle->size() < 4) {
-        LOG(ERROR) << "WDS start network failed: QMI error " << error;
-        return fail(RadioError::MODEM_ERR);
-    }
-    const uint32_t packetDataHandle =
-            (*handle)[0] | (*handle)[1] << 8 | (*handle)[2] << 16 | (*handle)[3] << 24;
-    const auto stop = [&] {
-        mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, packetDataHandle));
-    };
-
-    // requested settings: DNS (bit 4), IP address (bit 8), gateway (bit 9), MTU (bit 13)
-    const auto settings = mModem->qmux.request(qmi::WDS, kWdsGetRuntimeSettings,
-                                               qmi::Tlvs().u32(0x10, 0x2310), &error);
-    const auto address = settings ? settings->find(0x1e) : std::nullopt;
-    if (!address) {
-        LOG(ERROR) << "WDS runtime settings without an address: QMI error " << error;
-        stop();
-        return fail(RadioError::MODEM_ERR);
-    }
-    int prefix = 0;
-    if (const auto mask = settings->find(0x21); mask && mask->size() >= 4) {
-        for (const uint8_t b : *mask) prefix += __builtin_popcount(b);
-    }
-    if (prefix <= 0 || prefix > 30) prefix = 30;
-    const std::string ip = ipv4(*address);
-    if (!netdevice::setAddr4(kDataInterface, ip, prefix) || !netdevice::up(kDataInterface)) {
-        LOG(ERROR) << "Cannot configure " << kDataInterface;
-        stop();
-        return fail(RadioError::INTERNAL_ERR);
-    }
+    const bool want6 = protocol == PdpProtocolType::IPV6 || protocol == PdpProtocolType::IPV4V6;
+    const bool want4 = protocol != PdpProtocolType::IPV6;
+    const int client4 = want4 ? client(call.port, 4) : -1;
+    const int client6 = want6 ? client(call.port, 6) : -1;
+    if (client4 < 0 && client6 < 0) return fail(RadioError::MODEM_ERR);
 
     aidlData::SetupDataCallResult result{
             .cause = aidlData::DataCallFailCause::NONE,
             .suggestedRetryTime = RadioConst::VALUE_UNAVAILABLE_LONG,
-            .cid = setupDataCallCid(),
+            .cid = 0,
             .active = aidlData::SetupDataCallResult::DATA_CONNECTION_STATUS_ACTIVE,
-            .type = aidlData::PdpProtocolType::IP,
-            .ifname = kDataInterface,
-            .addresses = {{
-                    .address = StringPrintf("%s/%d", ip.c_str(), prefix),
-                    .addressProperties = 0,
-                    .deprecationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
-                    .expirationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
-            }},
+            .type = PdpProtocolType::IP,
+            .ifname = ifname,
+            .addresses = {},
             .dnses = {},
             .gateways = {},
             .pcscf = {},
@@ -1222,18 +1575,121 @@ ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware
             .sliceInfo = std::nullopt,
             .trafficDescriptors = {},
     };
-    for (const uint8_t type : {0x15, 0x16}) {
-        if (const auto dns = settings->find(type); dns && ipv4(*dns) != "0.0.0.0") {
-            result.dnses.push_back(ipv4(*dns));
+    const auto linkAddress = [](const std::string& address, int prefix) {
+        return aidlData::LinkAddress{
+                .address = StringPrintf("%s/%d", address.c_str(), prefix),
+                .addressProperties = 0,
+                .deprecationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
+                .expirationTime = RadioConst::VALUE_UNAVAILABLE_LONG,
+        };
+    };
+    const auto mtuOf = [](const qmi::Tlvs& settings) {
+        const auto mtu = settings.find(0x29);
+        return mtu && mtu->size() >= 4 ? (*mtu)[0] | (*mtu)[1] << 8 : 0;
+    };
+
+    // P-CSCF (the IMS proxy) of an IMS data call: IPv4 server list and domain names
+    const auto addPcscf = [&](const qmi::Tlvs& settings) {
+        if (const auto list = settings.find(0x23); list && !list->empty()) {
+            for (size_t at = 1; at + 4 <= list->size() && at < 1 + 4u * (*list)[0]; at += 4) {
+                result.pcscf.push_back(ipv4(qmi::Bytes(list->begin() + at, list->begin() + at + 4)));
+            }
+        }
+        if (const auto names = settings.find(0x24); names && !names->empty()) {
+            size_t at = 1;
+            for (int i = 0; i < (*names)[0] && at + 2 <= names->size(); i++) {
+                const size_t len = (*names)[at] | (*names)[at + 1] << 8;
+                if (at + 2 + len > names->size()) break;
+                result.pcscf.emplace_back(names->begin() + at + 2, names->begin() + at + 2 + len);
+                at += 2 + len;
+            }
+        }
+    };
+
+    uint16_t error = 0;
+
+    // IPv4: the address goes on the interface before it comes up
+    if (client4 >= 0) call.v4 = startNetwork(client4, 4, dataProfileInfo);
+    if (call.v4) {
+        const auto settings = mModem->qmux.requestAs(qmi::WDS, client4, kWdsGetRuntimeSettings,
+                                                     qmi::Tlvs().u32(0x10, kRuntimeSettings),
+                                                     &error);
+        const auto address = settings ? settings->find(0x1e) : std::nullopt;
+        int prefix = 0;
+        if (const auto mask = settings ? settings->find(0x21) : std::nullopt;
+            mask && mask->size() >= 4) {
+            for (const uint8_t b : *mask) prefix += __builtin_popcount(b);
+        }
+        if (prefix <= 0 || prefix > 30) prefix = 30;
+        const std::string ip = address ? ipv4(*address) : "";
+        if (ip.empty() || !netdevice::setAddr4(ifname, ip, prefix)) {
+            LOG(ERROR) << "IPv4: no address from the modem (QMI error " << error
+                       << ") or it cannot be set on " << ifname;
+            stopCall(Call{.port = call.port, .v4 = call.v4, .v6 = std::nullopt});
+            call.v4.reset();
+        } else {
+            result.addresses.push_back(linkAddress(ip, prefix));
+            for (const uint8_t type : {0x15, 0x16}) {
+                if (const auto dns = settings->find(type); dns && ipv4(*dns) != "0.0.0.0") {
+                    result.dnses.push_back(ipv4(*dns));
+                }
+            }
+            if (const auto gateway = settings->find(0x20)) {
+                result.gateways.push_back(ipv4(*gateway));
+            }
+            result.mtuV4 = mtuOf(*settings);
+            addPcscf(*settings);
         }
     }
-    if (const auto gateway = settings->find(0x20)) result.gateways.push_back(ipv4(*gateway));
-    if (const auto mtu = settings->find(0x29); mtu && mtu->size() >= 4) {
-        result.mtuV4 = (*mtu)[0] | (*mtu)[1] << 8;
+
+    if (client6 >= 0) call.v6 = startNetwork(client6, 6, dataProfileInfo);
+    if ((call.v4 || call.v6) && !netdevice::up(ifname)) {
+        LOG(ERROR) << "Cannot bring " << ifname << " up";
+        stopCall(call);
+        return fail(RadioError::INTERNAL_ERR);
     }
-    mPacketDataHandles[result.cid] = packetDataHandle;
-    LOG(INFO) << "Data call " << result.cid << " up on " << kDataInterface << ", prefix /" << prefix
-              << ", " << result.dnses.size() << " DNS, mtu " << result.mtuV4;
+
+    // IPv6: address (16 bytes + prefix length), added to the interface once it is up
+    if (call.v6) {
+        const auto settings = mModem->qmux.requestAs(qmi::WDS, client6, kWdsGetRuntimeSettings,
+                                                     qmi::Tlvs().u32(0x10, kRuntimeSettings),
+                                                     &error);
+        const auto address = settings ? settings->find(0x25) : std::nullopt;
+        const std::string ip = address && address->size() >= 17 ? ipv6(*address) : "";
+        const int prefix = ip.empty() ? 0 : (*address)[16];
+        if (ip.empty() || prefix <= 0 || prefix > 128 ||
+            !addAddr6(ifname, address->data(), prefix)) {
+            LOG(ERROR) << "IPv6: no address from the modem (QMI error " << error
+                       << ") or it cannot be set on " << ifname;
+            stopCall(Call{.port = call.port, .v4 = std::nullopt, .v6 = call.v6});
+            call.v6.reset();
+        } else {
+            result.addresses.push_back(linkAddress(ip, prefix));
+            for (const uint8_t type : {0x27, 0x28}) {
+                if (const auto dns = settings->find(type); dns && !ipv6(*dns).empty()) {
+                    result.dnses.push_back(ipv6(*dns));
+                }
+            }
+            if (const auto gateway = settings->find(0x26); gateway && !ipv6(*gateway).empty()) {
+                result.gateways.push_back(ipv6(*gateway));
+            }
+            result.mtuV6 = mtuOf(*settings);
+            if (result.pcscf.empty()) addPcscf(*settings);
+        }
+    }
+
+    if (!call.v4 && !call.v6) {
+        netdevice::down(ifname);
+        return fail(RadioError::MODEM_ERR);
+    }
+    result.type = call.v4 && call.v6 ? PdpProtocolType::IPV4V6
+                                     : call.v6 ? PdpProtocolType::IPV6 : PdpProtocolType::IP;
+    result.cid = setupDataCallCid();
+    mCalls[result.cid] = call;
+    LOG(INFO) << "Data call " << result.cid << " up on " << ifname << ": IPv4 "
+              << (call.v4 ? "yes" : "no") << ", IPv6 " << (call.v6 ? "yes" : "no") << ", "
+              << result.dnses.size() << " DNS, " << result.pcscf.size() << " P-CSCF, mtu "
+              << result.mtuV4 << "/" << result.mtuV6;
 
     setupDataCallBase(result);
     respond()->setupDataCallResponse(noError(serial), result);
@@ -1244,23 +1700,29 @@ ScopedAStatus RadioData::setupDataCall(int32_t serial, ::aidl::android::hardware
  * The network (or the modem) ended the data connection: take the interface down and tell the
  * framework, which otherwise keeps a data call that no longer carries anything. Called on the
  * QMUX reader thread, so the work is done on a thread of its own. Our own stop arrives here as
- * well; then the call is gone from the list already and nothing is left to do.
+ * well; then the call is gone from the list already and nothing is left to do. If one family of
+ * a dual-stack call ends, the whole call is ended: the framework sets it up again.
  */
-void RadioData::onPacketServiceStatus(uint8_t status) {
+void RadioData::onPacketServiceStatus(uint8_t client, uint8_t status) {
     if (status != 1 /* disconnected */) return;
-    std::thread([this] {
+    std::thread([this, client] {
         std::vector<int32_t> cids;
         {
             const std::lock_guard lock(mGuard);
-            if (mPacketDataHandles.empty()) return;
-            LOG(WARNING) << "Data connection ended by the network";
-            for (const auto& [cid, handle] : mPacketDataHandles) {
-                // release our handle, or the next start reports the stale one
-                mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, handle));
+            for (const auto& [cid, call] : mCalls) {
+                // the call of that client, and only a family that is part of it (a failed
+                // start reports "disconnected" too)
+                const Port& port = mPorts[call.port];
+                const bool v4 = call.v4 && port.client4 == client;
+                const bool v6 = call.v6 && port.client6 == client;
+                if (!v4 && !v6) continue;
+                LOG(WARNING) << "Data call " << cid << ": IPv" << (v6 ? 6 : 4)
+                             << " ended by the network";
+                stopCall(call);  // releases our handles, or the next start reports a stale one
+                netdevice::down(dataInterface(call.port));
                 cids.push_back(cid);
             }
-            mPacketDataHandles.clear();
-            netdevice::down(kDataInterface);
+            for (const int32_t cid : cids) mCalls.erase(cid);
         }
         for (const int32_t cid : cids) deactivateDataCallBase(cid);
     }).detach();
@@ -1270,14 +1732,79 @@ ScopedAStatus RadioData::deactivateDataCall(int32_t serial, int32_t cid,
                                             aidlData::DataRequestReason reason) {
     LOG_CALL << cid << " reason " << static_cast<int>(reason);
     const std::lock_guard lock(mGuard);
-    if (const auto it = mPacketDataHandles.find(cid); it != mPacketDataHandles.end()) {
-        mModem->qmux.request(qmi::WDS, kWdsStopNetwork, qmi::Tlvs().u32(0x01, it->second));
-        netdevice::down(kDataInterface);
-        mPacketDataHandles.erase(it);
+    if (const auto it = mCalls.find(cid); it != mCalls.end()) {
+        stopCall(it->second);
+        netdevice::down(dataInterface(it->second.port));
+        mCalls.erase(it);
     }
     deactivateDataCallBase(cid);
     respond()->deactivateDataCallResponse(noError(serial));
     return ok();
+}
+
+/**
+ * The APN the modem uses when it attaches to LTE (the default bearer) is the one of its default
+ * 3GPP profile. The framework names the APN of the SIM's operator here; if the profile differs
+ * (APN or IP type) it is changed. Nothing is changed when it already matches. The rmtfs of this
+ * phone serves the modem's file system read-only, so the change lasts until the modem restarts
+ * and the framework sends it again then.
+ */
+ScopedAStatus RadioData::setInitialAttachApn(int32_t serial,
+                                             const std::optional<aidlData::DataProfileInfo>& info) {
+    LOG_CALL;
+    const auto done = [&](RadioError error) {
+        respond()->setInitialAttachApnResponse(errorResponse(serial, error));
+        return ok();
+    };
+    if (!info) return done(RadioError::NONE);  // "no attach APN": the modem keeps its own
+
+    uint16_t error = 0;
+    const uint8_t which[] = {0 /* 3GPP */, 0 /* embedded family */};
+    const auto number = mModem->qmux.request(qmi::WDS, kWdsGetDefaultProfileNumber,
+                                             qmi::Tlvs().add(0x01, which, 2), &error);
+    const auto index = number ? number->u8(0x01) : std::nullopt;
+    if (!index) {
+        LOG(ERROR) << "WDS get default profile number failed: QMI error " << error;
+        return done(RadioError::MODEM_ERR);
+    }
+    const uint8_t profile[] = {0 /* 3GPP */, *index};
+    const auto settings = mModem->qmux.request(qmi::WDS, kWdsGetProfileSettings,
+                                               qmi::Tlvs().add(0x01, profile, 2), &error);
+    if (!settings) {
+        LOG(ERROR) << "WDS get profile " << static_cast<int>(*index) << " failed: QMI error "
+                   << error;
+        return done(RadioError::MODEM_ERR);
+    }
+    const std::string apnNow = settings->string(0x14).value_or("");
+    const uint8_t typeNow = settings->u8(0x11).value_or(0xff);
+    const uint8_t type = qmiPdpType(info->protocol);
+    // An empty APN is a real setting too ("the network chooses", the entry of all three Korean
+    // operators). This phone's modem is provisioned with an LG U+ APN in that profile, which
+    // must not be what a SIM of another operator attaches with: the SIM's entry wins.
+    if (apnNow == info->apn && typeNow == type) {
+        LOG(INFO) << "Attach profile " << static_cast<int>(*index) << " already is '" << apnNow
+                  << "' type " << static_cast<int>(type);
+        return done(RadioError::NONE);
+    }
+    qmi::Tlvs modify;
+    modify.add(0x01, profile, 2);
+    modify.u8(0x11, type);
+    modify.add(0x14, info->apn.data(), info->apn.size());
+    const auto auth = static_cast<uint8_t>(info->authType);
+    if (auth != 0 && !info->user.empty()) {
+        modify.add(0x1b, info->user.data(), info->user.size());
+        modify.add(0x1c, info->password.data(), info->password.size());
+        modify.u8(0x1d, auth & 0x3);
+    }
+    if (!mModem->qmux.request(qmi::WDS, kWdsModifyProfile, modify, &error)) {
+        LOG(ERROR) << "WDS modify profile " << static_cast<int>(*index) << " failed: QMI error "
+                   << error;
+        return done(RadioError::MODEM_ERR);
+    }
+    LOG(INFO) << "Attach profile " << static_cast<int>(*index) << ": '" << apnNow << "' type "
+              << static_cast<int>(typeNow) << " -> '" << info->apn << "' type "
+              << static_cast<int>(type);
+    return done(RadioError::NONE);
 }
 
 }  // namespace android::hardware::radio::ef60

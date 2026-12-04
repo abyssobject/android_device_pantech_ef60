@@ -175,7 +175,7 @@ ScopedAStatus RadioSim::reportStkServiceIsRunning(int32_t serial) {
 
 ScopedAStatus RadioSim::requestIccSimAuthentication(  //
         int32_t serial, int32_t authContext, const std::string& authData, const std::string& aid) {
-    LOG_NOT_SUPPORTED << authContext << ' ' << authData << ' ' << aid;
+    LOG_NOT_SUPPORTED << authContext << ' ' << authData.size() << ' ' << aid;  // data not logged
     respond()->requestIccSimAuthenticationResponse(notSupported(serial), {});
     return ok();
 }

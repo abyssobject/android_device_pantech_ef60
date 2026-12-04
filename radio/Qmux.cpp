@@ -106,7 +106,7 @@ void Qmux::readerLoop() {
             it->second->done = true;
             mResponse.notify_all();
         } else if (indication && mOnIndication) {
-            mOnIndication(svc, msg, Tlvs(std::move(tlvs)));
+            mOnIndication(svc, buf[5], msg, Tlvs(std::move(tlvs)));
         }
     }
     mConnected = false;
@@ -163,6 +163,14 @@ int Qmux::clientId(uint8_t svc) {
         const auto it = mClientIds.find(svc);
         if (it != mClientIds.end()) return it->second;
     }
+    const int cid = newClient(svc);
+    if (cid < 0) return -1;
+    std::lock_guard lock(mLock);
+    // two threads may have asked at once: keep the first, the other id stays unused
+    return mClientIds.emplace(svc, cid).first->second;
+}
+
+int Qmux::newClient(uint8_t svc) {
     const auto resp = transact(CTL, 0, kCtlGetClientId, Tlvs().u8(0x01, svc).data(), 5000);
     if (!resp) return -1;
     const Tlvs tlvs(*resp);
@@ -173,19 +181,26 @@ int Qmux::clientId(uint8_t svc) {
         LOG(ERROR) << "No QMI client id for service " << static_cast<int>(svc);
         return -1;
     }
-    std::lock_guard lock(mLock);
-    mClientIds[svc] = (*assigned)[1];
     return (*assigned)[1];
 }
 
 std::optional<Tlvs> Qmux::request(uint8_t svc, uint16_t msg, const Tlvs& tlvs, uint16_t* qmiError,
                                   int timeoutMs, Tlvs* failed) {
-    if (qmiError) *qmiError = 0xffff;
     int cid = 0;
     if (svc != CTL) {
         cid = clientId(svc);
-        if (cid < 0) return std::nullopt;
+        if (cid < 0) {
+            if (qmiError) *qmiError = 0xffff;
+            return std::nullopt;
+        }
     }
+    return requestAs(svc, cid, msg, tlvs, qmiError, timeoutMs, failed);
+}
+
+std::optional<Tlvs> Qmux::requestAs(uint8_t svc, int cid, uint16_t msg, const Tlvs& tlvs,
+                                    uint16_t* qmiError, int timeoutMs, Tlvs* failed) {
+    if (qmiError) *qmiError = 0xffff;
+    if (cid < 0) return std::nullopt;
     const auto resp = transact(svc, cid, msg, tlvs.data(), timeoutMs);
     if (!resp) return std::nullopt;
     Tlvs out(*resp);
