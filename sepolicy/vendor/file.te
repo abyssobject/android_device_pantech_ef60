@@ -34,5 +34,11 @@ type ef60_sysfs_usb_charger_type, fs_type, sysfs_type;
 # /data/vendor/ef60_time: the offset between real time and the RTC counter (ef60-timekeepd)
 type ef60_time_data_file, file_type, data_file_type;
 
+# /data/vendor/ef60_gpu: GPU boot markers and fallback note (ef60-gpu-gate.sh)
+type ef60_gpu_data_file, file_type, data_file_type;
+
+# ADSP and WCNSS remoteproc sysfs entries (started by ef60-rproc.sh)
+type ef60_sysfs_rproc, fs_type, sysfs_type;
+
 # /dev/fpc1080: FPC1080 swipe fingerprint sensor (frames of one swipe)
 type fpc1080_device, dev_type;

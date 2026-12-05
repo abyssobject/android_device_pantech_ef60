@@ -1,10 +1,10 @@
-#!/system/bin/sh
+#!/vendor/bin/sh
 # GPU (freedreno) opt-in with automatic fallback to softpipe.
 # persist.vendor.ef60.gpu=1 (default) asks for the GPU. A marker file is created
 # before SurfaceFlinger starts and removed when the boot completes. If the marker
 # is still there, the previous GPU boot never completed: disable the GPU so this
 # and later boots use software rendering, and keep a note for diagnosis.
-M=/data/vendor/ef60_gpu_booting
+M=/data/vendor/ef60_gpu/booting
 # Kernel without the Adreno node (safe kernel): stay on softpipe, keep the opt-in untouched
 if [ ! -e /sys/bus/platform/devices/fdb00000.gpu/driver ]; then
     rm -f "$M"
@@ -17,11 +17,11 @@ if [ "$(getprop persist.vendor.ef60.gpu)" != "1" ]; then
 fi
 # One incomplete boot (battery pulled, user abort) does not prove the GPU is at
 # fault: fall back to softpipe only after two incomplete GPU boots in a row.
-F=/data/vendor/ef60_gpu_fail
+F=/data/vendor/ef60_gpu/fail
 if [ -e "$M" ]; then
     n=$(cat "$F" 2>/dev/null)
     n=$(( ${n:-0} + 1 ))
-    echo "$(date) previous GPU boot did not complete ($n in a row)" >> /data/vendor/ef60_gpu_fallback.log
+    echo "$(date) previous GPU boot did not complete ($n in a row)" >> /data/vendor/ef60_gpu/fallback.log
     rm -f "$M"
     if [ "$n" -ge 2 ]; then
         setprop persist.vendor.ef60.gpu 0

@@ -43,6 +43,9 @@
 /(vendor|system/vendor)/bin/ef60-chargerd                  u:object_r:ef60_chargerd_exec:s0
 /(vendor|system/vendor)/bin/ef60-timekeepd                 u:object_r:ef60_timekeepd_exec:s0
 /data/vendor/ef60_time(/.*)?                               u:object_r:ef60_time_data_file:s0
+/(vendor|system/vendor)/bin/ef60-rproc\.sh                 u:object_r:ef60_rproc_exec:s0
+/(vendor|system/vendor)/bin/ef60-gpu-gate\.sh              u:object_r:ef60_gpu_gate_exec:s0
+/data/vendor/ef60_gpu(/.*)?                                u:object_r:ef60_gpu_data_file:s0
 /data/vendor/sensors(/.*)?                                 u:object_r:sensors_vendor_data_file:s0
 
 # --- 2026-11-29 policy round 1 (from device-logs/avc_all-gpu76.txt, avc-detail.txt) ---

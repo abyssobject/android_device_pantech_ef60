@@ -1,4 +1,4 @@
-#!/system/bin/sh
+#!/vendor/bin/sh
 # Start the ADSP and WCNSS remote processors by device address, never by index.
 # The remoteproc numbering follows probe order and changes between boots; writing
 # remoteproc1/2 blindly started the modem (q6v5-mss @fc880000) on some boots, which
