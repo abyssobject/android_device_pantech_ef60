@@ -63,6 +63,23 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
    Output: `out/target/product/ef60/lineage-23.2-*-ef60.zip`. The zip does not contain a recovery
    image; the recovery is installed separately.
 
+## Storage layout (/data)
+
+The 16 GB unit (IM-A900S) has two data partitions in its stock GPT: `userdata` (mmcblk0p27,
+2986 MiB, stock app partition) and `Data` (mmcblk0p28, 8226 MiB, stock internal storage). This
+build mounts **`Data` as /data** (`rootdir/etc/fstab.ef60`); `userdata` is not used. The partition
+table is not changed.
+
+- Clean install: formatting /data in recovery formats `Data`, which erases the stock internal
+  storage. Copy anything you want to keep from it first.
+- Updating from an earlier build of this port that used `userdata` (before 2026-12-06): the
+  existing /data has to be copied to `Data` before the first boot of this build, with /data
+  unmounted (block copy of mmcblk0p27 to mmcblk0p28, `e2fsck -f`, `resize2fs`). Booting this build
+  without that gives an unmountable /data; reinstalling the earlier build boots the untouched
+  `userdata` again.
+- Other storage variants (e.g. a 32 GB unit whose GPT has no `Data` partition) are not covered:
+  check `ls /dev/block/by-name` before installing.
+
 ## Kernel
 
 The ROM build packs the prebuilt kernel (`mkbootimg.mk`: header v0 image with the QCDT block the

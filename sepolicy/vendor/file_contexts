@@ -1,5 +1,6 @@
 # Pantech ef60 (mainline Linux 7.x)
 /dev/block/platform/soc/f9824900\.mmc/by-name/system      u:object_r:system_block_device:s0
+/dev/block/platform/soc/f9824900\.mmc/by-name/Data        u:object_r:userdata_block_device:s0
 /dev/block/platform/soc/f9824900\.mmc/by-name/userdata    u:object_r:userdata_block_device:s0
 /dev/block/platform/soc/f9824900\.mmc/by-name/cache       u:object_r:cache_block_device:s0
 /dev/block/platform/soc/f9824900\.mmc/by-name/boot        u:object_r:boot_block_device:s0

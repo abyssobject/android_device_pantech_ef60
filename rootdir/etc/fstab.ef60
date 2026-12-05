@@ -5,8 +5,15 @@
 /dev/block/by-name/recovery             /recovery              emmc   defaults                                                  defaults
 /dev/block/by-name/cache                /cache                 ext4   noatime,nosuid,nodev,barrier=1                            wait,check,formattable
 /dev/block/by-name/cache                /cache                 f2fs   noatime,nosuid,nodev,inline_xattr                         wait,check,formattable
-/dev/block/by-name/userdata             /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum
-/dev/block/by-name/userdata             /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum,fsverity
+# /data is the "Data" partition (mmcblk0p28, 8226 MiB on the 16 GB IM-A900S), not "userdata".
+# The stock layout splits the eMMC into userdata (2986 MiB, the stock app partition) and Data (the
+# stock internal storage, mounted by the stock firmware as its own volume). Android 16 keeps apps
+# and the shared storage (/sdcard = /data/media) on one filesystem, so /data on userdata left only
+# 2.9 GiB for everything and the 8 GiB partition unused. "userdata" is not mounted any more.
+# Installing over a build that used userdata needs the data moved first (see the device README);
+# formatting /data in recovery erases the stock internal storage (back it up first).
+/dev/block/by-name/Data                 /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum
+/dev/block/by-name/Data                 /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum,fsverity
 # persist holds per-unit calibration (sensors, Wi-Fi/BT addresses): strictly read-only here.
 # ro + noload = no journal replay and no superblock update; no "check" (e2fsck opens the device
 # for writing); labelled by the mount so that nothing has to relabel files on it.
