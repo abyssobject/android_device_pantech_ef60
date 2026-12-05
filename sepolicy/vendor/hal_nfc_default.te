@@ -1,0 +1,10 @@
+# NXP NCI HAL for the PN547 (hardware/nxp/nfc/pn8x, android.hardware.nfc@1.2-service)
+
+# Configuration state, power state and transit config under /data/vendor/nfc
+type nfc_vendor_data_file, file_type, data_file_type;
+allow hal_nfc_default nfc_vendor_data_file:dir create_dir_perms;
+allow hal_nfc_default nfc_vendor_data_file:file create_file_perms;
+
+# vendor.nxp.nxpnfc@1.0::INxpNfc, registered by the same service
+type nxpnfc_hwservice, hwservice_manager_type;
+add_hwservice(hal_nfc_server, nxpnfc_hwservice)

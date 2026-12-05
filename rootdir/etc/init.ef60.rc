@@ -41,6 +41,7 @@ on post-fs-data
     mkdir /data/vendor/rmtfs 0770 system system
     # wall clock from the RTC counter + saved offset, as early as /data allows (tools/timekeep)
     mkdir /data/vendor/ef60_time 0700 system system
+    mkdir /data/vendor/nfc 0770 nfc nfc
     start ef60-timekeepd
 
 on boot

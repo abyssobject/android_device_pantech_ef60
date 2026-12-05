@@ -1,6 +1,16 @@
 <manifest version="2.0" type="device" target-level="6">
     <!-- AIDL HALs register themselves through their vintf fragments;
-         only the HIDL audio HAL is listed here. -->
+         only the HIDL HALs are listed here. -->
+    <hal format="hidl">
+        <name>android.hardware.nfc</name>
+        <transport>hwbinder</transport>
+        <fqname>@1.2::INfc/default</fqname>
+    </hal>
+    <hal format="hidl">
+        <name>vendor.nxp.nxpnfc</name>
+        <transport>hwbinder</transport>
+        <fqname>@1.0::INxpNfc/default</fqname>
+    </hal>
     <hal format="hidl">
         <name>android.hardware.audio</name>
         <transport>hwbinder</transport>
