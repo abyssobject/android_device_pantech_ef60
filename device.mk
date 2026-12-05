@@ -196,6 +196,28 @@ PRODUCT_PACKAGES += \
 # ---- Bluetooth (WCNSS BT via btqcomsmd → HCI socket) ----
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default
+# Profile services: the Bluetooth module starts a profile only when its bluetooth.profile.*
+# property is true (e.g. A2dpService.isEnabled(): BluetoothProperties...orElse(false)). Without
+# these only GATT and ASHA ran: a headset bonded, then dropped the link after 30 s because no
+# A2DP/AVRCP connection followed (2026-12-05 17:04, reason 0x13).
+# Not enabled: HFP AG. Call audio (SCO) of the WCN3680 does not go over HCI (btqcomsmd carries
+# ACL and commands only), it is a PCM link to the LPASS, which this port does not route yet;
+# with HFP a headset would take over call audio and calls would be silent. LE Audio profiles:
+# the controller (Bluetooth 4.x) has no isochronous channels.
+# Class of device 26,2,12: networking, capturing, object transfer; phone / smartphone
+# (no telephony bit while there is no HFP).
+PRODUCT_PRODUCT_PROPERTIES += \
+    bluetooth.device.class_of_device=26,2,12 \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.gatt.enabled=true \
+    bluetooth.profile.hid.device.enabled=true \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.map.server.enabled=true \
+    bluetooth.profile.opp.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.profile.pbap.server.enabled=true
 
 # ---- Thermal (temperatures of the tsens zones; the kernel does the limiting) ----
 PRODUCT_PACKAGES += \
