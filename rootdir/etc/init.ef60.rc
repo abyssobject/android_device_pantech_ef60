@@ -5,8 +5,6 @@ on early-init
     # Hardware watchdog (KPSS WDT): a hard hang (CPUs or bus locked, no panic possible) resets
     # the SoC after 30 s instead of leaving the phone frozen until someone pulls the battery.
     start watchdogd
-    # Bring-up: restart into the bootloader with a pstore log if boot never completes
-    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-bootwatch.sh 180
     mount debugfs debugfs /sys/kernel/debug mode=0755
 
 on init
@@ -35,35 +33,6 @@ on fs
 
 on late-fs
     mount_all /vendor/etc/fstab.ef60 --late
-
-# runtime arming of the adb guard (see ef60-adbguard.sh): setprop vendor.ef60.adbguard arm
-on property:vendor.ef60.adbguard=arm && property:ro.debuggable=1
-    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-adbguard.sh
-
-# Unattended experiments that take USB away (userdebug only): the PC pushes
-# /data/local/tmp/ef60-devrun.sh and sets vendor.ef60.devrun to a new value. The script then is a
-# child of init, not of adbd - a script started from an adb shell is killed together with adbd
-# the moment the USB functions are switched off, before it can switch them on again (2026-12-01:
-# a standby test left the phone without adb until it was rebooted by hand).
-on property:vendor.ef60.devrun=* && property:ro.debuggable=1
-    exec_background u:r:su:s0 root root -- /system/bin/sh /data/local/tmp/ef60-devrun.sh
-
-# Dead-man switch for unattended experiments (see ef60-deadman.sh): the PC writes the limit to
-# /data/local/tmp/ef60-deadman and sets vendor.ef60.deadman to a new value.
-on property:vendor.ef60.deadman=* && property:ro.debuggable=1
-    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-deadman.sh
-
-on post-fs-data && property:ro.debuggable=1
-    # a dead-man switch armed before a RAM boot stays armed in that boot
-    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-deadman.sh
-
-on post-fs-data && property:ro.debuggable=1
-    # unattended kernel tests: one-shot "reboot if adb does not come back" guard (does nothing
-    # unless a test script armed it, see the script)
-    exec_background u:r:su:s0 root root -- /system/bin/sh /vendor/bin/ef60-adbguard.sh
-    # bring-up: allow `adb root` (LineageOS adbroot_service reads /data/adbroot/enabled)
-    # (done in the su domain: vendor_init, which runs this file, may not touch adbroot_data_file)
-    exec u:r:su:s0 root root -- /system/bin/sh -c "mkdir -p /data/adbroot; chmod 700 /data/adbroot; echo 1 > /data/adbroot/enabled; restorecon -R /data/adbroot"
 
 on post-fs-data
     # GPU (freedreno) unless the previous GPU boot did not complete (ef60-gpu-gate.sh);

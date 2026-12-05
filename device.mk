@@ -145,8 +145,6 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_PACKAGES += android.hardware.gnss-service.ef60
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
-# test tools, debuggable builds only
-PRODUCT_PACKAGES_DEBUG += ef60-light-test
 
 # ---- Health / power / lights / vibrator ----
 PRODUCT_PACKAGES += \
@@ -277,9 +275,6 @@ PRODUCT_COPY_FILES += \
 
 # ---- Init / fstab / ueventd ----
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/rootdir/bin/ef60-bootwatch.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-bootwatch.sh \
-    $(LOCAL_PATH)/rootdir/bin/ef60-adbguard.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-adbguard.sh \
-    $(LOCAL_PATH)/rootdir/bin/ef60-deadman.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-deadman.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-rproc.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-rproc.sh \
     $(LOCAL_PATH)/rootdir/bin/ef60-gpu-gate.sh:$(TARGET_COPY_OUT_VENDOR)/bin/ef60-gpu-gate.sh \
     $(LOCAL_PATH)/rootdir/etc/fstab.ef60:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.ef60 \
@@ -357,3 +352,7 @@ PRODUCT_PACKAGES += \
     fingerprint.fpc1080
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml
+
+# Developer builds: device/pantech/ef60-dev (hooks for unattended testing, test tools) is not part
+# of the public sources; without it nothing is included.
+-include device/pantech/ef60-dev/ef60-dev.mk
