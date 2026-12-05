@@ -141,9 +141,6 @@ $(call soong_config_set,lineage_health,charging_control_limit_stop_path,/sys/cla
 
 # SELinux
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
-ifneq ($(TARGET_BUILD_VARIANT),user)
-SELINUX_IGNORE_NEVERALLOWS := true
-endif
 
 # OTA (non-A/B device; Android 16 defaults AB_OTA_UPDATER to true)
 AB_OTA_UPDATER := false

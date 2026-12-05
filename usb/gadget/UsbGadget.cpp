@@ -51,13 +51,18 @@ std::string functionLink(int index) {
     return std::string(kConfig) + "f" + std::to_string(index);
 }
 
+// adbd's sys.usb.ffs.ready as copied by init (init.ef60.usb.rc): vendor processes may not read
+// the platform property (ffs_control_prop, neverallow in system/sepolicy property.te). init
+// copies every set, also an unchanged "1", so the copy's serial changes whenever adbd's does.
+constexpr char kAdbReady[] = "vendor.usb.ffs.ready";
+
 // A FunctionFS instance can be bound once its user space side has written the descriptors.
 //  - adb: adbd reports that in sys.usb.ffs.ready (its FunctionFS root is mounted 0500 for
 //    shell only, so the endpoint files cannot be looked at from here - doing that anyway made
 //    the first version of this HAL see "not ready" forever and re-enumerate in a loop);
 //  - mtp/ptp (mounted rmode=0770, group mtp): the endpoint files exist next to ep0.
 bool ffsReady(const char* name) {
-    if (!strcmp(name, "adb")) return GetProperty("sys.usb.ffs.ready", "0") == "1";
+    if (!strcmp(name, "adb")) return GetProperty(kAdbReady, "0") == "1";
     return exists(std::string("/dev/usb-ffs/") + name + "/ep1");
 }
 
@@ -126,11 +131,10 @@ UsbGadget::UsbGadget() {
 // descriptors are back. That is done here, driven by the property adbd sets - an event,
 // not a timer (the same job as MonitorFfs in the AOSP reference HAL).
 void UsbGadget::monitor() {
-    constexpr char kReady[] = "sys.usb.ffs.ready";
-    WaitForPropertyCreation(kReady);
-    const prop_info* pi = __system_property_find(kReady);
+    WaitForPropertyCreation(kAdbReady);
+    const prop_info* pi = __system_property_find(kAdbReady);
     if (!pi) {
-        LOG(ERROR) << kReady << " not found, no rebind after an adbd restart";
+        LOG(ERROR) << kAdbReady << " not found, no rebind after an adbd restart";
         return;
     }
     uint32_t serial = 0;
@@ -170,12 +174,12 @@ void UsbGadget::rebindIfUnbound() {
 // kernel 0.2 s later, bound again by monitor()). So after an unbind the bind waits for adbd's
 // next "ready" - the property's serial changes even though the value stays "1".
 uint32_t UsbGadget::adbReadySerial() {
-    const prop_info* pi = __system_property_find("sys.usb.ffs.ready");
+    const prop_info* pi = __system_property_find(kAdbReady);
     return pi ? __system_property_serial(pi) : 0;
 }
 
 void UsbGadget::waitForAdbdReopen(uint32_t serialBefore, int64_t timeoutMs) {
-    const prop_info* pi = __system_property_find("sys.usb.ffs.ready");
+    const prop_info* pi = __system_property_find(kAdbReady);
     if (!pi) return;
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     uint32_t serial = serialBefore;
