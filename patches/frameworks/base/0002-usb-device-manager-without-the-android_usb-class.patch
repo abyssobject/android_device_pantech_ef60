@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 12:47:52 +0900
+Subject: [PATCH] usb: device manager without the android_usb class
+
+Mainline kernels have a plain configfs gadget and no
+/sys/class/android_usb. When the UDC named by sys.usb.controller exists,
+create the UsbDeviceManager anyway and take the connection state from the
+UDC sysfs state attribute.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Id3000162704387e503cd30a26a45a16d78baf9d6
+---
+ .../android/server/usb/UsbDeviceManager.java  | 19 +++++++++++++++++--
+ .../com/android/server/usb/UsbService.java    |  3 ++-
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+index d616f3a39..e646296b1 100644
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -152,6 +152,20 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+      */
+     private static final String USB_CONTROLLER_NAME_PROPERTY = "sys.usb.controller";
+ 
++    /**
++     * True on kernels without the legacy android_usb class (mainline kernels: the gadget is a
++     * plain configfs gadget) when the UDC named by sys.usb.controller exists. The connection
++     * state then comes from the UDC's sysfs "state" attribute (gadget monitor) instead of
++     * USB_STATE uevents of /sys/class/android_usb/android0.
++     */
++    static boolean isUdcSysfsStateOnly() {
++        if (new File("/sys/class/android_usb").exists()) {
++            return false;
++        }
++        String udc = SystemProperties.get(USB_CONTROLLER_NAME_PROPERTY, "");
++        return !udc.isEmpty() && new File("/sys/class/udc/" + udc + "/state").exists();
++    }
++
+     private static final String USB_STATE_MATCH =
+             "DEVPATH=/devices/virtual/android_usb/android0";
+     private static final String ACCESSORY_START_MATCH =
+@@ -475,9 +489,10 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+         mUEventObserver.startObserving(ACCESSORY_START_MATCH);
+ 
+         mEnableUdcSysfsUsbStateUpdate =
+-                android.hardware.usb.flags.Flags.enableUdcSysfsUsbStateUpdate()
++                (android.hardware.usb.flags.Flags.enableUdcSysfsUsbStateUpdate()
+                 && context.getResources().getBoolean(R.bool.config_enableUdcSysfsUsbStateUpdate)
+-                && SELinux.getGenfsLabelsVersion() > MIN_SELINUX_GENFS_LABELS_VERSION;
++                && SELinux.getGenfsLabelsVersion() > MIN_SELINUX_GENFS_LABELS_VERSION)
++                || isUdcSysfsStateOnly();
+ 
+         if (mEnableUdcSysfsUsbStateUpdate) {
+             mUEventObserver.startObserving(UDC_SUBSYS_MATCH);
+diff --git a/services/usb/java/com/android/server/usb/UsbService.java b/services/usb/java/com/android/server/usb/UsbService.java
+index 8a724d255..06717ecdf 100644
+--- a/services/usb/java/com/android/server/usb/UsbService.java
++++ b/services/usb/java/com/android/server/usb/UsbService.java
+@@ -216,7 +216,8 @@ public class UsbService extends IUsbManager.Stub {
+         if (pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
+             mHostManager = new UsbHostManager(context, mAlsaManager, mPermissionManager);
+         }
+-        if (new File("/sys/class/android_usb").exists()) {
++        if (new File("/sys/class/android_usb").exists()
++                || UsbDeviceManager.isUdcSysfsStateOnly()) {
+             mDeviceManager = new UsbDeviceManager(context, mAlsaManager, mSettingsManager,
+                     mPermissionManager);
+         }

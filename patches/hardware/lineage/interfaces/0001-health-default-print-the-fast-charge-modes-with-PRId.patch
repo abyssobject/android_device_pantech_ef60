@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 01:32:46 +0900
+Subject: [PATCH] health: default: print the fast charge modes with PRId64
+
+int64_t is long long on 32-bit ARM, so "%ld" fails the build there
+(-Werror,-Wformat). Also only print the fast charge mode when it could
+be read, instead of an uninitialized value on devices without fast
+charge control.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I595ad324c0516c8156cafc162f6444a5cceecd26
+---
+ health/aidl/default/FastCharge.cpp | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/health/aidl/default/FastCharge.cpp b/health/aidl/default/FastCharge.cpp
+index 7b97f7a..88a731e 100644
+--- a/health/aidl/default/FastCharge.cpp
++++ b/health/aidl/default/FastCharge.cpp
+@@ -9,6 +9,7 @@
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
+ #include <android-base/strings.h>
++#include <cinttypes>
+ #include <map>
+ 
+ #define LOG_TAG "vendor.lineage.health-service.default"
+@@ -68,11 +69,12 @@ binder_status_t FastCharge::dump(int fd, const char** args, uint32_t numArgs) {
+     int64_t supportedFastChargeModes;
+     getSupportedFastChargeModes(&supportedFastChargeModes);
+ 
+-    FastChargeMode fastChargeMode;
+-    getFastChargeMode(&fastChargeMode);
++    dprintf(fd, "Fast charge supported modes: %" PRId64 "\n", supportedFastChargeModes);
+ 
+-    dprintf(fd, "Fast charge supported modes: %ld\n", supportedFastChargeModes);
+-    dprintf(fd, "Fast charge mode: %d\n", fastChargeMode);
++    FastChargeMode fastChargeMode;
++    if (getFastChargeMode(&fastChargeMode).isOk()) {
++        dprintf(fd, "Fast charge mode: %d\n", static_cast<int>(fastChargeMode));
++    }
+ 
+     return STATUS_OK;
+ }

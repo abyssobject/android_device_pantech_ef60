@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 12:47:50 +0900
+Subject: [PATCH] recovery: no misc partition is not an error
+
+A device without a misc partition has no bootloader control block to
+clear. Log that at INFO instead of showing "Failed to clear BCB message"
+as an error on the recovery screen (fastboot and recovery paths).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I9947d64c3698a9fcaa891cd165016e8e977df119
+---
+ fastboot/fastboot.cpp |  8 +++++++-
+ recovery.cpp          | 16 ++++++++++++++--
+ 2 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/fastboot/fastboot.cpp b/fastboot/fastboot.cpp
+index 13b3593..08ebc10 100644
+--- a/fastboot/fastboot.cpp
++++ b/fastboot/fastboot.cpp
+@@ -94,7 +94,13 @@ Device::BuiltinAction StartFastboot(Device* device, const std::vector<std::strin
+   // to finish any interrupted tasks.
+   std::string err;
+   if (!clear_bootloader_message(&err)) {
+-    LOG(ERROR) << "Failed to clear BCB message: " << err;
++    // A device without a misc partition has no BCB to clear; that is expected, not an error
++    // to show on the recovery screen.
++    if (err.find("failed to find /misc partition") != std::string::npos) {
++      LOG(INFO) << "No misc partition, BCB not cleared";
++    } else {
++      LOG(ERROR) << "Failed to clear BCB message: " << err;
++    }
+   }
+ 
+   std::vector<std::string> fastboot_menu_items;
+diff --git a/recovery.cpp b/recovery.cpp
+index 44c7261..8aba08c 100644
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -148,7 +148,13 @@ static void FinishRecovery(RecoveryUI* ui) {
+   // Reset to normal system boot so recovery won't cycle indefinitely.
+   std::string err;
+   if (!clear_bootloader_message(&err)) {
+-    LOG(ERROR) << "Failed to clear BCB message: " << err;
++    // A device without a misc partition has no BCB to clear; that is expected, not an error
++    // to show on the recovery screen.
++    if (err.find("failed to find /misc partition") != std::string::npos) {
++      LOG(INFO) << "No misc partition, BCB not cleared";
++    } else {
++      LOG(ERROR) << "Failed to clear BCB message: " << err;
++    }
+   }
+ 
+   // Remove the command file, so recovery won't repeat indefinitely.
+@@ -302,7 +308,13 @@ static InstallResult prompt_and_wipe_data(Device* device) {
+   // Reset to normal system boot so recovery won't cycle indefinitely.
+   std::string err;
+   if (!clear_bootloader_message(&err)) {
+-    LOG(ERROR) << "Failed to clear BCB message: " << err;
++    // A device without a misc partition has no BCB to clear; that is expected, not an error
++    // to show on the recovery screen.
++    if (err.find("failed to find /misc partition") != std::string::npos) {
++      LOG(INFO) << "No misc partition, BCB not cleared";
++    } else {
++      LOG(ERROR) << "Failed to clear BCB message: " << err;
++    }
+   }
+   // Use a single string and let ScreenRecoveryUI handles the wrapping.
+   std::vector<std::string> wipe_data_menu_headers{

@@ -1,17 +1,85 @@
-# device/pantech/ef60 — VEGA Secret UP on LineageOS 23.2 + mainline Linux 7.x
+# device/pantech/ef60 — VEGA Secret UP on LineageOS 23.2 + mainline Linux 7.3
 
-Mainline-kernel Android tree for the Pantech VEGA Secret UP (IM-A900S/K/L).
-Unlike the downstream trees (sky-vega-dev-team device_pantech_msm8974-common), it does not use the
-msm-3.4 kernel or the KGSL/QMI proprietary blobs:
+Android device tree for the Pantech VEGA Secret UP (IM-A900S/K/L, MSM8974) on a mainline kernel.
+Unlike the downstream trees (sky-vega-dev-team device_pantech_msm8974-common), it uses neither the
+msm-3.4 kernel nor the KGSL/QMI proprietary userspace:
 
 | Area | Stack |
 |---|---|
-| Kernel | Linux v7.3.6 + ef60 DTS + R63311 panel (prebuilt from `../ef60-kernel/`, QCDT dt.img) |
+| Kernel | Linux 7.3.6 + ef60 patches (prebuilt in `device/pantech/ef60-kernel`, QCDT dt.img) |
 | Graphics | DRM/MSM (Adreno 330) + Mesa freedreno + minigbm + drm_hwcomposer |
-| Wi-Fi / BT | wcn36xx (nl80211, no vendor HAL) / btqcomsmd + AOSP BT HAL |
-| Modem helpers | qrtr-ns, rmtfs, tqftpserv, pd-mapper |
+| Video codecs | Venus (V4L2 stateful) + v4l2_codec2 |
+| Camera | CAMSS + IMX135 / S5K6B2YX sensor drivers, camera HAL in `camera/` |
+| Audio | QDSP6 (APR/AFE/ASM, q6voice) + WCD9320 |
+| Wi-Fi / BT | wcn36xx (nl80211) / btqcomsmd + AOSP BT HAL |
+| Modem helpers | qrtr-ns, rmtfs, tqftpserv, pd-mapper; RIL in `radio/` |
 | Keystore | software KeyMint / Gatekeeper |
-| Memory | zRAM 2048 MB (lz4) + PSI lmkd |
+| Memory | zRAM (lz4) + PSI lmkd |
 
 Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0-7.3 (dd47d4c).
-Not working yet (no upstream drivers): internal audio (WCD9320), camera, HW video codecs, RIL.
+
+## Repositories
+
+| Path | Contents |
+|---|---|
+| `device/pantech/ef60` | this tree |
+| `device/pantech/ef60-kernel` | prebuilt zImage + dt.img, `build-kernel.sh`, `VERSION` (source commit, hashes) |
+| `vendor/pantech/ef60-mainline` | firmware and the fingerprint matcher; origin of each file in its `proprietary-files.txt` |
+| kernel source | ef60 Linux 7.3 tree (branch `ef60-l7-audio`), commit named in `ef60-kernel/VERSION` |
+
+## Building
+
+1. LineageOS 23.2 source:
+
+       repo init -u https://github.com/LineageOS/android.git -b lineage-23.2 --git-lfs
+       repo sync
+
+2. Extra projects: put this in `.repo/local_manifests/ef60.xml` (with the three ef60 repositories
+   above added as `<project>` entries from where they are published), then `repo sync` again:
+
+       <manifest>
+         <remote name="linux-msm" fetch="https://github.com/linux-msm" />
+         <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-23.2" />
+         <project path="external/linux-msm/qrtr" name="qrtr" remote="linux-msm" revision="refs/heads/master" />
+         <project path="external/linux-msm/rmtfs" name="rmtfs" remote="linux-msm" revision="refs/heads/master" />
+         <project path="external/linux-msm/tqftpserv" name="tqftpserv" remote="linux-msm" revision="refs/heads/master" />
+         <project path="external/linux-msm/pd-mapper" name="pd-mapper" remote="linux-msm" revision="refs/heads/master" />
+       </manifest>
+
+3. Changes to LineageOS projects (`patches/<project path>/NNNN-*.patch`, mail format; each one
+   says why it is needed):
+
+       device/pantech/ef60/patches/apply-patches.sh --apply
+
+   Without `--apply` the script only reports which patches are applied. Run it again after each
+   `repo sync` (sync resets the projects).
+
+4. Build:
+
+       source build/envsetup.sh
+       lunch lineage_ef60-bp4a-userdebug
+       m bacon
+
+   Output: `out/target/product/ef60/lineage-23.2-*-ef60.zip`. The zip does not contain a recovery
+   image; the recovery is installed separately.
+
+## Kernel
+
+The ROM build packs the prebuilt kernel (`mkbootimg.mk`: header v0 image with the QCDT block the
+Pantech LK expects, made by `tools/mkqcdtboot.py`). To rebuild the prebuilt from source:
+
+    device/pantech/ef60-kernel/build-kernel.sh <kernel source dir>
+
+It merges `qcom_defconfig` + `ef60_android.config` + `ef60_size.config` + `ef60_audio.config`,
+builds the zImage and `qcom-msm8974-pantech-ef60-cam.dtb`, checks the size limit of the LK load
+layout and writes zImage + dt.img (`tools/mkqcdt.py`) into `device/pantech/ef60-kernel`.
+The kernel command line comes from `BoardConfig.mk`; the LK passes only 512 bytes of it.
+
+## Static overlays
+
+`overlay-static/` is merged at build time (not an RRO, see `device.mk`), for resources an RRO
+cannot replace safely. The SystemUI keyguard bouncer layouts there are the SystemUI files without
+the MotionLayout scene (`androidprv:layoutDescription`): with a scene MotionLayout re-solves both
+constraint sets on every measure (five solver runs per measure of the PIN pad), which made the
+bouncer stutter when it appears. Without a scene it lays out like a ConstraintLayout; ef60 has no
+fold postures and the keyguard does not rotate. Regenerate the files after a SystemUI update.

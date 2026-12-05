@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 03:31:39 +0900
+Subject: [PATCH] LineageSettingsProvider: overlayable default for
+ NOTIFICATION_LIGHT_SCREEN_ON
+
+Add def_notification_light_screen_on (false, as before) so a device can
+keep the notification LED lit while the screen is on by default.
+Database version 25 inserts the default where the user never set the
+setting; a value the user chose is kept.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I728c098d548185fa4372c04e21f2e8df36757c8b
+---
+ .../res/values/defaults.xml                   |  4 ++++
+ .../LineageDatabaseHelper.java                | 20 ++++++++++++++++++-
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/packages/LineageSettingsProvider/res/values/defaults.xml b/packages/LineageSettingsProvider/res/values/defaults.xml
+index 1d59bac..0653b09 100644
+--- a/packages/LineageSettingsProvider/res/values/defaults.xml
++++ b/packages/LineageSettingsProvider/res/values/defaults.xml
+@@ -54,6 +54,10 @@
+     <bool name="def_notification_pulse_custom_enable">false</bool>
+     <string name="def_notification_pulse_custom_value"></string>
+ 
++    <!-- Default for LineageSettings.System.NOTIFICATION_LIGHT_SCREEN_ON:
++         keep the notification LED lit while the screen is on -->
++    <bool name="def_notification_light_screen_on">false</bool>
++
+     <!-- Default value for swapping volume keys on rotation -->
+     <bool name="def_swap_volume_keys_on_rotation">false</bool>
+ 
+diff --git a/packages/LineageSettingsProvider/src/org/lineageos/lineagesettings/LineageDatabaseHelper.java b/packages/LineageSettingsProvider/src/org/lineageos/lineagesettings/LineageDatabaseHelper.java
+index 2057bee..0192eab 100644
+--- a/packages/LineageSettingsProvider/src/org/lineageos/lineagesettings/LineageDatabaseHelper.java
++++ b/packages/LineageSettingsProvider/src/org/lineageos/lineagesettings/LineageDatabaseHelper.java
+@@ -37,7 +37,7 @@ public class LineageDatabaseHelper extends SQLiteOpenHelper{
+     private static final boolean LOCAL_LOGV = false;
+ 
+     private static final String DATABASE_NAME = "lineagesettings.db";
+-    private static final int DATABASE_VERSION = 24;
++    private static final int DATABASE_VERSION = 25;
+ 
+     public static class LineageTableNames {
+         public static final String TABLE_SYSTEM = "system";
+@@ -353,6 +353,21 @@ public class LineageDatabaseHelper extends SQLiteOpenHelper{
+             upgradeVersion = 24;
+         }
+ 
++        if (upgradeVersion < 25) {
++            // Default for LineageSettings.System.NOTIFICATION_LIGHT_SCREEN_ON (overlayable);
++            // a value the user already set is kept.
++            SQLiteStatement stmt = null;
++            try {
++                stmt = db.compileStatement("INSERT OR IGNORE INTO system(name,value)"
++                        + " VALUES(?,?);");
++                loadBooleanSetting(stmt, LineageSettings.System.NOTIFICATION_LIGHT_SCREEN_ON,
++                        R.bool.def_notification_light_screen_on);
++            } finally {
++                if (stmt != null) stmt.close();
++            }
++            upgradeVersion = 25;
++        }
++
+         // *** Remember to update DATABASE_VERSION above!
+         if (upgradeVersion != newVersion) {
+             Log.wtf(TAG, "warning: upgrading settings database to version "
+@@ -479,6 +494,9 @@ public class LineageDatabaseHelper extends SQLiteOpenHelper{
+             loadBooleanSetting(stmt, LineageSettings.System.NOTIFICATION_LIGHT_PULSE_CUSTOM_ENABLE,
+                     R.bool.def_notification_pulse_custom_enable);
+ 
++            loadBooleanSetting(stmt, LineageSettings.System.NOTIFICATION_LIGHT_SCREEN_ON,
++                    R.bool.def_notification_light_screen_on);
++
+             loadBooleanSetting(stmt, LineageSettings.System.SWAP_VOLUME_KEYS_ON_ROTATION,
+                     R.bool.def_swap_volume_keys_on_rotation);
+ 

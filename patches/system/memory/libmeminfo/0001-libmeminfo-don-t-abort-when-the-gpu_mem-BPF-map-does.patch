@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 25 Nov 2026 20:47:25 +0900
+Subject: [PATCH] libmeminfo: don't abort when the gpu_mem BPF map does not
+ exist
+
+BpfMapRO aborts in its constructor if the map cannot be opened; mainline
+kernels have no gpu_mem tracepoint, so system_server died in
+AppProfiler.reportMemUsage -> Debug.getGpuTotalUsageKb.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ifd6f86fe3e0664855e852a646a6bf69e07d8ba20
+---
+ sysmeminfo.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sysmeminfo.cpp b/sysmeminfo.cpp
+index 767335f..00fb29b 100644
+--- a/sysmeminfo.cpp
++++ b/sysmeminfo.cpp
+@@ -384,6 +384,10 @@ bool ReadPerProcessGpuMem([[maybe_unused]] std::unordered_map<uint32_t, uint64_t
+ #if defined(__ANDROID__) && !defined(__ANDROID_APEX__) && !defined(__ANDROID_VNDK__)
+     static constexpr const char kBpfGpuMemTotalMap[] = "/sys/fs/bpf/map_gpuMem_gpu_mem_total_map";
+ 
++    // BpfMapRO aborts in its constructor when the map cannot be opened. Kernels without the
++    // gpu_mem/gpu_mem_total tracepoint (mainline) never get this map, so check first.
++    if (access(kBpfGpuMemTotalMap, F_OK) != 0) return false;
++
+     // Use the read-only wrapper BpfMapRO to properly retrieve the read-only map.
+     auto map = bpf::BpfMapRO<uint64_t, uint64_t>(kBpfGpuMemTotalMap);
+     if (!map.isValid()) {
+@@ -438,6 +442,9 @@ bool ReadProcessGpuUsageKb([[maybe_unused]] uint32_t pid, [[maybe_unused]] uint3
+     // BPF Key [32-bits GPU ID | 32-bits PID]
+     uint64_t kBpfKeyGpuUsage = ((uint64_t)gpu_id << 32) | pid;
+ 
++    // See ReadPerProcessGpuMem(): no map on kernels without the gpu_mem tracepoint.
++    if (access(kBpfGpuMemTotalMap, F_OK) != 0) return false;
++
+     // Use the read-only wrapper BpfMapRO to properly retrieve the read-only map.
+     auto map = bpf::BpfMapRO<uint64_t, uint64_t>(kBpfGpuMemTotalMap);
+     if (!map.isValid()) {

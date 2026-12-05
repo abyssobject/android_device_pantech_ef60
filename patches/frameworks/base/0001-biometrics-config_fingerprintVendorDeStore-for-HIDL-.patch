@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 05:11:42 +0900
+Subject: [PATCH] biometrics: config_fingerprintVendorDeStore for HIDL
+ fingerprint HALs
+
+A device whose first API level is O_MR1 or lower hands its HIDL fingerprint HAL
+/data/system/users/<user>/fpdata (fingerprintd_data_file, a core data type that vendor
+domains may not use), so a vendor HAL fails setActiveGroup's write check. A device that
+never had a fingerprintd store can set this to use /data/vendor_de/<user>/fpdata, the
+path of later devices. Default false: no change for other devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ia5d5a7f5c0b76d76eade98cc047408f4d7792f14
+---
+ core/res/res/values/config.xml                              | 6 ++++++
+ core/res/res/values/symbols.xml                             | 1 +
+ .../fingerprint/hidl/FingerprintUpdateActiveUserClient.java | 3 ++-
+ 3 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index fbe4c3280..8700c492f 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -4287,6 +4287,12 @@
+     <!-- Specify if the fingerprint hardware support gestures-->
+     <bool name="config_fingerprintSupportsGestures">false</bool>
+ 
++    <!-- HIDL fingerprint HALs get /data/vendor_de/<user>/fpdata as their store path even though
++         the device first shipped with API level O_MR1 or lower. Only for devices that never had
++         a fingerprintd store in /data/system/users/<user>/fpdata (a vendor HAL may not use
++         that system directory). -->
++    <bool name="config_fingerprintVendorDeStore">false</bool>
++
+     <!-- The time (in millis) to wait for a power button before sending
+          a successful auth in biometric prompt(for side fingerprint) -->
+     <integer name="config_sidefpsBpPowerPressWindow">300</integer>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index c3ef35717..abb2ff71b 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2877,6 +2877,7 @@
+   <!-- Fingerprint config -->
+   <java-symbol type="integer" name="config_fingerprintMaxTemplatesPerUser"/>
+   <java-symbol type="bool" name="config_fingerprintSupportsGestures"/>
++  <java-symbol type="bool" name="config_fingerprintVendorDeStore"/>
+   <java-symbol type="integer" name="config_sidefpsBpPowerPressWindow"/>
+   <java-symbol type="integer" name="config_sidefpsKeyguardPowerPressWindow"/>
+   <java-symbol type="integer" name="config_sidefpsPostAuthDowntime"/>
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/FingerprintUpdateActiveUserClient.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/FingerprintUpdateActiveUserClient.java
+index 87bd80754..5707bf410 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/FingerprintUpdateActiveUserClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/hidl/FingerprintUpdateActiveUserClient.java
+@@ -84,7 +84,8 @@ public class FingerprintUpdateActiveUserClient extends StartUserClient<ISession,
+                     "at least VERSION_CODES.BASE");
+         }
+         File baseDir;
+-        if (firstSdkInt <= Build.VERSION_CODES.O_MR1) {
++        if (firstSdkInt <= Build.VERSION_CODES.O_MR1 && !getContext().getResources().getBoolean(
++                com.android.internal.R.bool.config_fingerprintVendorDeStore)) {
+             baseDir = Environment.getUserSystemDirectory(getTargetUserId());
+         } else {
+             baseDir = Environment.getDataVendorDeDirectory(getTargetUserId());

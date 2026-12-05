@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Thu, 3 Dec 2026 16:13:20 +0900
+Subject: [PATCH] WifiNative: tell the mode manager when its iface is torn down
+ without a vendor HAL
+
+On a device without a vendor Wi-Fi HAL the framework allows no concurrency:
+handleIfaceCreationWhenVendorHalNotSupported() tears down the existing iface
+and "simulates the HalDeviceManager behavior by triggering the destroy
+listener". onInterfaceDestroyed() however invokes the external listener only
+if mWifiVendorHal.isVendorHalReady(), which is never true without a HAL, so
+the listener is never called.
+
+Effect, starting tethering while connected as a station (both on wlan0):
+the station iface is removed from wificond and wpa_supplicant, but
+ConcreteClientModeManager and its ClientModeImpl stay alive and its network
+keeps owning wlan0. Tethering then picks wlan0 as its own upstream
+("Exception enabling iface forward: Invalid argument") and stops the soft AP
+about one second after AP-ENABLED. Afterwards Wi-Fi stays "enabled" with a
+client mode manager whose iface no longer exists ("No valid wificond scanner
+interface handler for iface=wlan0", PNO fails five times) and never
+reconnects until Wi-Fi is switched off and on.
+
+The check exists to leave the mode managers to the crash recovery when the
+vendor HAL has crashed. Without a vendor HAL there is nothing to crash:
+invoke the listener.
+
+Change-Id: I6c9f73f0fdb3e584fc871ad3eb4a24f0ff2d8ad0
+---
+ service/java/com/android/server/wifi/WifiNative.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/wifi/WifiNative.java b/service/java/com/android/server/wifi/WifiNative.java
+index 0a03cfe..62670f4 100644
+--- a/service/java/com/android/server/wifi/WifiNative.java
++++ b/service/java/com/android/server/wifi/WifiNative.java
+@@ -977,7 +977,10 @@ public class WifiNative {
+             // Invoke the external callback only if the iface was not destroyed because of vendor
+             // HAL crash. In case of vendor HAL crash, let the crash recovery destroy the mode
+             // managers.
+-            if (mWifiVendorHal.isVendorHalReady()) {
++            // A device without a vendor HAL has no HAL that could crash, and its HAL is never
++            // "ready": the callback must not be skipped there, or the mode manager of the iface
++            // that handleIfaceCreationWhenVendorHalNotSupported() tore down is never told.
++            if (!mWifiVendorHal.isVendorHalSupported() || mWifiVendorHal.isVendorHalReady()) {
+                 iface.externalListener.onDestroyed(iface.name);
+             }
+         }

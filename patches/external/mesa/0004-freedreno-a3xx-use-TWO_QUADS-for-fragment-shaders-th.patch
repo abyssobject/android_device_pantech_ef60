@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 10:40:57 +0900
+Subject: [PATCH] freedreno/a3xx: use TWO_QUADS for fragment shaders that reach
+ r24
+
+fd3_program_emit() always programmed the fragment shader with
+THREADSIZE FOUR_QUADS (HLSQ_CONTROL_0 and SP_FS_CTRL_REG0). On the
+Adreno 330 (MSM8974) a fragment shader whose full register footprint
+reaches r24 or above then writes garbage to every pixel it shades.
+
+Measured with a standalone EGL test (tools/gltest/gledge.c in the ef60
+tree, full-frame readback against a CPU reference):
+  - N texture taps summed: 46 taps -> highest reg r23, correct;
+    47 taps -> r27, every pixel wrong
+  - 5x5 box blur correct, 7x7 box blur (49 taps) every pixel wrong
+  - RenderEngine's edge-extension shader (7x7 box blur), as used by
+    SurfaceFlinger for activity transitions over snapshot/screenshot
+    layers: every pixel wrong. On the phone this showed as ~130 ms of
+    random colored noise over the whole screen during transitions.
+
+a4xx uses the same rule: its compiler notes "using r24.x and above
+requires using the smallest threadsize" and fd4 selects TWO_QUADS
+unless the shader is compiled for double threadsize.
+
+Select TWO_QUADS when max_reg >= 24 and keep FOUR_QUADS otherwise, so
+shaders that worked before are programmed exactly as before. With the
+change all gledge variants (taps46/47/48/64, blur2/3, edge variants)
+match the reference; with the unchanged library they still fail.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ia181760524bc7a066baa85ff1a5abba616d573dd
+---
+ src/gallium/drivers/freedreno/a3xx/fd3_program.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/src/gallium/drivers/freedreno/a3xx/fd3_program.c b/src/gallium/drivers/freedreno/a3xx/fd3_program.c
+index 1dde7b7..9239eb5 100644
+--- a/src/gallium/drivers/freedreno/a3xx/fd3_program.c
++++ b/src/gallium/drivers/freedreno/a3xx/fd3_program.c
+@@ -94,6 +94,17 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
+    vsi = &vp->info;
+    fsi = &fp->info;
+ 
++   /* FS thread size: FOUR_QUADS only fits a register footprint below r24.
++    * Measured on A330 (MSM8974): a fragment shader using up to r23 renders
++    * correctly with FOUR_QUADS, but one reaching r24 or above writes garbage
++    * to every pixel (49-tap box blur of RenderEngine's edge extension shader,
++    * gledge taps46 ok / taps47 broken). Same rule as a4xx, whose compiler
++    * notes that "using r24.x and above requires using the smallest
++    * threadsize". Shaders below r24 keep FOUR_QUADS as before.
++    */
++   enum a3xx_threadsize fssz =
++      (fsi->max_reg >= 24) ? TWO_QUADS : FOUR_QUADS;
++
+    fpbuffer = BUFFER;
+    vpbuffer = BUFFER;
+    fpbuffersz = fp->instrlen;
+@@ -175,7 +186,7 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
+     */
+ 
+    OUT_PKT0(ring, REG_A3XX_HLSQ_CONTROL_0_REG, 6);
+-   OUT_RING(ring, A3XX_HLSQ_CONTROL_0_REG_FSTHREADSIZE(FOUR_QUADS) |
++   OUT_RING(ring, A3XX_HLSQ_CONTROL_0_REG_FSTHREADSIZE(fssz) |
+                      A3XX_HLSQ_CONTROL_0_REG_FSSUPERTHREADENABLE |
+                      A3XX_HLSQ_CONTROL_0_REG_CONSTMODE(constmode) |
+                      /* NOTE:  I guess SHADERRESTART and CONSTFULLUPDATE maybe
+@@ -290,7 +301,7 @@ fd3_program_emit(struct fd_ringbuffer *ring, struct fd3_emit *emit, int nr,
+                   A3XX_SP_FS_CTRL_REG0_HALFREGFOOTPRINT(fsi->max_half_reg + 1) |
+                   A3XX_SP_FS_CTRL_REG0_FULLREGFOOTPRINT(fsi->max_reg + 1) |
+                   A3XX_SP_FS_CTRL_REG0_INOUTREGOVERLAP |
+-                  A3XX_SP_FS_CTRL_REG0_THREADSIZE(FOUR_QUADS) |
++                  A3XX_SP_FS_CTRL_REG0_THREADSIZE(fssz) |
+                   A3XX_SP_FS_CTRL_REG0_SUPERTHREADMODE |
+                   COND(fp->need_pixlod, A3XX_SP_FS_CTRL_REG0_PIXLODENABLE) |
+                   A3XX_SP_FS_CTRL_REG0_LENGTH(fpbuffersz));

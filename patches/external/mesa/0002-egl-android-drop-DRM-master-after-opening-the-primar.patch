@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 25 Nov 2026 20:26:20 +0900
+Subject: [PATCH] egl/android: drop DRM master after opening the primary node
+ for kms_swrast
+
+SurfaceFlinger became DRM master and locked drm_hwcomposer out of KMS,
+which then fell back to a 1024x768 headless display (panel stayed black).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I10bb373cdca0c5eb65333981694c316cf80a127b
+---
+ src/egl/drivers/dri2/platform_android.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
+index baea1a1..883eb28 100644
+--- a/src/egl/drivers/dri2/platform_android.c
++++ b/src/egl/drivers/dri2/platform_android.c
+@@ -1133,6 +1133,12 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
+                  device->nodes[node_type]);
+          goto next;
+       }
++      /* ef60: kms_swrast opens the primary node. The first opener of a primary
++       * node becomes DRM master, which would lock the hardware composer
++       * (drm_hwcomposer) out of KMS and leave it in headless mode. Dumb
++       * buffers and PRIME imports do not need master, so give it up. */
++      if (node_type == DRM_NODE_PRIMARY)
++         drmDropMaster(dri2_dpy->fd_render_gpu);
+ 
+       /* If a vendor is explicitly provided, we use only that.
+        * Otherwise we fall-back the first device that is supported.

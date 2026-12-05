@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 5 Dec 2026 04:48:48 +0900
+Subject: [PATCH] vold_prepare_subdirs: create /data/vendor_ce/<user>/fpdata
+
+Fingerprint templates of the ef60 (no TEE) are kept in credential encrypted storage so
+that they cannot be read before the user's first unlock. /data/vendor_ce/<user> is
+root 0771, so the HAL cannot create the directory itself: vold makes it, like facedata.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Iac0920d50c3a001c33f21d96ba9ad45542a9794c
+---
+ vold_prepare_subdirs.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/vold_prepare_subdirs.cpp b/vold_prepare_subdirs.cpp
+index ca8e3f6..4255dc8 100644
+--- a/vold_prepare_subdirs.cpp
++++ b/vold_prepare_subdirs.cpp
+@@ -255,6 +255,11 @@ static bool prepare_subdirs(const std::string& volume_uuid, int user_id, int fla
+             if (!prepare_dir(sehandle, 0700, AID_SYSTEM, AID_SYSTEM, facedata_path)) {
+                 return false;
+             }
++            // Fingerprint templates that need the user's credential to be read
++            // (devices without a TEE keep them out of the DE fpdata directory).
++            if (!prepare_dir(sehandle, 0700, AID_SYSTEM, AID_SYSTEM, vendor_ce_path + "/fpdata")) {
++                return false;
++            }
+         }
+     }
+     return true;

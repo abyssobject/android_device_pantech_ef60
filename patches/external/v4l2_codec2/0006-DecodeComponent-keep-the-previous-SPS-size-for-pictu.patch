@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 30 Nov 2026 20:32:00 +0900
+Subject: [PATCH] DecodeComponent: keep the previous SPS size for pictures
+ still in the decoder
+
+The visible size taken from the SPS is recorded when the input buffer
+is queued, but input runs ahead of output: when a stream switches its
+resolution, the last pictures of the old resolution leave the decoder
+after the new SPS has been seen. Those pictures no longer matched the
+(new) size and went out with the decoder's macroblock-aligned visible
+rectangle - three 640x368 pictures at a 640x360 -> 1280x720 switch.
+
+Remember the size before the latest one as well and try both.
+
+Tested on MSM8974 Venus with a surface: 640x360 -> 1280x720 -> 640x360
+(30 pictures each) identical to the software reference.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: Ie8a653c55eb6c687a9ceb6876bacd3e49ece0c0b
+---
+ components/DecodeComponent.cpp                  | 17 ++++++++++++-----
+ .../v4l2_codec2/components/DecodeComponent.h    |  3 +++
+ 2 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/components/DecodeComponent.cpp b/components/DecodeComponent.cpp
+index 436eebb..9e06fcc 100644
+--- a/components/DecodeComponent.cpp
++++ b/components/DecodeComponent.cpp
+@@ -495,6 +495,7 @@ void DecodeComponent::processWorkBuffer(const int32_t bitstreamId,
+         if (visibleSize && (!mStreamVisibleSize || *mStreamVisibleSize != *visibleSize)) {
+             ALOGI("Visible size of the stream (SPS): %dx%d", visibleSize->width,
+                   visibleSize->height);
++            mPrevStreamVisibleSize = mStreamVisibleSize;
+             mStreamVisibleSize = visibleSize;
+         }
+     }
+@@ -562,13 +563,19 @@ void DecodeComponent::onOutputFrameReady(std::unique_ptr<VideoFrame> frame) {
+ 
+     // A decoder that only knows the macroblock-aligned size reports up to 15 rows/columns of
+     // padding as visible. The stream's own (SPS) size wins when it fits that description.
+-    if (mStreamVisibleSize) {
++    // (The latest size first, then the one before it: pictures of the previous resolution are
++    // still in the decoder when the SPS of the next one has been queued.)
++    for (const auto& streamSize : {mStreamVisibleSize, mPrevStreamVisibleSize}) {
++        if (!streamSize) continue;
+         const Rect& rect = frame->getVisibleRect();
+-        const int32_t extraWidth = rect.width() - mStreamVisibleSize->width;
+-        const int32_t extraHeight = rect.height() - mStreamVisibleSize->height;
++        const int32_t extraWidth = rect.width() - streamSize->width;
++        const int32_t extraHeight = rect.height() - streamSize->height;
+         if (rect.left == 0 && rect.top == 0 && extraWidth >= 0 && extraWidth < 16 &&
+-            extraHeight >= 0 && extraHeight < 16 && (extraWidth > 0 || extraHeight > 0)) {
+-            frame->setVisibleRect(Rect(mStreamVisibleSize->width, mStreamVisibleSize->height));
++            extraHeight >= 0 && extraHeight < 16) {
++            if (extraWidth > 0 || extraHeight > 0) {
++                frame->setVisibleRect(Rect(streamSize->width, streamSize->height));
++            }
++            break;
+         }
+     }
+ 
+diff --git a/components/include/v4l2_codec2/components/DecodeComponent.h b/components/include/v4l2_codec2/components/DecodeComponent.h
+index 19e300d..c4fb8c3 100644
+--- a/components/include/v4l2_codec2/components/DecodeComponent.h
++++ b/components/include/v4l2_codec2/components/DecodeComponent.h
+@@ -139,6 +139,9 @@ protected:
+     // The visible picture size from the latest SPS of a (non-secure) H.264 stream, used to
+     // correct the visible rectangle of decoders that only report a macroblock-aligned size.
+     std::optional<ui::Size> mStreamVisibleSize;
++    // The size before the latest one: input runs ahead of output, so the last pictures of the
++    // previous resolution are still coming out when the next SPS has already been seen.
++    std::optional<ui::Size> mPrevStreamVisibleSize;
+ 
+     // The device task runner and its sequence checker. We should interact with
+     // |mDevice| on this.

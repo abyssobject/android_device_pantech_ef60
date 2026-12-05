@@ -1,0 +1,180 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 4 Dec 2026 07:09:28 +0900
+Subject: [PATCH] ir3/a3xx: no relative CONST access inside control flow of
+ fragment shaders
+
+On the Adreno 330 a fragment shader that reads the CONST file through a0
+(mov c<a0.x + N>) while the fragments of the draw have taken different
+sides of a branch locks up the GPU (msm hangcheck "gpu lockup", the
+submit never retires). Seen with the Skia gradient shader of the
+LineageOS Dialer main screen: an if/else chain kept as branches, with
+scale[i]/bias[i] uniform arrays read on one side.
+
+Narrowed down with a standalone test and hand edited shader code
+(IR3_SHADER_OVERRIDE_PATH):
+ - the indexed read without a branch, or a branch without it: fine
+ - all fragments on the same side of the branch: fine
+ - the relative reads moved before the branch or behind the join: fine
+ - where mova sits, (ul) on the last read, nops behind the branch
+   target, which side of the branch the reads are on: no difference,
+   still locks up
+ - the same code in a vertex shader with vertices on different sides:
+   fine
+
+Why the hardware stops is not known. Avoid the pattern: on a3xx, in
+fragment shaders, replace a load_ubo with a non-constant offset that is
+inside control flow by loads of every element of its range and a chain
+of selects, before the ranges are moved to the CONST file. Indirect loads
+at the top level of the function stay as they are.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: Ic47c992b1754da6789744906ad7aaee73a1df456
+---
+ src/freedreno/ir3/ir3_compiler.c              |  1 +
+ src/freedreno/ir3/ir3_compiler.h              |  5 ++
+ src/freedreno/ir3/ir3_nir.c                   |  7 ++
+ src/freedreno/ir3/ir3_nir.h                   |  1 +
+ .../ir3/ir3_nir_analyze_ubo_ranges.c          | 71 +++++++++++++++++++
+ 5 files changed, 85 insertions(+)
+
+diff --git a/src/freedreno/ir3/ir3_compiler.c b/src/freedreno/ir3/ir3_compiler.c
+index 22bc882..1052dce 100644
+--- a/src/freedreno/ir3/ir3_compiler.c
++++ b/src/freedreno/ir3/ir3_compiler.c
+@@ -341,6 +341,7 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
+    compiler->has_shared_regfile = compiler->gen >= 5;
+    compiler->has_bitwise_triops = compiler->gen >= 5;
+    compiler->cat3_rel_offset_0_quirk = compiler->gen <= 5;
++   compiler->cf_rel_const_quirk = compiler->gen == 3;
+ 
+    /* The driver can't request this unless preambles are supported. */
+    if (options->push_ubo_with_preamble)
+diff --git a/src/freedreno/ir3/ir3_compiler.h b/src/freedreno/ir3/ir3_compiler.h
+index 878839f..4366423 100644
+--- a/src/freedreno/ir3/ir3_compiler.h
++++ b/src/freedreno/ir3/ir3_compiler.h
+@@ -311,6 +311,11 @@ struct ir3_compiler {
+ 
+    bool cat3_rel_offset_0_quirk;
+ 
++   /* A3xx: a relative CONST file access inside divergent control flow locks
++    * up the shader processor, see ir3_nir_lower_cf_indirect_ubo_loads().
++    */
++   bool cf_rel_const_quirk;
++
+    struct {
+       /* The number of cycles needed for the result of one ALU operation to be
+        * available to another ALU operation. Only valid when the halfness of the
+diff --git a/src/freedreno/ir3/ir3_nir.c b/src/freedreno/ir3/ir3_nir.c
+index 5e61b4f..a377476 100644
+--- a/src/freedreno/ir3/ir3_nir.c
++++ b/src/freedreno/ir3/ir3_nir.c
+@@ -1284,6 +1284,13 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
+    if (so->compiler->gen >= 7)
+       progress |= OPT(s, ir3_nir_lower_const_global_loads, so);
+ 
++   /* must come before the loads are moved to the CONST file; only fragment
++    * shaders lock up (the same code in a vertex shader runs fine on a330)
++    */
++   if (so->compiler->cf_rel_const_quirk &&
++       s->info.stage == MESA_SHADER_FRAGMENT)
++      progress |= OPT(s, ir3_nir_lower_cf_indirect_ubo_loads);
++
+    if (!so->binning_pass)
+       ir3_nir_analyze_ubo_ranges(s, so);
+ 
+diff --git a/src/freedreno/ir3/ir3_nir.h b/src/freedreno/ir3/ir3_nir.h
+index b0bb381..1ac5a30 100644
+--- a/src/freedreno/ir3/ir3_nir.h
++++ b/src/freedreno/ir3/ir3_nir.h
+@@ -102,6 +102,7 @@ void ir3_nir_analyze_ubo_ranges(nir_shader *nir, struct ir3_shader_variant *v);
+ bool ir3_nir_lower_ubo_loads(nir_shader *nir, struct ir3_shader_variant *v);
+ bool ir3_nir_lower_const_global_loads(nir_shader *nir, struct ir3_shader_variant *v);
+ bool ir3_nir_fixup_load_const_ir3(nir_shader *nir);
++bool ir3_nir_lower_cf_indirect_ubo_loads(nir_shader *nir);
+ bool ir3_nir_opt_preamble(nir_shader *nir, struct ir3_shader_variant *v);
+ bool ir3_nir_opt_prefetch_descriptors(nir_shader *nir, struct ir3_shader_variant *v);
+ bool ir3_nir_lower_preamble(nir_shader *nir, struct ir3_shader_variant *v);
+diff --git a/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c b/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
+index d15ee24..05c3931 100644
+--- a/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
++++ b/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
+@@ -796,6 +796,77 @@ ir3_nir_fixup_load_const_ir3(nir_shader *nir)
+    return nir_shader_lower_instructions(nir, fixup_load_const_ir3_filter,
+                                         fixup_load_const_ir3_instr, NULL);
+ }
++/* A3xx: a relative CONST file access (c<a0.x + N>) that is executed while the
++ * fragments of a draw have taken different sides of a branch locks up the
++ * shader processor (hangcheck "gpu lockup").  The same access before the
++ * branch or after the paths have joined again is fine.  So, inside control
++ * flow, replace an indirectly addressed load by loads of every element it can
++ * address and a chain of selects.  The range comes from the uniform or
++ * constant array the load was generated for.
++ */
++static bool
++lower_cf_indirect_ubo_load(nir_builder *b, nir_intrinsic_instr *intr,
++                           void *data)
++{
++   if (intr->intrinsic != nir_intrinsic_load_ubo)
++      return false;
++
++   /* constant offset: plain c<N> access */
++   if (nir_src_is_const(intr->src[1]))
++      return false;
++
++   /* straight-line code at the top level of the function is not affected */
++   if (intr->instr.block->cf_node.parent->type == nir_cf_node_function)
++      return false;
++
++   unsigned range_base = nir_intrinsic_range_base(intr);
++   unsigned range = nir_intrinsic_range(intr);
++
++   /* unknown range: such a load is never moved to the CONST file */
++   if (range == ~0u || range == 0)
++      return false;
++
++   unsigned size = intr->num_components * (intr->def.bit_size / 8);
++   unsigned align_mul = nir_intrinsic_align_mul(intr);
++   unsigned align_offset = nir_intrinsic_align_offset(intr);
++   unsigned step = (align_mul >= 16) ? 16 : 4;
++
++   unsigned first = range_base;
++   while ((first % step) != (align_offset % step))
++      first++;
++
++   if (first + size > range_base + range)
++      return false;
++
++   b->cursor = nir_before_instr(&intr->instr);
++
++   nir_def *offset = intr->src[1].ssa;
++   nir_def *result = NULL;
++
++   for (unsigned off = first; off + size <= range_base + range; off += step) {
++      nir_def *val =
++         nir_load_ubo(b, intr->num_components, intr->def.bit_size,
++                      intr->src[0].ssa, nir_imm_int(b, off),
++                      .align_mul = align_mul,
++                      .align_offset = off % align_mul,
++                      .range_base = off, .range = size);
++
++      result = result ? nir_bcsel(b, nir_ieq_imm(b, offset, off), val, result)
++                      : val;
++   }
++
++   nir_def_replace(&intr->def, result);
++
++   return true;
++}
++
++bool
++ir3_nir_lower_cf_indirect_ubo_loads(nir_shader *nir)
++{
++   return nir_shader_intrinsics_pass(nir, lower_cf_indirect_ubo_load,
++                                     nir_metadata_control_flow, NULL);
++}
++
+ static nir_def *
+ ir3_nir_lower_load_const_instr(nir_builder *b, nir_instr *in_instr, void *data)
+ {

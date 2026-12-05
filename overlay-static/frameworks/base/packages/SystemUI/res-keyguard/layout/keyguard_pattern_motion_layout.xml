@@ -17,7 +17,7 @@
 */
 -->
 <!-- ef60 (device tree static overlay): the same layout without the MotionLayout scene
-     (layoutDescription @xml/keyguard_pattern_scene). See overlay-static/README.md. -->
+     (layoutDescription @xml/keyguard_pattern_scene). See README.md (Static overlays). -->
 
 <!-- This file is needed when flag lockscreen.enable_landscape is on
      Required for landscape lockscreen on small screens. -->

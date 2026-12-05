@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 25 Nov 2026 18:57:54 +0900
+Subject: [PATCH] libcutils: use memfd when the kernel has no ashmem device
+
+Mainline kernels dropped ashmem (5.18) and lack the ACK ashmem-on-memfd
+ioctl shim, so system_server failed with Failed to create ashmem: ENOENT.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I472804f843316d8cd382783bfbb363b774bd4fb1
+---
+ libcutils/ashmem-dev.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/libcutils/ashmem-dev.cpp b/libcutils/ashmem-dev.cpp
+index 0874655..125e46e 100644
+--- a/libcutils/ashmem-dev.cpp
++++ b/libcutils/ashmem-dev.cpp
+@@ -59,6 +59,21 @@ static bool debug_log = false;
+  * which will be cached by the caller.
+  */
+ static bool __has_memfd_support() {
++    // Mainline kernels (>= 5.18) have no ashmem driver at all and no ashmem-on-memfd ioctl
++    // shim (that is an Android Common Kernel patch). memfd is then the only option; every
++    // libcutils ashmem_* call handles memfd regions in userspace (seals/fstat/fallocate),
++    // only legacy code issuing raw ASHMEM_* ioctls would miss out.
++    const bool no_ashmem_dev = access("/dev/ashmem", F_OK) != 0;
++    if (no_ashmem_dev) {
++        android::base::unique_fd fd(
++                syscall(__NR_memfd_create, "test_android_memfd", MFD_CLOEXEC | MFD_ALLOW_SEALING));
++        if (fd != -1 && fcntl(fd, F_ADD_SEALS, F_SEAL_FUTURE_WRITE) != -1) {
++            return true;
++        }
++        ALOGE("no /dev/ashmem and memfd with F_SEAL_FUTURE_WRITE unusable: %m");
++        return false;
++    }
++
+     // Used to turn on/off the detection at runtime, in the future this
+     // property will be removed once we switch everything over to memfd.
+     //

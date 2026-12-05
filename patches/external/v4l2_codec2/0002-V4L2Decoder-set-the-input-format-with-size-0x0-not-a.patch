@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 30 Nov 2026 12:07:26 +0900
+Subject: [PATCH] V4L2Decoder: set the input format with size 0x0, not an
+ invalid Size
+
+setupInputFormat() passed a default ui::Size, which is (-1, -1). The
+driver gets 0xffffffff x 0xffffffff and clamps it to its maximum frame
+size. Venus (MSM8974) then set the session up for the largest frame
+("HW is overloaded, needed: 1728000 max: 244800") and its firmware
+stopped with a fatal buffer error on the first input buffer
+(vbuffer.c:1155), because the 1 MB input buffers are too small for
+that size. 0x0 is clamped to the minimum instead, and the real size
+comes from the stream headers (V4L2_EVENT_SOURCE_CHANGE).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I0e8e22cc6f293bf8203647b5b502ec35d70bb1c4
+---
+ v4l2/V4L2Decoder.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
+index 389e0a6..f121a31 100644
+--- a/v4l2/V4L2Decoder.cpp
++++ b/v4l2/V4L2Decoder.cpp
+@@ -207,7 +207,10 @@ bool V4L2Decoder::setupInputFormat(const uint32_t inputPixelFormat, const size_t
+     }
+ 
+     // Setup the input format.
+-    auto format = mInputQueue->setFormat(inputPixelFormat, ui::Size(), inputBufferSize, 0);
++    // "Not known yet" must be 0x0: a default ui::Size is (-1, -1), which reaches the driver as
++    // 0xffffffff and is clamped to its maximum resolution (Venus then sets the session up for
++    // the largest frame and its firmware rejects the input buffers as too small).
++    auto format = mInputQueue->setFormat(inputPixelFormat, ui::Size(0, 0), inputBufferSize, 0);
+     if (!format) {
+         ALOGE("Failed to call IOCTL to set input format.");
+         return false;

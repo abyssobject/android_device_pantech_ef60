@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 25 Nov 2026 15:05:09 +0900
+Subject: [PATCH] NetBpfLoad: allow pure arm32 kernel+userspace behind
+ ro.ef60.bpf_allow_arm32
+
+MSM8974 (ARMv7 only) cannot run a 64-bit kernel; without this the
+bpfloader exits 8 and init reboots with bpfloader-failed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I04376fed4c22a7f873979b7e947f83290a851728
+---
+ bpf/loader/NetBpfLoad.cpp | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
+index 2388647..cc93fec 100644
+--- a/bpf/loader/NetBpfLoad.cpp
++++ b/bpf/loader/NetBpfLoad.cpp
+@@ -1637,22 +1637,29 @@ static int doLoad(char** argv, char * const envp[]) {
+         ALOGW("Android 25Q4 requires kernel 5.10.");
+     }
+ 
++    // ef60 (MSM8974, ARMv7 only): the SoC cannot run a 64-bit kernel or userspace at all.
++    // A device may opt in to a best-effort pure arm32 (32-bit kernel + 32-bit userspace)
++    // configuration; the bitness checks below then only warn instead of aborting boot.
++    const bool allowArm32 = isArm() && isKernel32Bit() && isUserspace32bit() &&
++                            android::base::GetBoolProperty("ro.ef60.bpf_allow_arm32", false);
++    if (allowArm32) ALOGW("ro.ef60.bpf_allow_arm32: pure arm32 kernel+userspace, bitness checks relaxed");
++
+     // Technically already required by U, but only enforce on V+
+     // see also: //system/netd/tests/kernel_test.cpp TestKernel64Bit
+     if (isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
+         ALOGE("Android V+ platform with 32 bit kernel version >= 5.16.0 is unsupported");
+-        if (!isTV()) return 8;
++        if (!isTV() && !allowArm32) return 8;
+     }
+ 
+     if (isKernel32Bit() && isAtLeast25Q2) {
+         ALOGE("Android 25Q2 requires 64 bit kernel.");
+-        return 9;
++        if (!allowArm32) return 9;
+     }
+ 
+     // 6.6 is highest version supported by Android V, so this is effectively W+ (sdk=36+)
+     if (isKernel32Bit() && isAtLeastKernelVersion(6, 7)) {
+         ALOGE("Android platform with 32 bit kernel version >= 6.7.0 is unsupported");
+-        return 10;
++        if (!allowArm32) return 10;
+     }
+ 
+     // Various known ABI layout issues, particularly wrt. bpf and ipsec/xfrm.
+@@ -1724,6 +1731,8 @@ static int doLoad(char** argv, char * const envp[]) {
+             // also exempt Arm devices upgrading with major kernel rev from T-
+             // might possibly be better for them to run with a newer kernel...
+             ALOGW("[Arm KernelUpRev] 32-bit userspace unsupported on 6.2+ kernels.");
++        } else if (allowArm32) {
++            ALOGW("[Arm32 opt-in] 32-bit userspace unsupported on 6.2+ kernels.");
+         } else if (isArm()) {
+             ALOGE("[Arm] 64-bit userspace required on 6.2+ kernels (%d).", first_api_level);
+             return 12;
+@@ -1743,7 +1752,7 @@ static int doLoad(char** argv, char * const envp[]) {
+     if (isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
+         // due to previous check only reachable on Arm && (<=T kernel uprev || TV || Wear)
+         ALOGE("64-bit userspace required on 6.13+ kernels.");
+-        return 14;
++        if (!allowArm32) return 14;
+     }
+ 
+     if (isAtLeast25Q2) {

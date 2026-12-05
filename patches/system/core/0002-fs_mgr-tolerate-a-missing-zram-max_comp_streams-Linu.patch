@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 25 Nov 2026 17:44:41 +0900
+Subject: [PATCH] fs_mgr: tolerate a missing zram max_comp_streams (Linux 6.x+)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ieb65efde1333d332e85d732fdd4b3f05135042c9
+---
+ fs_mgr/fs_mgr.cpp | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/fs_mgr/fs_mgr.cpp b/fs_mgr/fs_mgr.cpp
+index 45bb756..5a04fef 100644
+--- a/fs_mgr/fs_mgr.cpp
++++ b/fs_mgr/fs_mgr.cpp
+@@ -2200,12 +2200,17 @@ bool fs_mgr_swapon_all(const Fstab& fstab) {
+             if (entry.max_comp_streams >= 0) {
+                 auto zram_mcs_fp = std::unique_ptr<FILE, decltype(&fclose)>{
+                         fopen(ZRAM_CONF_MCS, "re"), fclose};
+-                if (zram_mcs_fp == nullptr) {
++                if (zram_mcs_fp != nullptr) {
++                    fprintf(zram_mcs_fp.get(), "%d\n", entry.max_comp_streams);
++                } else if (errno == ENOENT) {
++                    // Newer kernels (zram multi-stream rework) dropped max_comp_streams:
++                    // there is nothing to configure, keep setting up the device.
++                    LWARNING << ZRAM_CONF_MCS << " not present, skipping";
++                } else {
+                     LERROR << "Unable to open zram conf comp device " << ZRAM_CONF_MCS;
+                     ret = false;
+                     continue;
+                 }
+-                fprintf(zram_mcs_fp.get(), "%d\n", entry.max_comp_streams);
+             }
+ 
+             auto zram_fp =
