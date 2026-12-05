@@ -19,7 +19,9 @@
 
 #include <sstream>
 
+using aidl::android::hardware::health::BatteryChargingPolicy;
 using aidl::android::hardware::health::DiskStats;
+using aidl::android::hardware::health::HealthInfo;
 using aidl::android::hardware::health::HalHealthLoop;
 using aidl::android::hardware::health::Health;
 using aidl::android::hardware::health::StorageInfo;
@@ -32,9 +34,39 @@ namespace {
 // /sys/bus/mmc/devices: those are symbolic links.
 constexpr char kCard[] = "/sys/devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/";
 
+// Upper charging limit of the SMB347 driver, set by the Lineage health HAL (charging control,
+// BoardConfig.mk). Below 100 the charger stops at that level on purpose.
+constexpr char kChargeLimit[] = "/sys/class/power_supply/smb347-usb/charge_control_end_threshold";
+
+// The charging policy the framework sees. The mainline charger has no "charging_policy" attribute,
+// so BatteryMonitor left it INVALID: with the charging limit holding the battery at 75 %, the
+// framework never considered the plugged-in phone as charging, and jobs that need charging - ART
+// background dexopt above all - never ran; updated apps stayed uncompiled ("verify") and slow to
+// start (12-06: YouTube Music ANR at its first start). LONG_LIFE (static threshold) is what
+// JobScheduler counts as charging from 70 % on while power is connected.
+BatteryChargingPolicy ChargingPolicy() {
+    std::string text;
+    unsigned limit = 100;
+    if (!android::base::ReadFileToString(kChargeLimit, &text) ||
+        !android::base::ParseUint(android::base::Trim(text), &limit)) {
+        return BatteryChargingPolicy::DEFAULT;
+    }
+    return limit < 100 ? BatteryChargingPolicy::LONG_LIFE : BatteryChargingPolicy::DEFAULT;
+}
+
 class HealthEf60 : public Health {
   public:
     using Health::Health;
+
+    void UpdateHealthInfo(HealthInfo* health_info) override {
+        Health::UpdateHealthInfo(health_info);
+        health_info->chargingPolicy = ChargingPolicy();
+    }
+
+    ndk::ScopedAStatus getChargingPolicy(BatteryChargingPolicy* out) override {
+        *out = ChargingPolicy();
+        return ndk::ScopedAStatus::ok();
+    }
 
     // Documentation/block/stat.rst: the first eleven fields, in the order of DiskStats.
     ndk::ScopedAStatus getDiskStats(std::vector<DiskStats>* out) override {

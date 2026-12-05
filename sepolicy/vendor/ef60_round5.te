@@ -6,6 +6,10 @@ allow vendor_init ef60_proc_firmware_config:dir search;
 # Health HAL (health/): eMMC statistics. storaged gets them from the HAL; reading
 # /sys/block/mmcblk0/stat itself is not allowed to its domain (denials since p19).
 allow hal_health_default ef60_sysfs_emmc_stat:file r_file_perms;
+# Health HAL: reads the charging limit (smb347-usb charge_control_end_threshold) to report the
+# charging policy (LONG_LIFE while a limit is set, health/main.cpp). Read only; the Lineage health
+# HAL stays the only writer.
+allow hal_health_default ef60_sysfs_charge_limit:file r_file_perms;
 # storaged itself asks the health HAL only when the kernel has /proc/uid_io/stats (the Android
 # uid_sys_stats driver; storaged_t::init_health_service() returns early without it) and then
 # falls back to reading sysfs, which no policy allows it (its type is private to the system
