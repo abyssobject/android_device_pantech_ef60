@@ -188,12 +188,7 @@ PRODUCT_PACKAGES += \
     android.hardware.gatekeeper-service.ef60
 
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----
-# bring-up: adb enabled by default on debuggable builds
-ifneq ($(TARGET_BUILD_VARIANT),user)
-PRODUCT_SYSTEM_PROPERTIES += \
-    persist.sys.usb.config=adb
-endif
-
+# USB debugging starts off (LineageOS default); Settings > Developer options turns it on.
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.example \
     android.hardware.usb.gadget-service.ef60
