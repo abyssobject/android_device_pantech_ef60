@@ -9,9 +9,11 @@ allow ef60_rproc vendor_shell_exec:file rx_file_perms;
 allow ef60_rproc vendor_toolbox_exec:file rx_file_perms;
 allow ef60_rproc sysfs:dir r_dir_perms;
 allow ef60_rproc sysfs:lnk_file read;
-allow ef60_rproc ef60_sysfs_rproc:dir r_dir_perms;
-allow ef60_rproc ef60_sysfs_rproc:file rw_file_perms;
-allow ef60_rproc ef60_sysfs_rproc:lnk_file read;
+# remoteprocN/state of the ADSP and WCNSS. Not a label of their own: a genfs label covers the
+# whole subtree, and the SMD/GLINK devices (Bluetooth hci0, Wi-Fi, audio, sensors) live below
+# remoteprocN (2026-12-05 p117: ef60-btaddr could no longer reach hci0). The index changes
+# between boots, so the state files cannot be named one by one.
+allow ef60_rproc sysfs:file rw_file_perms;
 # the modem entry is only looked at (path and state), never written
 allow ef60_rproc ef60_sysfs_modem_rproc:dir r_dir_perms;
 allow ef60_rproc ef60_sysfs_modem_rproc:file getattr;
