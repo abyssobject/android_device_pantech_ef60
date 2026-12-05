@@ -102,9 +102,9 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
-# /data = the "Data" partition (fstab.ef60): 8226 MiB on the 16 GB unit. The old value (26534215680)
-# came from the community ef60 trees and matched no partition of this unit.
-BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625586176
+# /data = the "Data" partition (fstab.ef60): 8625569280 bytes (blockdev) on the 16 GB unit. The old
+# value (26534215680) came from the community ef60 trees and matched no partition of this unit.
+BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625569280
 TARGET_COPY_OUT_VENDOR := system/vendor
 TARGET_USERIMAGES_USE_EXT4 := true
 TARGET_USERIMAGES_USE_F2FS := true
