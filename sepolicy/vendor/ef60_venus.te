@@ -4,3 +4,7 @@ allow mediacodec sysfs:dir r_dir_perms;
 allow mediacodec gpu_device:dir search;
 # Mesa/minigbm in the codec process read the ef60 graphics properties
 get_prop(mediacodec, vendor_ef60_gfx_prop)
+# Diagnostics: input dump of the decoder sessions in /data/vendor/ef60_c2dump (DecodeComponent)
+allow mediacodec vendor_data_file:dir search;
+allow mediacodec ef60_c2dump_data_file:dir rw_dir_perms;
+allow mediacodec ef60_c2dump_data_file:file { create_file_perms unlink };
