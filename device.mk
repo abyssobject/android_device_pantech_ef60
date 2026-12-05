@@ -300,6 +300,10 @@ PRODUCT_COPY_FILES += \
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 PRODUCT_ENFORCE_RRO_TARGETS := *
+# Compile-time (static) overlays: resources an RRO cannot replace safely, e.g. SystemUI layouts
+# (ids, res-auto attributes). See overlay-static/README.md.
+DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay-static
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += $(LOCAL_PATH)/overlay-static
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
