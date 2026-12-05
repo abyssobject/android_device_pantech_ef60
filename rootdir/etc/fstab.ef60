@@ -12,8 +12,11 @@
 # 2.9 GiB for everything and the 8 GiB partition unused. "userdata" is not mounted any more.
 # Installing over a build that used userdata needs the data moved first (see the device README);
 # formatting /data in recovery erases the stock internal storage (back it up first).
-/dev/block/by-name/Data                 /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum
-/dev/block/by-name/Data                 /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum,fsverity
+# reservedsize: fs_mgr sets the ext4 reserve to 128 MiB for the reserved_disk group (AOSP default);
+# without it the filesystem kept mke2fs's 5 % root-only reserve (149 MiB on userdata, 411 MiB once
+# grown to Data) that no app or system service could use.
+/dev/block/by-name/Data                 /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum,reservedsize=128M
+/dev/block/by-name/Data                 /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum,fsverity,reservedsize=128M
 # persist holds per-unit calibration (sensors, Wi-Fi/BT addresses): strictly read-only here.
 # ro + noload = no journal replay and no superblock update; no "check" (e2fsck opens the device
 # for writing); labelled by the mount so that nothing has to relabel files on it.
