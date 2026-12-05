@@ -53,6 +53,12 @@ on early-boot
     setprop sys.usb.controller ci_hdrc.0
     setprop vendor.usb.controller ci_hdrc.0
 
+# adbd's FunctionFS readiness for the USB gadget HAL (vendor domains may not read
+# sys.usb.ffs.ready). Every set is copied, also an unchanged "1": the HAL waits for a new one
+# after an unbind (adbd reopens its FunctionFS).
+on property:sys.usb.ffs.ready=*
+    setprop vendor.usb.ffs.ready ${sys.usb.ffs.ready}
+
 # bring-up: ADB as early as possible on debuggable builds (runs after init.usb.rc's boot action)
 on boot && property:ro.debuggable=1
     # adbd writes its FunctionFS descriptors and sets sys.usb.ffs.ready; the gadget HAL binds.

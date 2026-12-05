@@ -1,5 +1,5 @@
 # Types normally provided by the Qualcomm sepolicy (not used on this mainline device)
-type firmware_file, fs_type, contextmount_type, vendor_file_type, file_type;
+type firmware_file, fs_type, contextmount_type;
 type persist_block_device, dev_type;
 
 # ueventd / remoteproc load firmware from the modem partition

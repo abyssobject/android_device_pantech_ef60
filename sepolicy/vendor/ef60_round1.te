@@ -11,7 +11,7 @@ allow hal_bluetooth_default ef60_rfkill_device:chr_file rw_file_perms;
 set_prop(vendor_init, vendor_ef60_bpf_prop)
 
 # DRM device identification by libdrm in GL clients
-allow { appdomain surfaceflinger bootanim mediaswcodec } sysfs_gpu:file r_file_perms;
+allow { appdomain -isolated_app_all surfaceflinger bootanim mediaswcodec } sysfs_gpu:file r_file_perms;
 
 # USB gadget HAL (usb/gadget): configfs gadget g1, FunctionFS readiness, UDC speed
 allow hal_usb_gadget_default configfs:dir rw_dir_perms;

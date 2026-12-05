@@ -1,0 +1,11 @@
+# No metadata partition on ef60: keep /metadata (aconfig flag storage, apex/ota/watchdog state)
+# in a directory of the cache partition. Must exist before post-fs (aconfigd).
+#
+# This file is in system_ext, so init runs it in its own domain: /cache is platform data
+# (cache_file), which vendor_init may not touch (neverallow in system/sepolicy domain.te).
+# It runs after the "on fs" action of /vendor/etc/init/hw/init.ef60.rc, whose
+# "mount_all --early" mounts /cache.
+on fs
+    mkdir /cache/metadata 0771 root root
+    mount none /cache/metadata /metadata bind
+    restorecon_recursive /metadata

@@ -11,7 +11,7 @@ allow { hal_audio_default hal_power_default mediaswcodec } tmpfs:file { getattr 
 allow mediaswcodec { system_server_tmpfs appdomain_tmpfs }:file { getattr read write map };
 
 # persist partition: mounted read-only with its own context (see fstab.ef60)
-type ef60_persist_file, fs_type, contextmount_type, vendor_file_type, file_type;
+type ef60_persist_file, fs_type, contextmount_type;
 allow init mnt_vendor_file:dir mounton;
 allow init ef60_persist_file:filesystem { mount relabelfrom relabelto };
 allow ef60_persist_file self:filesystem associate;

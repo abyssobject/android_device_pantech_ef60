@@ -86,7 +86,7 @@ BOARD_MESA3D_BUILD_LIBGBM := true
 TARGET_SCREEN_DENSITY := 480
 
 # /metadata mount point (aconfigd flag storage, apexd, odsign, PackageWatchdog). There is no metadata
-# partition in the stock layout, so init.ef60.rc bind-mounts /cache/metadata there.
+# partition in the stock layout, so init.ef60.metadata.rc bind-mounts /cache/metadata there.
 BOARD_USES_METADATA_PARTITION := true
 
 # /firmware: mount point for the stock modem (vfat) partition holding the ADSP/WCNSS/modem
