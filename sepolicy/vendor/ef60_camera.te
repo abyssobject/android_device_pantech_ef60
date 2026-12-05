@@ -21,6 +21,14 @@ get_prop(cameraserver, vendor_ef60_camera_prop)
 # opens a camera (denials of org.lineageos.aperture, p58-avc.txt)
 get_prop(appdomain, vendor_ef60_camera_prop)
 
+# Acquire fences of returned preview buffers: when the preview surface goes away (leaving the
+# camera app) the buffers come back with release fences made by the composer HAL
+# (drm_hwcomposer, sync_file), and cameraserver hands them to the HAL with the next capture
+# request. The platform allows cameraserver but not the HAL to use them, so the binder call
+# failed (BR_FAILED_REPLY, EPERM) -> "Unable to submit capture request ... Broken pipe" ->
+# ERROR_CAMERA_DEVICE -> the app's "error while configuring the session" notice (12-05, p112).
+allow hal_camera_default hal_graphics_composer_default:fd use;
+
 # Capture thread priority (setpriority; "capabilities SYS_NICE" in the service definition)
 allow hal_camera_default self:capability sys_nice;
 
