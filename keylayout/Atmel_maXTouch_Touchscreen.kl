@@ -1,0 +1,4 @@
+# Pantech ef60: capacitive keys below the panel, reported by the maXTouch T15 key array.
+# Same mapping as the stock keylayout (atmel_mxt_540s.kl): the left key opens recents.
+key 139   APP_SWITCH   VIRTUAL
+key 158   BACK         VIRTUAL

@@ -5,4 +5,10 @@
          + LIGHTS_PULSATING_LED (8) + LIGHTS_BATTERY_LED (64). Blinking is done by the
          kernel's LED timer trigger. -->
     <integer name="config_deviceLightCapabilities">75</integer>
+
+    <!-- Hardware keys (stock LineageOS ef60 values): Home (1, gpio-keys) + Back (2) +
+         App switch (16) (maXTouch T15 touch keys) + Volume rocker (64) = 83.
+         Only Home and the volume keys can wake the device: 1 + 64 = 65. -->
+    <integer name="config_deviceHardwareKeys">83</integer>
+    <integer name="config_deviceHardwareWakeKeys">65</integer>
 </resources>
