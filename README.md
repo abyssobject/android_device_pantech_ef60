@@ -65,13 +65,14 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 
 ## Storage layout (/data)
 
-The 16 GB unit (IM-A900S) has two data partitions in its stock GPT: `userdata` (mmcblk0p27,
-2986 MiB, stock app partition) and `Data` (mmcblk0p28, 8226 MiB, stock internal storage). This
-build mounts **`Data` as /data** (`rootdir/etc/fstab.ef60`); `userdata` is not used. The partition
-table is not changed.
+The 16 GB unit (IM-A900S) has two data partitions in its GPT: `userdata` (mmcblk0p27, 2986 MiB)
+and `Data` (mmcblk0p28, 8226 MiB). On the development unit `Data` held an NTFS volume left from a
+Windows 10 Mobile image (no MainOS partition, so nothing could boot it). This build mounts
+**`Data` as /data** (`rootdir/etc/fstab.ef60`); `userdata` is not used. The partition table is
+not changed.
 
-- Clean install: formatting /data in recovery formats `Data`, which erases the stock internal
-  storage. Copy anything you want to keep from it first.
+- Clean install: formatting /data in recovery formats `Data` and erases whatever it holds. Back
+  it up first (full image, e.g. `adb exec-out` per chunk with hash comparison).
 - Updating from an earlier build of this port that used `userdata` (before 2026-12-06): the
   existing /data has to be copied to `Data` before the first boot of this build, with /data
   unmounted (block copy of mmcblk0p27 to mmcblk0p28, `e2fsck -f`, `resize2fs`). Booting this build

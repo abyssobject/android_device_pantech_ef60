@@ -6,12 +6,12 @@
 /dev/block/by-name/cache                /cache                 ext4   noatime,nosuid,nodev,barrier=1                            wait,check,formattable
 /dev/block/by-name/cache                /cache                 f2fs   noatime,nosuid,nodev,inline_xattr                         wait,check,formattable
 # /data is the "Data" partition (mmcblk0p28, 8226 MiB on the 16 GB IM-A900S), not "userdata".
-# The stock layout splits the eMMC into userdata (2986 MiB, the stock app partition) and Data (the
-# stock internal storage, mounted by the stock firmware as its own volume). Android 16 keeps apps
-# and the shared storage (/sdcard = /data/media) on one filesystem, so /data on userdata left only
-# 2.9 GiB for everything and the 8 GiB partition unused. "userdata" is not mounted any more.
-# Installing over a build that used userdata needs the data moved first (see the device README);
-# formatting /data in recovery erases the stock internal storage (back it up first).
+# The GPT splits the eMMC into userdata (2986 MiB) and Data (8226 MiB; on the development unit it
+# held an NTFS volume left from a Windows 10 Mobile image, with no MainOS partition to boot it).
+# Android 16 keeps apps and the shared storage (/sdcard = /data/media) on one filesystem, so /data
+# on userdata left only 2.9 GiB for everything and the 8 GiB partition unused. "userdata" is not
+# mounted any more. Installing over a build that used userdata needs the data moved first (see the
+# device README); formatting /data in recovery erases whatever Data holds (back it up first).
 # reservedsize: fs_mgr sets the ext4 reserve to 128 MiB for the reserved_disk group (AOSP default);
 # without it the filesystem kept mke2fs's 5 % root-only reserve (149 MiB on userdata, 411 MiB once
 # grown to Data) that no app or system service could use.
