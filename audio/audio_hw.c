@@ -20,9 +20,11 @@
  *
  * Playback: one stream (48 kHz / stereo / S16_LE) on ALSA card 0 "ef60",
  * PCM device 0 "MultiMedia1", routed to the speaker, the earpiece, the wired
- * headphones (headset / headphone / line out) or speaker + headphones with
- * WCD9320 / q6 mixer controls. The capture microphone is the handset mic or,
- * for AUDIO_DEVICE_IN_WIRED_HEADSET, the headset mic.
+ * headphones (headset / headphone / line out), speaker + headphones (WCD9320 /
+ * q6 mixer controls) or a Bluetooth SCO headset (LPASS internal BT-SCO port,
+ * PCM to the WCN3680). The capture microphone is the handset mic, the headset
+ * mic (AUDIO_DEVICE_IN_WIRED_HEADSET) or the SCO headset
+ * (AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET).
  * Capture: one stream on PCM device 1 "MultiMedia2" (a separate front end;
  * the ADSP rejects capture and playback on the same one). The kernel side is
  * fixed at 48 kHz / stereo / S16_LE with the handset microphone on both
@@ -210,17 +212,35 @@ static const struct route_ctl headset_mic_off[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 0 },
 };
 
-/* Voice call: the q6voice mixers. The codec part of the route is the same as
- * for media (same SLIMbus ports), minus the MultiMedia front end mixers. */
-static const struct route_ctl voice_fe_on[] = {
-    { "SLIMBUS_0_RX Voice Mixer CS-Voice", NULL, 1 },
-    { "CS-Voice Capture Mixer SLIMBUS_0_TX", NULL, 1 },
+/* Bluetooth SCO: the LPASS internal BT-SCO ports (AFE 0x3000 / 0x3001), a
+ * PCM link to the WCN3680. The DSP converts between the 48 kHz stereo front
+ * ends and the 8 kHz (CVSD) or 16 kHz (mSBC, "bt_wbs") mono port. */
+#define BT_SCO_RATE_CTL "Internal BTSCO SampleRate"
+
+static const struct route_ctl bt_sco_on[] = {
+    { "INT_BT_SCO_RX Audio Mixer MultiMedia1", NULL, 1 },
 };
 
-static const struct route_ctl voice_fe_off[] = {
-    { "SLIMBUS_0_RX Voice Mixer CS-Voice", NULL, 0 },
-    { "CS-Voice Capture Mixer SLIMBUS_0_TX", NULL, 0 },
+static const struct route_ctl bt_sco_off[] = {
+    { "INT_BT_SCO_RX Audio Mixer MultiMedia1", NULL, 0 },
 };
+
+static const struct route_ctl bt_sco_mic_on[] = {
+    { "MultiMedia2 Mixer INT_BT_SCO_TX", NULL, 1 },
+};
+
+static const struct route_ctl bt_sco_mic_off[] = {
+    { "MultiMedia2 Mixer INT_BT_SCO_TX", NULL, 0 },
+};
+
+/* Voice call: the q6voice mixers select the AFE ports of the call (one per
+ * direction). The codec part of the route is the same as for media (same
+ * SLIMbus ports), minus the MultiMedia front end mixers. */
+#define VOICE_DL_SLIM "SLIMBUS_0_RX Voice Mixer CS-Voice"
+#define VOICE_DL_BT   "INT_BT_SCO_RX Voice Mixer CS-Voice"
+#define VOICE_UL_SLIM "CS-Voice Capture Mixer SLIMBUS_0_TX"
+#define VOICE_UL_BT   "CS-Voice Capture Mixer INT_BT_SCO_TX"
+#define VOICE_TX_MUTE "Voice Tx Mute"
 
 /* Microphone mute during a call: decimator gain to the minimum (the
  * capture path itself stays up, so the DSP session is not disturbed). */
@@ -236,6 +256,13 @@ enum out_route {
     OUT_ROUTE_EARPIECE,
     OUT_ROUTE_HEADPHONES,
     OUT_ROUTE_SPEAKER_AND_HEADPHONES,
+    OUT_ROUTE_BT_SCO,
+};
+
+enum in_mic {
+    IN_MIC_HANDSET,
+    IN_MIC_HEADSET,
+    IN_MIC_BT_SCO,
 };
 
 /* ------------------------------------------------------------------ */
@@ -265,9 +292,9 @@ struct ef60_audio_device {
     struct pcm *voice_rx;          /* CS-Voice playback (downlink) */
     struct pcm *voice_tx;          /* CS-Voice capture (uplink) */
     enum out_route voice_route;    /* requested downlink route (from the telephony patch) */
-    bool voice_headset_mic;        /* requested uplink microphone */
+    enum in_mic voice_mic;         /* requested uplink microphone */
     enum out_route voice_active_route;
-    bool voice_active_headset_mic;
+    enum in_mic voice_active_mic;
 };
 
 struct ef60_stream_out {
@@ -296,8 +323,8 @@ struct ef60_stream_in {
     struct pcm *pcm;               /* NULL while in standby */
     bool route_active;             /* holds a mixer reference, route applied */
     audio_devices_t device;        /* requested input device, for logs */
-    bool headset_mic;              /* requested: headset mic instead of handset mic */
-    bool active_headset_mic;       /* microphone the mixer is set to */
+    enum in_mic mic;               /* requested microphone */
+    enum in_mic active_mic;        /* microphone the mixer is set to */
     uint64_t frames_read;
     unsigned int error_count;      /* consecutive failures (log rate limit) */
     unsigned int fallback_reads;   /* reads answered with silence */
@@ -338,9 +365,14 @@ static void mixer_apply_ctl(struct mixer *mixer, const struct route_ctl *rc)
  * mixers in the shared route tables are skipped (adev->lock held). */
 static bool route_skip_media_fe;
 
+/* "bt_wbs=on" from the Bluetooth stack: the SCO link carries mSBC, the PCM
+ * to the controller runs at 16 kHz instead of 8 kHz (adev->lock held). */
+static bool bt_sco_wbs;
+
 static bool is_media_fe_ctl(const char *name)
 {
     return strncmp(name, "SLIMBUS_0_RX Audio Mixer ", 25) == 0 ||
+           strncmp(name, "INT_BT_SCO_RX Audio Mixer ", 26) == 0 ||
            strncmp(name, "MultiMedia", 10) == 0;
 }
 
@@ -382,10 +414,20 @@ static bool out_device_is_wired(audio_devices_t device)
            device == AUDIO_DEVICE_OUT_LINE;
 }
 
-/* Wired + speaker -> both; wired -> headphones; earpiece alone -> earpiece;
- * everything else (speaker, default, unknown) -> speaker. */
-static enum out_route out_route_select(bool earpiece, bool speaker, bool wired)
+static bool out_device_is_bt_sco(audio_devices_t device)
 {
+    return device == AUDIO_DEVICE_OUT_BLUETOOTH_SCO ||
+           device == AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET ||
+           device == AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT;
+}
+
+/* Bluetooth SCO alone -> SCO (SCO together with another device, e.g. a
+ * ringtone on speaker + SCO, is not implemented: the other device wins); wired + speaker -> both; wired -> headphones; earpiece alone
+ * -> earpiece; everything else (speaker, default, unknown) -> speaker. */
+static enum out_route out_route_select(bool earpiece, bool speaker, bool wired, bool bt_sco)
+{
+    if (bt_sco && !earpiece && !speaker && !wired)
+        return OUT_ROUTE_BT_SCO;
     if (wired)
         return speaker ? OUT_ROUTE_SPEAKER_AND_HEADPHONES : OUT_ROUTE_HEADPHONES;
     if (earpiece && !speaker)
@@ -400,17 +442,53 @@ static enum out_route out_route_for_devices(audio_devices_t devices)
     const audio_devices_t wired_bits = AUDIO_DEVICE_OUT_WIRED_HEADSET |
                                        AUDIO_DEVICE_OUT_WIRED_HEADPHONE |
                                        AUDIO_DEVICE_OUT_LINE;
+    const audio_devices_t bt_sco_bits = AUDIO_DEVICE_OUT_BLUETOOTH_SCO |
+                                        AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET |
+                                        AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT;
 
     if (devices & AUDIO_DEVICE_BIT_IN)
         return OUT_ROUTE_SPEAKER;
     return out_route_select((devices & AUDIO_DEVICE_OUT_EARPIECE) != 0,
                             (devices & AUDIO_DEVICE_OUT_SPEAKER) != 0,
-                            (devices & wired_bits) != 0);
+                            (devices & wired_bits) != 0,
+                            (devices & bt_sco_bits) != 0);
+}
+
+/* Patch sinks -> route; *device gets the device that decided the route. */
+static enum out_route out_route_for_sinks(unsigned int num_sinks,
+                                          const struct audio_port_config *sinks,
+                                          audio_devices_t *device)
+{
+    bool earpiece = false, speaker = false, wired = false, bt_sco = false;
+    audio_devices_t wired_device = AUDIO_DEVICE_NONE;
+
+    for (unsigned int i = 0; i < num_sinks; i++) {
+        const audio_devices_t type = sinks[i].ext.device.type;
+
+        if (sinks[i].type != AUDIO_PORT_TYPE_DEVICE)
+            continue;
+        if (type == AUDIO_DEVICE_OUT_EARPIECE) {
+            earpiece = true;
+        } else if (out_device_is_wired(type)) {
+            wired = true;
+            if (wired_device == AUDIO_DEVICE_NONE)
+                wired_device = type;
+        } else if (out_device_is_bt_sco(type)) {
+            bt_sco = true;
+        } else {
+            speaker = true;
+        }
+    }
+    /* For logs: the wired device if there is one, else the first sink. */
+    *device = wired_device != AUDIO_DEVICE_NONE ? wired_device : sinks[0].ext.device.type;
+    return out_route_select(earpiece, speaker, wired, bt_sco);
 }
 
 static const char *route_name(enum out_route route)
 {
     switch (route) {
+    case OUT_ROUTE_BT_SCO:
+        return "bluetooth sco";
     case OUT_ROUTE_EARPIECE:
         return "earpiece";
     case OUT_ROUTE_HEADPHONES:
@@ -423,9 +501,27 @@ static const char *route_name(enum out_route route)
     }
 }
 
+/* The SCO port rate is read when the port starts: set it before the route. */
+static void bt_sco_rate_apply(struct mixer *mixer)
+{
+    const struct route_ctl rate = {
+        BT_SCO_RATE_CTL, bt_sco_wbs ? "BTSCO_RATE_16KHZ" : "BTSCO_RATE_8KHZ", 0
+    };
+
+    mixer_apply_ctl(mixer, &rate);
+}
+
 static void out_route_apply(struct mixer *mixer, enum out_route route, bool on)
 {
     switch (route) {
+    case OUT_ROUTE_BT_SCO:
+        if (on) {
+            bt_sco_rate_apply(mixer);
+            mixer_apply_route(mixer, bt_sco_on, ARRAY_LEN(bt_sco_on));
+        } else {
+            mixer_apply_route(mixer, bt_sco_off, ARRAY_LEN(bt_sco_off));
+        }
+        break;
     case OUT_ROUTE_EARPIECE:
         if (on)
             mixer_apply_route(mixer, earpiece_on, ARRAY_LEN(earpiece_on));
@@ -457,25 +553,77 @@ static void out_route_apply(struct mixer *mixer, enum out_route route, bool on)
     }
 }
 
-static const char *mic_name(bool headset_mic)
+static enum in_mic in_mic_for_device(audio_devices_t device)
 {
-    return headset_mic ? "headset mic" : "handset mic";
+    if (device == AUDIO_DEVICE_IN_WIRED_HEADSET)
+        return IN_MIC_HEADSET;
+    if (device == AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET)
+        return IN_MIC_BT_SCO;
+    return IN_MIC_HANDSET;
+}
+
+static const char *mic_name(enum in_mic mic)
+{
+    switch (mic) {
+    case IN_MIC_HEADSET:
+        return "headset mic";
+    case IN_MIC_BT_SCO:
+        return "bluetooth sco mic";
+    case IN_MIC_HANDSET:
+    default:
+        return "handset mic";
+    }
+}
+
+static void mic_route_apply(struct mixer *mixer, enum in_mic mic, bool on)
+{
+    switch (mic) {
+    case IN_MIC_HEADSET:
+        if (on)
+            mixer_apply_route(mixer, headset_mic_on, ARRAY_LEN(headset_mic_on));
+        else
+            mixer_apply_route(mixer, headset_mic_off, ARRAY_LEN(headset_mic_off));
+        break;
+    case IN_MIC_BT_SCO:
+        if (on) {
+            bt_sco_rate_apply(mixer);
+            mixer_apply_route(mixer, bt_sco_mic_on, ARRAY_LEN(bt_sco_mic_on));
+        } else {
+            mixer_apply_route(mixer, bt_sco_mic_off, ARRAY_LEN(bt_sco_mic_off));
+        }
+        break;
+    case IN_MIC_HANDSET:
+    default:
+        if (on)
+            mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
+        else
+            mixer_apply_route(mixer, mic_off, ARRAY_LEN(mic_off));
+        break;
+    }
 }
 
 /* ------------------------------------------------------------------ */
 /* Voice call (adev->lock held everywhere)                             */
 /* ------------------------------------------------------------------ */
 
-static void mic_route_apply(struct mixer *mixer, bool headset_mic, bool on)
+/* The q6voice mixers: downlink to the SCO or the SLIMbus port, uplink from
+ * the SCO or the SLIMbus port. */
+static void voice_fe_apply(struct mixer *mixer, enum out_route route, enum in_mic mic, bool on)
 {
-    if (headset_mic && on)
-        mixer_apply_route(mixer, headset_mic_on, ARRAY_LEN(headset_mic_on));
-    else if (headset_mic)
-        mixer_apply_route(mixer, headset_mic_off, ARRAY_LEN(headset_mic_off));
-    else if (on)
-        mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
-    else
-        mixer_apply_route(mixer, mic_off, ARRAY_LEN(mic_off));
+    const struct route_ctl fe[] = {
+        { route == OUT_ROUTE_BT_SCO ? VOICE_DL_BT : VOICE_DL_SLIM, NULL, on },
+        { mic == IN_MIC_BT_SCO ? VOICE_UL_BT : VOICE_UL_SLIM, NULL, on },
+    };
+
+    mixer_apply_route(mixer, fe, ARRAY_LEN(fe));
+}
+
+/* The call's AFE ports: CVP is created with them when the call path starts
+ * and keeps them for the whole session. */
+static bool voice_ports_differ(enum out_route r1, enum in_mic m1, enum out_route r2, enum in_mic m2)
+{
+    return (r1 == OUT_ROUTE_BT_SCO) != (r2 == OUT_ROUTE_BT_SCO) ||
+           (m1 == IN_MIC_BT_SCO) != (m2 == IN_MIC_BT_SCO);
 }
 
 /* Codec route + q6voice mixers of the call, without touching the media
@@ -485,13 +633,21 @@ static void voice_route_apply(struct ef60_audio_device *adev, bool on)
     route_skip_media_fe = true;
     if (on) {
         out_route_apply(adev->mixer, adev->voice_active_route, true);
-        mic_route_apply(adev->mixer, adev->voice_active_headset_mic, true);
-        mixer_apply_route(adev->mixer, voice_fe_on, ARRAY_LEN(voice_fe_on));
+        mic_route_apply(adev->mixer, adev->voice_active_mic, true);
+        voice_fe_apply(adev->mixer, adev->voice_active_route, adev->voice_active_mic, true);
+        /* Uplink mute in the DSP (whatever the microphone port, SCO
+         * included; kept by the kernel and applied when the path starts),
+         * plus the codec decimators for the phone's own microphones. */
+        const struct route_ctl tx_mute = { VOICE_TX_MUTE, NULL, adev->mic_mute };
+        mixer_apply_ctl(adev->mixer, &tx_mute);
         if (adev->mic_mute)
             mixer_apply_route(adev->mixer, voice_mic_mute, ARRAY_LEN(voice_mic_mute));
     } else {
-        mixer_apply_route(adev->mixer, voice_fe_off, ARRAY_LEN(voice_fe_off));
-        mic_route_apply(adev->mixer, adev->voice_active_headset_mic, false);
+        const struct route_ctl tx_unmute = { VOICE_TX_MUTE, NULL, 0 };
+
+        mixer_apply_ctl(adev->mixer, &tx_unmute);
+        voice_fe_apply(adev->mixer, adev->voice_active_route, adev->voice_active_mic, false);
+        mic_route_apply(adev->mixer, adev->voice_active_mic, false);
         out_route_apply(adev->mixer, adev->voice_active_route, false);
     }
     route_skip_media_fe = false;
@@ -559,7 +715,7 @@ static void voice_stop(struct ef60_audio_device *adev)
     if (adev->out && adev->out->route_active)
         out_route_apply(adev->mixer, adev->out->active_route, true);
     if (adev->in && adev->in->route_active)
-        mic_route_apply(adev->mixer, adev->in->active_headset_mic, true);
+        mic_route_apply(adev->mixer, adev->in->active_mic, true);
     route_skip_media_fe = false;
 
     adev_mixer_put(adev);
@@ -576,7 +732,7 @@ static int voice_start(struct ef60_audio_device *adev)
     }
     adev->voice_active = true;
     adev->voice_active_route = adev->voice_route;
-    adev->voice_active_headset_mic = adev->voice_headset_mic;
+    adev->voice_active_mic = adev->voice_mic;
 
     /* the DAPM paths must exist before the front end is opened */
     voice_route_apply(adev, true);
@@ -589,29 +745,36 @@ static int voice_start(struct ef60_audio_device *adev)
         return -EIO;
     }
     ALOGI("voice call audio started: PCM %u,%u, %s route, %s", adev->card, adev->voice_device,
-          route_name(adev->voice_active_route), mic_name(adev->voice_active_headset_mic));
+          route_name(adev->voice_active_route), mic_name(adev->voice_active_mic));
     return 0;
 }
 
-/* The telephony patch picked another earpiece/speaker/headset or mic. */
-static void voice_select(struct ef60_audio_device *adev, enum out_route route, bool headset_mic)
+/* The telephony patch picked another earpiece/speaker/headset/SCO or mic. */
+static void voice_select(struct ef60_audio_device *adev, enum out_route route, enum in_mic mic)
 {
     adev->voice_route = route;
-    adev->voice_headset_mic = headset_mic;
+    adev->voice_mic = mic;
     if (!adev->voice_active)
         return;
-    if (route == adev->voice_active_route && headset_mic == adev->voice_active_headset_mic)
+    if (route == adev->voice_active_route && mic == adev->voice_active_mic)
         return;
 
     ALOGI("voice: %s/%s -> %s/%s", route_name(adev->voice_active_route),
-          mic_name(adev->voice_active_headset_mic), route_name(route), mic_name(headset_mic));
+          mic_name(adev->voice_active_mic), route_name(route), mic_name(mic));
+    if (voice_ports_differ(route, mic, adev->voice_active_route, adev->voice_active_mic)) {
+        /* Between the codec and the SCO port: CVP keeps the AFE ports it was
+         * created with, the call path is set up again on the new ports. */
+        voice_stop(adev);
+        voice_start(adev);
+        return;
+    }
     /* codec controls only: the DSP session stays up */
     route_skip_media_fe = true;
     out_route_apply(adev->mixer, adev->voice_active_route, false);
-    mic_route_apply(adev->mixer, adev->voice_active_headset_mic, false);
+    mic_route_apply(adev->mixer, adev->voice_active_mic, false);
     route_skip_media_fe = false;
     adev->voice_active_route = route;
-    adev->voice_active_headset_mic = headset_mic;
+    adev->voice_active_mic = mic;
     voice_route_apply(adev, true);
 }
 
@@ -929,13 +1092,10 @@ static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in 
 
     if (in->route_active) {
         /* Only the capture controls: the playback route may be in use. */
-        if (in->active_headset_mic)
-            mixer_apply_route(adev->mixer, headset_mic_off, ARRAY_LEN(headset_mic_off));
-        else
-            mixer_apply_route(adev->mixer, mic_off, ARRAY_LEN(mic_off));
+        mic_route_apply(adev->mixer, in->active_mic, false);
         adev_mixer_put(adev);
         in->route_active = false;
-        ALOGI("input standby (%s route reset)", mic_name(in->active_headset_mic));
+        ALOGI("input standby (%s route reset)", mic_name(in->active_mic));
         voice_fixup(adev);
     }
 }
@@ -945,7 +1105,7 @@ static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in 
 static void in_select_device(struct ef60_stream_in *in, audio_devices_t device)
 {
     struct ef60_audio_device *adev = in->adev;
-    const bool headset_mic = device == AUDIO_DEVICE_IN_WIRED_HEADSET;
+    const enum in_mic mic = in_mic_for_device(device);
 
     if (device == AUDIO_DEVICE_NONE)
         return;
@@ -953,10 +1113,10 @@ static void in_select_device(struct ef60_stream_in *in, audio_devices_t device)
     pthread_mutex_lock(&adev->lock);
     pthread_mutex_lock(&in->lock);
     if (in->device != device) {
-        ALOGI("input device 0x%x -> 0x%x (%s)", in->device, device, mic_name(headset_mic));
+        ALOGI("input device 0x%x -> 0x%x (%s)", in->device, device, mic_name(mic));
         in->device = device;
-        in->headset_mic = headset_mic;
-        if (in->route_active && headset_mic != in->active_headset_mic)
+        in->mic = mic;
+        if (in->route_active && mic != in->active_mic)
             in_do_standby(adev, in);
     }
     pthread_mutex_unlock(&in->lock);
@@ -984,11 +1144,8 @@ static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
     in->route_active = true;
 
     /* The route must be in place before the PCM is opened. */
-    in->active_headset_mic = in->headset_mic;
-    if (in->active_headset_mic)
-        mixer_apply_route(mixer, headset_mic_on, ARRAY_LEN(headset_mic_on));
-    else
-        mixer_apply_route(mixer, mic_on, ARRAY_LEN(mic_on));
+    in->active_mic = in->mic;
+    mic_route_apply(mixer, in->active_mic, true);
 
     in->pcm = pcm_open(adev->card, adev->capture_device, PCM_IN, &config);
     if (!in->pcm || !pcm_is_ready(in->pcm)) {
@@ -1000,7 +1157,7 @@ static int in_start(struct ef60_audio_device *adev, struct ef60_stream_in *in)
     }
 
     ALOGI("input started: card %u device %u, %s (device 0x%x), %s",
-          adev->card, adev->capture_device, mic_name(in->active_headset_mic), in->device,
+          adev->card, adev->capture_device, mic_name(in->active_mic), in->device,
           in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono (left channel)" : "stereo");
     voice_fixup(adev);
     return 0;
@@ -1057,7 +1214,7 @@ static int in_dump(const struct audio_stream *stream, int fd)
     pthread_mutex_lock(&in->lock);
     dprintf(fd, "  ef60 primary input: handle %d, device 0x%x (%s), %s, %s, frames read %" PRIu64
             ", silence fallback reads %u, consecutive errors %u\n",
-            in->handle, in->device, mic_name(in->headset_mic),
+            in->handle, in->device, mic_name(in->mic),
             in->pcm ? "active" : "standby",
             in->channel_mask == AUDIO_CHANNEL_IN_MONO ? "mono" : "stereo",
             in->frames_read, in->fallback_reads, in->error_count);
@@ -1282,9 +1439,54 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     free(out);
 }
 
-static int adev_set_parameters(struct audio_hw_device *dev __unused, const char *kvpairs)
+/* adev->lock held: the SCO port rate changed, restart what runs on it so that
+ * the port starts again with the new rate. */
+static void bt_sco_restart_users(struct ef60_audio_device *adev)
 {
+    struct ef60_stream_out *out = adev->out;
+    struct ef60_stream_in *in = adev->in;
+
+    if (out) {
+        pthread_mutex_lock(&out->lock);
+        if (out->route_active && out->active_route == OUT_ROUTE_BT_SCO)
+            out_do_standby(adev, out);
+        pthread_mutex_unlock(&out->lock);
+    }
+    if (in) {
+        pthread_mutex_lock(&in->lock);
+        if (in->route_active && in->active_mic == IN_MIC_BT_SCO)
+            in_do_standby(adev, in);
+        pthread_mutex_unlock(&in->lock);
+    }
+    if (adev->voice_active && (adev->voice_active_route == OUT_ROUTE_BT_SCO ||
+                               adev->voice_active_mic == IN_MIC_BT_SCO)) {
+        voice_stop(adev);
+        voice_start(adev);
+    }
+}
+
+static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
+{
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
+    struct str_parms *parms = str_parms_create_str(kvpairs);
+    char value[32];
+
     ALOGV("adev_set_parameters: %s", kvpairs);
+    if (!parms)
+        return 0;
+    /* Bluetooth stack: wide band speech (mSBC) on the SCO link or not. */
+    if (str_parms_get_str(parms, AUDIO_PARAMETER_KEY_BT_SCO_WB, value, sizeof(value)) >= 0) {
+        const bool wbs = strcmp(value, AUDIO_PARAMETER_VALUE_ON) == 0;
+
+        pthread_mutex_lock(&adev->lock);
+        if (wbs != bt_sco_wbs) {
+            ALOGI("bluetooth sco: %s band speech", wbs ? "wide" : "narrow");
+            bt_sco_wbs = wbs;
+            bt_sco_restart_users(adev);
+        }
+        pthread_mutex_unlock(&adev->lock);
+    }
+    str_parms_destroy(parms);
     return 0;
 }
 
@@ -1348,7 +1550,7 @@ static int adev_set_mic_mute(struct audio_hw_device *dev, bool state)
 
     pthread_mutex_lock(&adev->lock);
     adev->mic_mute = state;
-    /* during a call: decimator gain down (mute) or back to the route's value */
+    /* during a call: DSP uplink mute and decimator gain down, or back */
     voice_fixup(adev);
     pthread_mutex_unlock(&adev->lock);
     return 0;
@@ -1431,8 +1633,8 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     in->handle = handle;
     in->channel_mask = config->channel_mask;
     in->device = devices != AUDIO_DEVICE_NONE ? devices : AUDIO_DEVICE_IN_BUILTIN_MIC;
-    in->headset_mic = in->device == AUDIO_DEVICE_IN_WIRED_HEADSET;
-    in->active_headset_mic = in->headset_mic;
+    in->mic = in_mic_for_device(in->device);
+    in->active_mic = in->mic;
 
     pthread_mutex_lock(&adev->lock);
     if (adev->in)
@@ -1441,7 +1643,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     pthread_mutex_unlock(&adev->lock);
 
     ALOGI("open_input_stream: handle %d, %u Hz, mask 0x%x, device 0x%x (%s)",
-          handle, IN_SAMPLE_RATE, in->channel_mask, in->device, mic_name(in->headset_mic));
+          handle, IN_SAMPLE_RATE, in->channel_mask, in->device, mic_name(in->mic));
     *stream_in = &in->stream;
     return 0;
 }
@@ -1505,56 +1707,23 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
             *handle = adev->next_patch_handle;
         }
         if (is_voice_rx) {
-            bool earpiece = false, speaker = false, wired = false;
-
-            for (unsigned int i = 0; i < num_sinks; i++) {
-                if (sinks[i].type != AUDIO_PORT_TYPE_DEVICE)
-                    continue;
-                if (sinks[i].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
-                    earpiece = true;
-                else if (out_device_is_wired(sinks[i].ext.device.type))
-                    wired = true;
-                else
-                    speaker = true;
-            }
-            route = out_route_select(earpiece, speaker, wired);
+            route = out_route_for_sinks(num_sinks, sinks, &device);
             ALOGI("create_audio_patch: handle %d, voice downlink -> device 0x%x, %s route",
-                  *handle, sinks[0].ext.device.type, route_name(route));
-            voice_select(adev, route, adev->voice_headset_mic);
+                  *handle, device, route_name(route));
+            voice_select(adev, route, adev->voice_mic);
         } else {
-            const bool headset_mic = sources[0].ext.device.type == AUDIO_DEVICE_IN_WIRED_HEADSET;
+            const enum in_mic mic = in_mic_for_device(sources[0].ext.device.type);
 
             ALOGI("create_audio_patch: handle %d, voice uplink <- device 0x%x (%s)",
-                  *handle, sources[0].ext.device.type, mic_name(headset_mic));
-            voice_select(adev, adev->voice_route, headset_mic);
+                  *handle, sources[0].ext.device.type, mic_name(mic));
+            voice_select(adev, adev->voice_route, mic);
         }
         pthread_mutex_unlock(&adev->lock);
         return 0;
     }
 
     if (is_output) {
-        bool earpiece = false, speaker = false, wired = false;
-
-        for (unsigned int i = 0; i < num_sinks; i++) {
-            if (sinks[i].type != AUDIO_PORT_TYPE_DEVICE)
-                continue;
-            if (sinks[i].ext.device.type == AUDIO_DEVICE_OUT_EARPIECE)
-                earpiece = true;
-            else if (out_device_is_wired(sinks[i].ext.device.type))
-                wired = true;
-            else
-                speaker = true;
-        }
-        route = out_route_select(earpiece, speaker, wired);
-        /* For logs: the wired device if there is one, else the first sink. */
-        device = sinks[0].ext.device.type;
-        for (unsigned int i = 0; i < num_sinks; i++) {
-            if (sinks[i].type == AUDIO_PORT_TYPE_DEVICE &&
-                out_device_is_wired(sinks[i].ext.device.type)) {
-                device = sinks[i].ext.device.type;
-                break;
-            }
-        }
+        route = out_route_for_sinks(num_sinks, sinks, &device);
     } else if (is_input) {
         device = sources[0].ext.device.type;
     }
@@ -1586,7 +1755,7 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
               *handle, num_sinks, device, route_name(route));
     else if (is_input)
         ALOGI("create_audio_patch: handle %d, input, device 0x%x (%s)", *handle, device,
-              mic_name(device == AUDIO_DEVICE_IN_WIRED_HEADSET));
+              mic_name(in_mic_for_device(device)));
     else
         ALOGI("create_audio_patch: handle %d, unsupported patch type (ignored)", *handle);
 
@@ -1645,7 +1814,8 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     dprintf(fd, "  voice: %s, PCM %u, route %s, %s\n",
             adev->voice_active ? "active" : "off", adev->voice_device,
             route_name(adev->voice_active ? adev->voice_active_route : adev->voice_route),
-            mic_name(adev->voice_active ? adev->voice_active_headset_mic : adev->voice_headset_mic));
+            mic_name(adev->voice_active ? adev->voice_active_mic : adev->voice_mic));
+    dprintf(fd, "  bluetooth sco: %s\n", bt_sco_wbs ? "wide band (16 kHz)" : "narrow band (8 kHz)");
     out = adev->out;
     if (out)
         out_dump(&out->stream.common, fd);

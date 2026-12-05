@@ -2,8 +2,8 @@
 <!-- Pantech ef60 (mainline Linux 7.x).
      primary: audio.primary.ef60 (device/pantech/ef60/audio, tinyalsa on card "ef60",
      PCM "MultiMedia1"): one 48 kHz stereo output routed to the speaker, the earpiece or
-     the 3.5 mm jack (headset / headphones / line out).
-     The input is the handset or the headset microphone on PCM "MultiMedia2", fixed at
+     the 3.5 mm jack (headset / headphones / line out) or a Bluetooth SCO headset.
+     The input is the handset, the headset or the SCO microphone on PCM "MultiMedia2", fixed at
      48 kHz in the kernel (mono or stereo from the HAL; other rates are resampled by the
      framework).
      The wired devices are dynamic: the framework connects them from the jack switches of
@@ -67,6 +67,20 @@
                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="8000" channelMasks="AUDIO_CHANNEL_IN_MONO"/>
                 </devicePort>
+                <!-- Bluetooth SCO (HFP): the WCN3680 carries the SCO audio as PCM to the
+                     LPASS internal BT-SCO ports; the HAL selects 8 kHz or, with "bt_wbs=on",
+                     16 kHz. Connected by the Bluetooth stack. -->
+                <devicePort tagName="BT SCO" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO" role="sink">
+                </devicePort>
+                <devicePort tagName="BT SCO Headset" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET"
+                            role="sink">
+                </devicePort>
+                <devicePort tagName="BT SCO Car Kit" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT"
+                            role="sink">
+                </devicePort>
+                <devicePort tagName="BT SCO Headset Mic" type="AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET"
+                            role="source">
+                </devicePort>
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker"
@@ -79,10 +93,16 @@
                        sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="Line Out"
                        sources="primary output"/>
+                <route type="mix" sink="BT SCO"
+                       sources="primary output,Telephony Rx"/>
+                <route type="mix" sink="BT SCO Headset"
+                       sources="primary output,Telephony Rx"/>
+                <route type="mix" sink="BT SCO Car Kit"
+                       sources="primary output,Telephony Rx"/>
                 <route type="mix" sink="primary input"
-                       sources="Built-In Mic,Wired Headset Mic"/>
+                       sources="Built-In Mic,Wired Headset Mic,BT SCO Headset Mic"/>
                 <route type="mix" sink="Telephony Tx"
-                       sources="Built-In Mic,Wired Headset Mic"/>
+                       sources="Built-In Mic,Wired Headset Mic,BT SCO Headset Mic"/>
             </routes>
         </module>
         <xi:include href="r_submix_audio_policy_configuration.xml"/>

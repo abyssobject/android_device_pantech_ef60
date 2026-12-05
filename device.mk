@@ -200,17 +200,17 @@ PRODUCT_PACKAGES += \
 # property is true (e.g. A2dpService.isEnabled(): BluetoothProperties...orElse(false)). Without
 # these only GATT and ASHA ran: a headset bonded, then dropped the link after 30 s because no
 # A2DP/AVRCP connection followed (2026-12-05 17:04, reason 0x13).
-# Not enabled: HFP AG. Call audio (SCO) of the WCN3680 does not go over HCI (btqcomsmd carries
-# ACL and commands only), it is a PCM link to the LPASS, which this port does not route yet;
-# with HFP a headset would take over call audio and calls would be silent. LE Audio profiles:
-# the controller (Bluetooth 4.x) has no isochronous channels.
-# Class of device 26,2,12: networking, capturing, object transfer; phone / smartphone
-# (no telephony bit while there is no HFP).
+# HFP AG: call audio (SCO) of the WCN3680 does not go over HCI (btqcomsmd carries ACL and
+# commands only), it is a PCM link to the LPASS internal BT-SCO ports; the primary audio HAL
+# routes it (hardware offload path, the stack's default). LE Audio profiles: the controller
+# (Bluetooth 4.x) has no isochronous channels.
+# Class of device 90,2,12: telephony, object transfer, capturing, networking; phone / smartphone.
 PRODUCT_PRODUCT_PROPERTIES += \
-    bluetooth.device.class_of_device=26,2,12 \
+    bluetooth.device.class_of_device=90,2,12 \
     bluetooth.profile.a2dp.source.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.gatt.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
     bluetooth.profile.hid.device.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
     bluetooth.profile.map.server.enabled=true \
