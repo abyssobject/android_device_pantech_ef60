@@ -1,14 +1,5 @@
 # Rules from the first boot with SELinux enforcing (RAM boot trial, 2026-11-29).
 
-# Shared memory from libcutils (message queues, MemoryHeapBase, parcel blobs) is relabelled to
-# ashmem_compat_memfd at allocation (platform policy + the libcutils change in
-# patches/system_core-0002). The platform lets every domain relabel from plain tmpfs; a domain
-# with a tmpfs type of its own needs the same for that type, otherwise its regions keep it and
-# an app cannot write them under MLS (seen enforcing: SystemUI <- audioserver MemoryHeapBase).
-allow appdomain appdomain_tmpfs:file relabelfrom;
-allow system_server system_server_tmpfs:file relabelfrom;
-allow audioserver audioserver_tmpfs:file relabelfrom;
-
 # the non-secure KeyMint HAL reads ro.serialno for the attestation IDs
 get_prop(hal_keymint_default, serialno_prop)
 
