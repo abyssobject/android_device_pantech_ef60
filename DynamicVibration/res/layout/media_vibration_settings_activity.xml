@@ -4,19 +4,22 @@
      Android 16: the toolbar comes from the activity (SettingsLib), the switch bar is the SettingsLib
      one (the Xperia's own SwitchBar widget is Sony code), and the text/button styles of the Xperia
      (Body1, Title, ActionPrimaryButton) are defined in styles.xml on the Android 16 platform styles. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The Xperia has the switch bar fixed above its own ScrollView. The Android 16 frame already
+     scrolls its content (collapsing toolbar), and a ScrollView of its own let the text run under
+     the switch bar, so the switch bar and the Xperia ScrollView content are one scrolling page. -->
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:scrollbarAlwaysDrawVerticalTrack="true"
-    android:orientation="vertical"
+    android:fillViewport="true"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
+    <LinearLayout
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
     <com.android.settingslib.widget.MainSwitchBar
         android:id="@+id/switch_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
         <LinearLayout
             android:orientation="vertical"
             android:layout_width="match_parent"
@@ -142,5 +145,5 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-    </ScrollView>
-</LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>
