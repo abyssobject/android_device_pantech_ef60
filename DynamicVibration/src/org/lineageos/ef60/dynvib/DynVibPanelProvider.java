@@ -46,7 +46,7 @@ public class DynVibPanelProvider extends ContentProvider {
                 available ? 1 : 0,
                 s != null ? s.packageName : null,
                 s != null ? s.label : null,
-                getContext().getString(R.string.app_name),
+                getContext().getString(R.string.media_vibration_app_name),
                 s != null ? s.level : DynVibController.LEVEL_DEFAULT,
                 DynVibController.LEVEL_MAX});
         c.setNotificationUri(getContext().getContentResolver(), URI);

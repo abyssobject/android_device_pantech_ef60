@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The styles of the Xperia page (MediaVibration.apk values/styles.xml) on the Android 16
+     platform styles of the same names. -->
+<resources>
+    <style name="ActionPrimaryButton" parent="@android:style/Widget.DeviceDefault.Button.Colored" />
+    <style name="Body1" parent="@android:style/TextAppearance.Material.Body1" />
+    <style name="Title" parent="@android:style/TextAppearance.Material.Title" />
+</resources>

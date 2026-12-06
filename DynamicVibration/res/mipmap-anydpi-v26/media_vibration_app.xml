@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon of the Xperia app (MediaVibration.apk mipmap-anydpi-v21/media_vibration_app) -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <foreground android:drawable="@mipmap/media_vibration_app_foreground" />
+    <background android:drawable="@mipmap/media_vibration_app_background" />
+</adaptive-icon>

@@ -1,16 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Labels follow the Xperia page (MediaVibration.apk); the longer texts are written for this
-     phone (the strength is set per app in the volume panel, as on the Xperia). -->
+<!-- The texts of the Xperia 5 V Dynamic Vibration app (MediaVibration.apk, values/strings.xml),
+     unchanged. The debug texts, the "TRY IT" banner text and the "Sony's Dynamic Vibration System"
+     title are left out: the banner is off by default on the Xperia (SettingPreferences.isTipsPushed
+     starts true), so nothing here shows them. -->
 <resources>
-    <string name="app_name">Dynamic vibration</string>
-    <string name="settings_summary">Vibration in harmony with the media sound for a richer playback</string>
-    <string name="main_switch_title">Use dynamic vibration</string>
-    <string name="intro_text">Vibration that follows the sound makes movies, videos and music more immersive.</string>
-    <string name="sync_title">Synchronization</string>
-    <string name="sync_summary">Matches the vibration timing to the sound of wireless audio devices such as Bluetooth headphones</string>
-    <string name="sync_late">Delayed</string>
-    <string name="sync_early">Early</string>
-    <string name="test_play">TEST</string>
-    <string name="test_stop">STOP</string>
-    <string name="footer_text">How to use\nWhile music or a video plays, press a volume button: the volume panel shows a dynamic vibration slider. The strength is set per app and is off at first. The phone vibrates with the bass of the sound.\n\nTips\nWorks while dynamic vibration is on, for media played on the speaker, wired headphones or Bluetooth audio devices. There is no vibration while the screen is off or during calls. Some apps may not work with it.</string>
+    <string name="media_vibration_adjust_sync_aerly_text">Early</string>
+    <string name="media_vibration_adjust_sync_late_text">Delayed</string>
+    <string name="media_vibration_adjust_sync_msec_text">ms</string>
+    <string name="media_vibration_adjust_sync_play_text">TEST</string>
+    <string name="media_vibration_adjust_sync_stop_text">STOP</string>
+    <string name="media_vibration_adjust_sync_subtitle_text">Adjust vibration timing to the sound from wireless audio devices such as Bluetooth headphones</string>
+    <string name="media_vibration_adjust_sync_title_text">Synchronization</string>
+    <string name="media_vibration_adjust_text">Adjust</string>
+    <string name="media_vibration_app_name">Dynamic Vibration</string>
+    <string name="media_vibration_channel_text">Notification while vibration syncing</string>
+    <string name="media_vibration_notification_desc_text">Tap to learn more</string>
+    <string name="media_vibration_notification_title_text">Vibration syncing with media audio</string>
+    <string name="media_vibration_setting_off_text">Off</string>
+    <string name="media_vibration_setting_on_text">On</string>
+    <string name="media_vibration_settings_list_summary">Enhance experience of playing media by vibration harmonized with media sound</string>
+    <string name="media_vibration_tips_general_description_txt">Dynamic Vibration will enhance your media experience with vibrations when playing a movie, video, or listening to music.</string>
+    <string name="media_vibration_tips_general_title_txt">About this feature</string>
+    <string name="media_vibration_tips_hint_description_txt">This feature is available while Dynamic Vibration is turned on in Sound settings.\nDynamic Vibration may not work for all apps.</string>
+    <string name="media_vibration_tips_hint_title_txt">Tips</string>
+    <string name="media_vibration_tips_how_to_use_description_txt">You can adjust the Dynamic Vibration effect for each media app.\nStart an app and play the content of your choice, then press the volume buttons to display the volume panel and select an effect.</string>
+    <string name="media_vibration_tips_how_to_use_title_txt">How to use</string>
 </resources>

@@ -39,8 +39,11 @@
 #define MOTOR_LEAD_MS   30
 /* Longest time a strength waits for its sound (Bluetooth: delay report + offset). */
 #define MAX_DELAY_MS    1000
-#define BT_DELAY_MIN    (-250)
-#define BT_DELAY_MAX    250
+/* The Xperia setting (somc.media_vibration_bt_delay): how long the vibration is delayed on
+ * Bluetooth outputs, used as it is (the Xperia does not ask the stack for its delay). */
+#define BT_DELAY_MIN    0
+#define BT_DELAY_MAX    500
+#define BT_DELAY_DEFAULT 250
 /* Each upload lasts this long: if the stream just stops being written (pause), the motor stops
  * by itself. A steady strength is uploaded again every REFRESH. */
 #define EFFECT_MS       100
@@ -97,6 +100,7 @@ static struct dynvib {
     .cond = PTHREAD_COND_INITIALIZER,
     .fd = -1,
     .effect_id = -1,
+    .bt_delay_ms = BT_DELAY_DEFAULT,
 };
 
 static int64_t now_ns(void)
@@ -369,9 +373,9 @@ void dynvib_write(enum dynvib_source source, unsigned int rate, unsigned int cha
         g.owner = source;
     }
 
-    delay = (int)delay_ms - MOTOR_LEAD_MS;
-    if (source == DYNVIB_SRC_BLUETOOTH)
-        delay += g.bt_delay_ms;
+    /* Bluetooth: the Xperia setting alone (not the delay the stack reports); the motor needs its
+     * lead in both cases */
+    delay = (source == DYNVIB_SRC_BLUETOOTH ? g.bt_delay_ms : (int)delay_ms) - MOTOR_LEAD_MS;
     if (delay < 0)
         delay = 0;
     if (delay > MAX_DELAY_MS)

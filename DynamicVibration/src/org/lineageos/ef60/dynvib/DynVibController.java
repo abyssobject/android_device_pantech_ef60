@@ -51,13 +51,13 @@ public class DynVibController {
     static final int LEVEL_MAX = 3;
     static final int LEVEL_DEFAULT = 0;
     /**
-     * Synchronisation slider as on the Xperia: 0..500, 250 = the delay the Bluetooth stack
-     * reports for its output; the HAL gets the difference (ms added to that delay).
+     * Synchronisation as on the Xperia (somc.media_vibration_bt_delay): the vibration is delayed
+     * by this many ms on Bluetooth outputs, 0..500, 250 by default; the HAL uses it as it is.
      */
     static final String KEY_BT_SYNC = "bt_sync";
     static final int BT_SYNC_MIN = 0;
     static final int BT_SYNC_MAX = 500;
-    static final int BT_SYNC_CENTER = 250;
+    static final int BT_SYNC_DEFAULT = 250;
     /** earlier settings, moved or dropped by migrate() */
     private static final String KEY_BT_DELAY_OLD = "bt_delay";
     private static final String KEY_LEVEL_OLD = "level";
@@ -98,6 +98,7 @@ public class DynVibController {
     private final SharedPreferences mPrefs;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
+    private DynVibNotification mNotification;
     private boolean mListening;
     private final List<String> mPlaying = new ArrayList<>();
     private String mVibrationPackage;
@@ -171,7 +172,7 @@ public class DynVibController {
             e.remove(KEY_BT_DELAY_OLD);
             if (!prefs.contains(KEY_BT_SYNC)) {
                 e.putInt(KEY_BT_SYNC, Math.max(BT_SYNC_MIN,
-                        Math.min(BT_SYNC_MAX, BT_SYNC_CENTER + old)));
+                        Math.min(BT_SYNC_MAX, BT_SYNC_DEFAULT + old)));
             }
         }
         e.commit();
@@ -369,10 +370,10 @@ public class DynVibController {
                 || device == AudioDeviceInfo.TYPE_HEARING_AID;
     }
 
-    /** ms added to the reported Bluetooth delay (-250..250) */
+    /** ms the vibration is delayed on Bluetooth outputs (0..500, the Xperia slider value) */
     private int btDelay() {
-        int v = mPrefs.getInt(KEY_BT_SYNC, BT_SYNC_CENTER);
-        return Math.max(BT_SYNC_MIN, Math.min(BT_SYNC_MAX, v)) - BT_SYNC_CENTER;
+        int v = mPrefs.getInt(KEY_BT_SYNC, BT_SYNC_DEFAULT);
+        return Math.max(BT_SYNC_MIN, Math.min(BT_SYNC_MAX, v));
     }
 
     private void push(boolean always) {
@@ -389,6 +390,24 @@ public class DynVibController {
             mAudio.setParameters(params);
         }
         publishPanel();
+        updateNotification();
+    }
+
+    /**
+     * As the Xperia app (MediaVibrationManager.controlNotification): the ongoing notification is
+     * shown while media plays in the app the effect belongs to and its level is above 0.
+     */
+    private void updateNotification() {
+        boolean show = isEnabled() && isMediaPlaying() && mVibrationPackage != null
+                && appLevel(mVibrationPackage) > 0;
+        if (mNotification == null) {
+            mNotification = new DynVibNotification(mContext);
+        }
+        if (show) {
+            mNotification.show();
+        } else {
+            mNotification.hide();
+        }
     }
 
     /** The volume panel row: shown while media plays and the audio HAL can drive the motor. */
