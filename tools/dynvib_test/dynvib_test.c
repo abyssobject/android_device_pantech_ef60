@@ -167,7 +167,7 @@ int main(void)
     CHECK(labs((long)s2.on - (long)s.on) <= 7, "on hops %zu vs %zu at full gain", s2.on, s.on);
     CHECK(abs((int)s2.max - (int)s.max) <= 12, "strongest %u vs %u", s2.max, s.max);
 
-    printf("5. levels: strength 1 < 2 < 3\n");
+    printf("5. levels: same strength for the same signal (the Xperia levels are tunings, not gains)\n");
     sig_new(3.0);
     add_tone(50.0, 0.3, 0.2, 3.0);
     {
@@ -182,8 +182,9 @@ int main(void)
             CHECK(s.on >= 270, "held bass note: on only %zu hops", s.on);
             CHECK(s.runs == 1, "held bass note: %zu runs", s.runs);
         }
-        CHECK(top[1] < top[2] && top[2] < top[3], "steady strengths %u %u %u", top[1], top[2], top[3]);
-        CHECK(top[3] == 255, "level 3 steady strength %u", top[3]);
+        /* Xperia levels select tunings (envelope floor, carrier), they are not gains */
+        CHECK(top[1] == top[2] && top[2] == top[3], "steady strengths %u %u %u", top[1], top[2], top[3]);
+        CHECK(top[3] == 255, "steady strength %u", top[3]);
     }
 
     printf("6. quiet bass (0.02 full scale): only level 3 reacts\n");

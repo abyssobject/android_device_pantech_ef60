@@ -38,10 +38,13 @@
 /* Lowest strength used while on: below about 1.6 V the motor may not turn. */
 #define MIN_STRENGTH    0.22f
 
-/* Per level 1..3: envelope floor (the Xperia tunings differ in this: 0.100 for levels 1 and 2,
- * 0.0325 for level 3 - a lower floor reacts to quieter bass) and the highest strength. */
+/* Per level 1..3: envelope floor, the one tuning value of the Xperia A2H files (cs40l25a_a2h1/2/3)
+ * that the motor here can follow: 0.100 for levels 1 and 2, 0.0325 for level 3 - a lower floor
+ * reacts to quieter bass. The Xperia levels do not scale the strength: they select one of three
+ * tunings, which differ in this floor and in the carrier frequency of the linear resonant
+ * actuator (180 Hz for level 1, 232.5 Hz for levels 2 and 3). An eccentric mass motor has no carrier
+ * to tune, so levels 1 and 2 drive it alike. Nothing of this table is made up for the ef60. */
 static const float kFloor[DYNVIB_MAX_LEVEL] = {0.100f, 0.100f, 0.0325f};
-static const float kTop[DYNVIB_MAX_LEVEL] = {0.55f, 0.80f, 1.00f};
 
 static float coef_ms(float ms, unsigned int rate)
 {
@@ -131,7 +134,7 @@ void dynvib_dsp_set_media_gain(struct dynvib_dsp *d, float gain)
 
 static uint8_t hop_strength(struct dynvib_dsp *d, float peak)
 {
-    const float top = kTop[d->level - 1];
+    const float top = 1.0f;
     float t, s;
     int v;
 
