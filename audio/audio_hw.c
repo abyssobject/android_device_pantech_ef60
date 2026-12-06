@@ -924,6 +924,8 @@ static int out_dump(const struct audio_stream *stream, int fd)
             out->handle, out->pcm ? "active" : "standby", out->device,
             route_name(out->route), out->frames_written, out->error_count);
     pthread_mutex_unlock(&out->lock);
+    /* AudioFlinger dumps the streams, not the device (adev_dump): show the state here too */
+    dynvib_dump(fd);
     return 0;
 }
 

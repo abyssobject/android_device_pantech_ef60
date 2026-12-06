@@ -46,6 +46,7 @@
 /data/vendor/ef60_time(/.*)?                               u:object_r:ef60_time_data_file:s0
 /(vendor|system/vendor)/bin/ef60-rproc\.sh                 u:object_r:ef60_rproc_exec:s0
 /(vendor|system/vendor)/bin/ef60-gpu-gate\.sh              u:object_r:ef60_gpu_gate_exec:s0
+/(vendor|system/vendor)/bin/ef60-vibnode\.sh               u:object_r:ef60_vibnode_exec:s0
 /data/vendor/ef60_gpu(/.*)?                                u:object_r:ef60_gpu_data_file:s0
 /data/vendor/ef60_c2dump(/.*)?                             u:object_r:ef60_c2dump_data_file:s0
 /data/vendor/sensors(/.*)?                                 u:object_r:sensors_vendor_data_file:s0

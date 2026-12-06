@@ -1,33 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The items of the Xperia 5 V page (MediaVibration.apk, media_vibration_settings_activity.xml), in
+     its order: switch bar, description, synchronisation (title, subtitle, slider Delayed / Early,
+     TEST), "How to use" and "Tips". Only standard Android 16 SettingsLib widgets are used, so the
+     page looks like the other Settings pages. The strength (0..3, per app) is not on this page: as
+     on the Xperia it is set in the volume panel while media plays (SystemUI). -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:title="@string/app_name">
 
     <com.android.settingslib.widget.MainSwitchPreference
         android:key="enabled"
-        android:defaultValue="false"
+        android:defaultValue="true"
         android:title="@string/main_switch_title" />
 
-    <androidx.preference.SeekBarPreference
-        android:key="level"
-        android:defaultValue="2"
-        android:title="@string/level_title"
-        app:min="1"
-        android:max="3"
-        app:seekBarIncrement="1"
-        app:updatesContinuously="true"
-        app:showSeekBarValue="false" />
+    <com.android.settingslib.widget.TopIntroPreference
+        android:key="intro"
+        android:title="@string/intro_text" />
 
-    <androidx.preference.SeekBarPreference
-        android:key="bt_delay"
-        android:defaultValue="0"
-        android:title="@string/bt_delay_title"
-        android:summary="@string/bt_delay_summary"
-        app:min="-250"
-        android:max="250"
-        app:seekBarIncrement="10"
+    <!-- Xperia: SeekBar max 500, position = 500 - delay, applied when the finger is lifted, no
+         number shown. The delay is stored by DynVibSettingsActivity (key bt_sync). -->
+    <com.android.settingslib.widget.SliderPreference
+        android:key="bt_sync_slider"
+        android:persistent="false"
+        android:title="@string/sync_title"
+        android:summary="@string/sync_summary"
+        app:min="0"
+        android:max="500"
         app:updatesContinuously="false"
-        app:showSeekBarValue="true" />
+        app:showSeekBarValue="false"
+        app:textStart="@string/sync_late"
+        app:textEnd="@string/sync_early" />
+
+    <com.android.settingslib.widget.ButtonPreference
+        android:key="bt_sync_test"
+        android:title="@string/test_play" />
 
     <com.android.settingslib.widget.FooterPreference
         android:key="footer"

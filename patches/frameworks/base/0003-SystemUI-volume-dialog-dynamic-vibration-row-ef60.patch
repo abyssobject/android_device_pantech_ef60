@@ -1,0 +1,344 @@
+From dbd5fae7963cd3813b4ba50be350cd5291d693c7 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 6 Dec 2026 15:39:28 +0900
+Subject: [PATCH] SystemUI: volume dialog dynamic vibration row (ef60)
+
+The Xperia volume panel shows a media vibration row (levels 0..3, per
+app) right after the music row while media plays. Add the same row to
+the Android 16 volume dialog, with the look of its other sliders: a
+vertical slider next to the media slider, shown only when the main
+slider is the media stream and the ef60 dynamic vibration app reports
+it available (switch on, media playing, audio HAL can drive the
+motor). State and level go through the app's provider
+content://org.lineageos.ef60.dynvib.panel/state, which only holders of
+STATUS_BAR_SERVICE may use. Without the app nothing is shown.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I7e900b85d9932f104e41747beabd1b403d64d510
+---
+ .../SystemUI/res/layout/volume_dialog.xml     |  21 ++
+ .../dagger/module/VolumeDialogModule.kt       |   3 +
+ .../VolumeDialogDynamicVibrationViewBinder.kt | 255 ++++++++++++++++++
+ 3 files changed, 279 insertions(+)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
+
+diff --git a/packages/SystemUI/res/layout/volume_dialog.xml b/packages/SystemUI/res/layout/volume_dialog.xml
+index 9eb372e7c..f5027c821 100644
+--- a/packages/SystemUI/res/layout/volume_dialog.xml
++++ b/packages/SystemUI/res/layout/volume_dialog.xml
+@@ -101,6 +101,27 @@
+         android:orientation="horizontal"
+         android:showDividers="middle|beginning|end"
+         app:layout_constraintBottom_toBottomOf="@id/volume_dialog_main_slider_container"
++        app:layout_constraintEnd_toStartOf="@id/volume_dialog_dynvib_container"
++        app:layout_constraintTop_toTopOf="@id/volume_dialog_main_slider_container"/>
++
++    <!-- dynamic vibration row (VolumeDialogDynamicVibrationViewBinder): right next to the media
++         slider, as the media vibration row follows the music row on the Xperia; gone when not
++         shown, then the floating sliders take its place -->
++    <LinearLayout
++        android:id="@+id/volume_dialog_dynvib_container"
++        android:layout_width="wrap_content"
++        android:layout_height="0dp"
++        android:layout_marginTop="@dimen/volume_dialog_floating_sliders_vertical_padding_negative"
++        android:layout_marginBottom="@dimen/volume_dialog_floating_sliders_vertical_padding_negative"
++        android:clipChildren="false"
++        android:clipToOutline="false"
++        android:clipToPadding="false"
++        android:divider="@drawable/volume_dialog_floating_sliders_spacer"
++        android:gravity="bottom"
++        android:orientation="horizontal"
++        android:showDividers="end"
++        android:visibility="gone"
++        app:layout_constraintBottom_toBottomOf="@id/volume_dialog_main_slider_container"
+         app:layout_constraintEnd_toStartOf="@id/volume_dialog_background"
+         app:layout_constraintTop_toTopOf="@id/volume_dialog_main_slider_container"/>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
+index e776962a7..15fd670cb 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/dagger/module/VolumeDialogModule.kt
+@@ -23,6 +23,7 @@ import com.android.systemui.volume.dialog.ringer.data.repository.VolumeDialogRin
+ import com.android.systemui.volume.dialog.ringer.ui.binder.VolumeDialogRingerViewBinder
+ import com.android.systemui.volume.dialog.settings.ui.binder.VolumeDialogSettingsButtonViewBinder
+ import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderComponent
++import com.android.systemui.volume.dialog.sliders.ui.VolumeDialogDynamicVibrationViewBinder
+ import com.android.systemui.volume.dialog.sliders.ui.VolumeDialogSlidersViewBinder
+ import com.android.systemui.volume.dialog.ui.binder.ViewBinder
+ import dagger.Binds
+@@ -47,9 +48,11 @@ interface VolumeDialogModule {
+             ringerViewBinder: VolumeDialogRingerViewBinder,
+             settingsButtonViewBinder: VolumeDialogSettingsButtonViewBinder,
+             captionsButtonViewBinder: VolumeDialogCaptionsButtonViewBinder,
++            dynamicVibrationViewBinder: VolumeDialogDynamicVibrationViewBinder,
+         ): List<ViewBinder> =
+             listOf(
+                 slidersViewBinder,
++                dynamicVibrationViewBinder,
+                 ringerViewBinder,
+                 settingsButtonViewBinder,
+                 captionsButtonViewBinder,
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
+new file mode 100644
+index 000000000..e6dffbacc
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
+@@ -0,0 +1,255 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.volume.dialog.sliders.ui
++
++import android.content.ContentResolver
++import android.content.ContentValues
++import android.database.ContentObserver
++import android.media.AudioManager
++import android.net.Uri
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import androidx.compose.foundation.interaction.DragInteraction
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.SliderDefaults
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.unit.DpSize
++import androidx.compose.ui.unit.dp
++import com.android.app.tracing.coroutines.launchTraced
++import com.android.compose.theme.PlatformTheme
++import com.android.systemui.common.shared.model.Icon as IconModel
++import com.android.systemui.common.ui.compose.Icon
++import com.android.systemui.dagger.qualifiers.Background
++import com.android.systemui.res.R
++import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
++import com.android.systemui.volume.dialog.sliders.domain.interactor.VolumeDialogSlidersInteractor
++import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
++import com.android.systemui.volume.dialog.ui.binder.ViewBinder
++import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
++import com.android.systemui.volume.ui.compose.slider.AccessibilityParams
++import com.android.systemui.volume.ui.compose.slider.Slider
++import com.android.systemui.volume.ui.compose.slider.SliderIcon
++import javax.inject.Inject
++import kotlin.math.roundToInt
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.flowOn
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.launch
++
++/**
++ * The dynamic vibration row of the volume dialog, as the media vibration row of the Xperia volume
++ * panel (stream 12, levels 0..3, the app the effect belongs to in its title): shown next to the
++ * media slider while media plays and the vibration can follow it. The level belongs to the app
++ * that plays; the ef60 dynamic vibration app keeps it and publishes the state through a provider
++ * only the status bar may use. The look is the one of the other volume sliders of this dialog.
++ */
++@VolumeDialogScope
++class VolumeDialogDynamicVibrationViewBinder
++@Inject
++constructor(
++    private val slidersInteractor: VolumeDialogSlidersInteractor,
++    private val dialogViewModel: VolumeDialogViewModel,
++    @Background private val bgDispatcher: CoroutineDispatcher,
++) : ViewBinder {
++
++    override fun CoroutineScope.bind(view: View) {
++        val container: ViewGroup = view.requireViewById(R.id.volume_dialog_dynvib_container)
++        val resolver = view.context.contentResolver
++        val row =
++            LayoutInflater.from(view.context)
++                .inflate(R.layout.volume_dialog_slider_floating, container, false)
++        container.addView(row)
++        val composeView: ComposeView = row.requireViewById(R.id.volume_dialog_slider)
++
++        launchTraced("VDDVVB#addTouchableBounds") { dialogViewModel.addTouchableBounds(container) }
++
++        val mediaIsMain =
++            slidersInteractor.sliders
++                .map { it.slider.audioStream == AudioManager.STREAM_MUSIC }
++                .distinctUntilChanged()
++        val shown = combine(mediaIsMain, state(resolver)) { media, s -> if (media) s else null }
++
++        launchTraced("VDDVVB#state") {
++            shown.collect { s ->
++                container.visibility = if (s != null) View.VISIBLE else View.GONE
++                if (s != null) {
++                    composeView.setContent {
++                        PlatformTheme {
++                            DynamicVibrationSlider(
++                                state = s,
++                                onLevel = { level ->
++                                    dialogViewModel.resetDialogTimeout()
++                                    launch(bgDispatcher) { setLevel(resolver, level) }
++                                },
++                                onTouch = { dialogViewModel.resetDialogTimeout() },
++                            )
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    /** The provider state, read again whenever the app notifies a change. */
++    private fun state(resolver: ContentResolver): Flow<State?> =
++        callbackFlow {
++                val observer =
++                    object : ContentObserver(Handler(Looper.getMainLooper())) {
++                        override fun onChange(selfChange: Boolean) {
++                            trySend(Unit)
++                        }
++                    }
++                try {
++                    resolver.registerContentObserver(URI, false, observer)
++                } catch (e: SecurityException) {
++                    Log.w(TAG, "dynamic vibration state not available: $e")
++                }
++                trySend(Unit)
++                awaitClose { resolver.unregisterContentObserver(observer) }
++            }
++            .map { query(resolver) }
++            .flowOn(bgDispatcher)
++            .distinctUntilChanged()
++
++    private fun query(resolver: ContentResolver): State? =
++        try {
++            resolver.query(URI, null, null, null, null)?.use { c ->
++                if (!c.moveToFirst() || c.getInt(c.getColumnIndexOrThrow("available")) == 0) {
++                    null
++                } else {
++                    State(
++                        title = c.getString(c.getColumnIndexOrThrow("title")),
++                        label = c.getString(c.getColumnIndexOrThrow("label")),
++                        level = c.getInt(c.getColumnIndexOrThrow("level")),
++                        max = c.getInt(c.getColumnIndexOrThrow("max")),
++                    )
++                }
++            }
++        } catch (e: RuntimeException) {
++            // not installed (another device) or not allowed: no row
++            null
++        }
++
++    private fun setLevel(resolver: ContentResolver, level: Int) {
++        try {
++            resolver.update(URI, ContentValues().apply { put("level", level) }, null, null)
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "dynamic vibration level not set: $e")
++        }
++    }
++
++    private companion object {
++        const val TAG = "VolumeDialogDynVib"
++        val URI: Uri = Uri.parse("content://org.lineageos.ef60.dynvib.panel/state")
++    }
++}
++
++/** What the row shows: the switch title, the app the effect belongs to and its level. */
++private data class State(val title: String, val label: String?, val level: Int, val max: Int)
++
++@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++private fun DynamicVibrationSlider(
++    state: State,
++    onLevel: (Int) -> Unit,
++    onTouch: () -> Unit,
++) {
++    val colors =
++        SliderDefaults.colors(
++            activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++            disabledActiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++            disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++        )
++    var value by remember(state) { mutableFloatStateOf(state.level.toFloat()) }
++    val interactionSource = remember { MutableInteractionSource() }
++    LaunchedEffect(interactionSource) {
++        interactionSource.interactions.collect { if (it is DragInteraction.Start) onTouch() }
++    }
++    val icon = remember { IconModel.Resource(R.drawable.ic_volume_ringer_vibrate, null) }
++    val description = if (state.label != null) "${state.title}: ${state.label}" else state.title
++
++    Slider(
++        value = value,
++        valueRange = 0f..state.max.toFloat(),
++        onValueChanged = { v ->
++            val level = v.roundToInt()
++            if (level != value.roundToInt()) {
++                onLevel(level)
++            }
++            value = level.toFloat()
++        },
++        onValueChangeFinished = null,
++        isEnabled = true,
++        isReverseDirection = true,
++        isVertical = true,
++        colors = colors,
++        interactionSource = interactionSource,
++        stepDistance = 1f,
++        track = { sliderState ->
++            SliderTrack(
++                sliderState,
++                colors = colors,
++                isEnabled = true,
++                isVertical = true,
++                activeTrackEndIcon = { iconsState ->
++                    SliderIcon(
++                        icon = { Icon(icon = icon, tint = null, modifier = Modifier.size(20.dp)) },
++                        isVisible = !iconsState.isInactiveTrackEndIconVisible,
++                    )
++                },
++                inactiveTrackEndIcon = { iconsState ->
++                    SliderIcon(
++                        icon = { Icon(icon = icon, tint = null, modifier = Modifier.size(20.dp)) },
++                        isVisible = iconsState.isInactiveTrackEndIconVisible,
++                    )
++                },
++            )
++        },
++        thumb = { sliderState, interactions ->
++            SliderDefaults.Thumb(
++                sliderState = sliderState,
++                interactionSource = interactions,
++                enabled = true,
++                colors = colors,
++                thumbSize = DpSize(52.dp, 4.dp),
++            )
++        },
++        accessibilityParams = AccessibilityParams(contentDescription = description),
++    )
++}
+-- 
+2.34.1
+

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- playback configurations with player type and state, devices for attributes -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
+    <!-- the foreground app, to pick the app the effect belongs to (as the Xperia app) -->
+    <uses-permission android:name="android.permission.REAL_GET_TASKS" />
 
     <!-- persistent: a background service of an ordinary app is stopped when the app goes idle,
          and the level has to follow what is playing all the time the switch is on -->
@@ -37,6 +39,19 @@
             <meta-data
                 android:name="com.android.settings.icon_tintable"
                 android:value="true" />
+            <!-- position in Settings > Sound as on the Xperia (MediaVibration.apk) -->
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="-176" />
         </activity>
+
+        <!-- the volume panel row (SystemUI); only the status bar holds STATUS_BAR_SERVICE -->
+        <provider
+            android:name=".DynVibPanelProvider"
+            android:authorities="org.lineageos.ef60.dynvib.panel"
+            android:exported="true"
+            android:directBootAware="true"
+            android:readPermission="android.permission.STATUS_BAR_SERVICE"
+            android:writePermission="android.permission.STATUS_BAR_SERVICE" />
     </application>
 </manifest>

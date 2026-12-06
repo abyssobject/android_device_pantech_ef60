@@ -1,5 +1,8 @@
 # Preferences are created by name from res/xml/dynvib_settings.xml.
--keep class androidx.preference.SeekBarPreference { *; }
 -keep class com.android.settingslib.widget.MainSwitchPreference { *; }
+-keep class com.android.settingslib.widget.TopIntroPreference { *; }
+-keep class com.android.settingslib.widget.SliderPreference { *; }
+-keep class com.android.settingslib.widget.ButtonPreference { *; }
 -keep class com.android.settingslib.widget.FooterPreference { *; }
+-keep class androidx.preference.Preference { *; }
 -keep class org.lineageos.ef60.dynvib.** { *; }

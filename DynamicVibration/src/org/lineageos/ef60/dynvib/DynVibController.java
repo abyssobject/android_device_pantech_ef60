@@ -1,30 +1,40 @@
 /*
- * Dynamic vibration for the ef60: tells the audio HAL when it may turn the sound into vibration.
+ * Dynamic vibration for the ef60: tells the audio HAL when it may turn the sound into vibration
+ * and at which level, as the Xperia 5 V MediaVibration app and its audio service do.
  *
  * The conversion itself is in the audio HAL (device/pantech/ef60/audio/dynvib.c); the HAL sees one
- * mix of everything that is played. This side keeps its level at 0 unless media is playing (so
- * that notification sounds or key clicks do not vibrate), and tells it the gain the media volume
- * applies to the samples, so that the vibration does not get weaker at a low volume. The Xperia
- * 5 V does the same from its MediaVibration app, AudioService and audio policy manager.
+ * mix of everything that is played. This side:
+ *  - keeps the level at 0 unless media is playing (no vibration for notification sounds or key
+ *    clicks) and passes the gain of the media volume, so the vibration does not weaken with it;
+ *  - picks the app the effect belongs to like the Xperia (AudioListener.getVibrationPackage): the
+ *    foreground app if it plays, else the only playing app, else the last one if it still plays;
+ *  - keeps one effect level 0..3 per app (the Xperia default for every app is 0) and shows it in
+ *    the volume panel (SystemUI reads and sets it through DynVibPanelProvider).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 package org.lineageos.ef60.dynvib;
 
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
+import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -33,14 +43,24 @@ public class DynVibController {
 
     static final String PREFS = "dynvib";
     static final String KEY_ENABLED = "enabled";
-    static final String KEY_LEVEL = "level";
-    static final int LEVEL_MIN = 1;
+    /** the Xperia switch (Settings.System somc.media_vibration) is on by default */
+    static final boolean ENABLED_DEFAULT = true;
+    /** effect level per app, 0..3 as the Xperia media vibration stream; 0 for every app at first */
+    private static final String KEY_APP_LEVEL_PREFIX = "app_level:";
+    static final int LEVEL_MIN = 0;
     static final int LEVEL_MAX = 3;
-    static final int LEVEL_DEFAULT = 2;
-    /** ms added to the delay the Bluetooth stack reports for its output */
-    static final String KEY_BT_DELAY = "bt_delay";
-    static final int BT_DELAY_MIN = -250;
-    static final int BT_DELAY_MAX = 250;
+    static final int LEVEL_DEFAULT = 0;
+    /**
+     * Synchronisation slider as on the Xperia: 0..500, 250 = the delay the Bluetooth stack
+     * reports for its output; the HAL gets the difference (ms added to that delay).
+     */
+    static final String KEY_BT_SYNC = "bt_sync";
+    static final int BT_SYNC_MIN = 0;
+    static final int BT_SYNC_MAX = 500;
+    static final int BT_SYNC_CENTER = 250;
+    /** earlier settings, moved or dropped by migrate() */
+    private static final String KEY_BT_DELAY_OLD = "bt_delay";
+    private static final String KEY_LEVEL_OLD = "level";
 
     // audio HAL parameters (device/pantech/ef60/audio/dynvib.h)
     private static final String PARAM_SWITCH = "dynamic_vibration";
@@ -56,20 +76,43 @@ public class DynVibController {
     private static final AudioAttributes MEDIA = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).build();
 
+    /** What the volume panel shows; read from binder threads by DynVibPanelProvider. */
+    static final class PanelState {
+        final boolean available;
+        final String packageName;
+        final String label;
+        final int level;
+
+        PanelState(boolean available, String packageName, String label, int level) {
+            this.available = available;
+            this.packageName = packageName;
+            this.label = label;
+            this.level = level;
+        }
+    }
+
     private final Context mContext;
     private final AudioManager mAudio;
+    private final ActivityManager mActivityManager;
+    private final PackageManager mPm;
     private final SharedPreferences mPrefs;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     private boolean mListening;
-    private boolean mMediaPlaying;
+    private final List<String> mPlaying = new ArrayList<>();
+    private String mVibrationPackage;
+    private boolean mTestActive;
+    private boolean mPathAvailable;
+    /** As the Xperia audio HAL (update_dvs_status): no vibration while charging wirelessly. */
+    private boolean mWirelessCharging;
     private String mLastSent = "";
+    private volatile PanelState mPanel = new PanelState(false, null, null, LEVEL_DEFAULT);
 
     private final AudioManager.AudioPlaybackCallback mPlaybackCallback =
             new AudioManager.AudioPlaybackCallback() {
         @Override
         public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
-            mMediaPlaying = isMediaPlaying(configs);
+            updatePlaying(configs);
             // always sent again when something starts or stops: the audio HAL may have been
             // restarted since the last time and has forgotten everything
             push(true);
@@ -79,6 +122,15 @@ public class DynVibController {
     private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
+                boolean wireless = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                        == BatteryManager.BATTERY_PLUGGED_WIRELESS;
+                if (wireless == mWirelessCharging) {
+                    return;
+                }
+                mWirelessCharging = wireless;
+                Log.i(TAG, "wireless charging: " + wireless);
+            }
             push(false);
         }
     };
@@ -89,6 +141,8 @@ public class DynVibController {
     DynVibController(Context context) {
         mContext = context;
         mAudio = context.getSystemService(AudioManager.class);
+        mActivityManager = context.getSystemService(ActivityManager.class);
+        mPm = context.getPackageManager();
         mPrefs = prefs(context);
     }
 
@@ -98,8 +152,29 @@ public class DynVibController {
     }
 
     void start() {
+        migrate(mPrefs);
         mPrefs.registerOnSharedPreferenceChangeListener(mPrefsListener);
         update();
+    }
+
+    /**
+     * The earlier Bluetooth offset (-250..250) becomes the slider value (0..500); the earlier
+     * single strength for all apps is dropped (the level is per app now, as on the Xperia).
+     */
+    static void migrate(SharedPreferences prefs) {
+        if (!prefs.contains(KEY_BT_DELAY_OLD) && !prefs.contains(KEY_LEVEL_OLD)) {
+            return;
+        }
+        SharedPreferences.Editor e = prefs.edit().remove(KEY_LEVEL_OLD);
+        if (prefs.contains(KEY_BT_DELAY_OLD)) {
+            int old = prefs.getInt(KEY_BT_DELAY_OLD, 0);
+            e.remove(KEY_BT_DELAY_OLD);
+            if (!prefs.contains(KEY_BT_SYNC)) {
+                e.putInt(KEY_BT_SYNC, Math.max(BT_SYNC_MIN,
+                        Math.min(BT_SYNC_MAX, BT_SYNC_CENTER + old)));
+            }
+        }
+        e.commit();
     }
 
     /** True if the audio HAL can drive the vibrator (asked while the switch is on). */
@@ -108,16 +183,47 @@ public class DynVibController {
         return reply != null && reply.contains(PARAM_PATH + "=1");
     }
 
-    private boolean isEnabled() {
-        return mPrefs.getBoolean(KEY_ENABLED, false);
+    PanelState panelState() {
+        return mPanel;
     }
 
-    private int level() {
-        int level = mPrefs.getInt(KEY_LEVEL, LEVEL_DEFAULT);
+    /** The volume panel slider moved (binder thread): level of the app the effect belongs to. */
+    void setPanelLevel(int level) {
+        final int l = Math.max(LEVEL_MIN, Math.min(LEVEL_MAX, level));
+        mHandler.post(() -> {
+            if (mVibrationPackage == null) {
+                return;
+            }
+            mPrefs.edit().putInt(KEY_APP_LEVEL_PREFIX + mVibrationPackage, l).apply();
+            Log.i(TAG, "level " + l + " for " + mVibrationPackage);
+            push(true);
+        });
+    }
+
+    private boolean isEnabled() {
+        return mPrefs.getBoolean(KEY_ENABLED, ENABLED_DEFAULT);
+    }
+
+    private int appLevel(String pkg) {
+        if (pkg == null) {
+            return LEVEL_DEFAULT;
+        }
+        int level = mPrefs.getInt(KEY_APP_LEVEL_PREFIX + pkg, LEVEL_DEFAULT);
         return Math.max(LEVEL_MIN, Math.min(LEVEL_MAX, level));
     }
 
-    /** The switch or the level changed (or the process started). */
+    /**
+     * The TEST button: while its sound plays the effect is at the highest level, as the Xperia
+     * page does (somc.media_vibration_vol_idx=3 during the test).
+     */
+    void setTestActive(boolean active) {
+        if (mTestActive != active) {
+            mTestActive = active;
+            push(true);
+        }
+    }
+
+    /** The switch or a setting changed (or the process started). */
     private void update() {
         boolean enabled = isEnabled();
         if (enabled && !mListening) {
@@ -126,21 +232,24 @@ public class DynVibController {
             filter.addAction(ACTION_VOLUME_CHANGED);
             filter.addAction(ACTION_STREAM_DEVICES_CHANGED);
             filter.addAction(AudioManager.ACTION_HEADSET_PLUG);
+            filter.addAction(Intent.ACTION_BATTERY_CHANGED);
             mContext.registerReceiver(mReceiver, filter, Context.RECEIVER_EXPORTED);
             mListening = true;
-            mMediaPlaying = isMediaPlaying(mAudio.getActivePlaybackConfigurations());
-            Log.i(TAG, "on, level " + level());
+            updatePlaying(mAudio.getActivePlaybackConfigurations());
+            Log.i(TAG, "on");
         } else if (!enabled && mListening) {
             mAudio.unregisterAudioPlaybackCallback(mPlaybackCallback);
             mContext.unregisterReceiver(mReceiver);
             mListening = false;
-            mMediaPlaying = false;
+            mPlaying.clear();
             Log.i(TAG, "off");
         }
         push(true);
         if (enabled) {
             // asked after the switch reached the HAL: it opens the vibrator for this answer
-            Log.i(TAG, "audio HAL can drive the vibrator: " + isPathAvailable());
+            mPathAvailable = isPathAvailable();
+            Log.i(TAG, "audio HAL can drive the vibrator: " + mPathAvailable);
+            publishPanel();
         }
     }
 
@@ -148,21 +257,82 @@ public class DynVibController {
      * Media: a started player with a media or game usage (or none given). Not SoundPool (UI
      * sounds), not notifications, ringtones, alarms, navigation or accessibility speech.
      */
-    private static boolean isMediaPlaying(List<AudioPlaybackConfiguration> configs) {
+    private static boolean isMedia(AudioPlaybackConfiguration config) {
+        if (config.getPlayerState() != AudioPlaybackConfiguration.PLAYER_STATE_STARTED) {
+            return false;
+        }
+        if (config.getPlayerType() == AudioPlaybackConfiguration.PLAYER_TYPE_JAM_SOUNDPOOL) {
+            return false;
+        }
+        int usage = config.getAudioAttributes().getUsage();
+        return usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
+                || usage == AudioAttributes.USAGE_UNKNOWN;
+    }
+
+    private void updatePlaying(List<AudioPlaybackConfiguration> configs) {
+        mPlaying.clear();
         for (AudioPlaybackConfiguration config : configs) {
-            if (config.getPlayerState() != AudioPlaybackConfiguration.PLAYER_STATE_STARTED) {
+            if (!isMedia(config)) {
                 continue;
             }
-            if (config.getPlayerType() == AudioPlaybackConfiguration.PLAYER_TYPE_JAM_SOUNDPOOL) {
-                continue;
-            }
-            int usage = config.getAudioAttributes().getUsage();
-            if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
-                    || usage == AudioAttributes.USAGE_UNKNOWN) {
-                return true;
+            String[] pkgs = mPm.getPackagesForUid(config.getClientUid());
+            String pkg = pkgs != null && pkgs.length > 0 ? pkgs[0]
+                    : "uid:" + config.getClientUid();
+            if (!mPlaying.contains(pkg)) {
+                mPlaying.add(pkg);
             }
         }
-        return false;
+        String pick = null;
+        if (!mPlaying.isEmpty()) {
+            String fg = foregroundPackage();
+            if (fg != null && mPlaying.contains(fg)) {
+                pick = fg;
+            } else if (mPlaying.size() == 1) {
+                pick = mPlaying.get(0);
+            } else if (mVibrationPackage != null && mPlaying.contains(mVibrationPackage)) {
+                pick = mVibrationPackage;
+            } else {
+                pick = mPlaying.get(0);
+            }
+        }
+        if (pick != null && !pick.equals(mVibrationPackage)) {
+            mVibrationPackage = pick;
+            Log.i(TAG, "effect follows " + pick + " (level " + appLevel(pick) + ")");
+        }
+        if (!mPlaying.isEmpty()) {
+            mPathAvailable = isPathAvailable();
+        }
+    }
+
+    /** Top activity of the focused task (needs REAL_GET_TASKS, granted to platform apps). */
+    @SuppressWarnings("deprecation")
+    private String foregroundPackage() {
+        try {
+            List<ActivityManager.RunningTaskInfo> tasks = mActivityManager.getRunningTasks(1);
+            if (tasks != null && !tasks.isEmpty()) {
+                ComponentName top = tasks.get(0).topActivity;
+                return top != null ? top.getPackageName() : null;
+            }
+        } catch (SecurityException e) {
+            Log.w(TAG, "foreground app unknown: " + e);
+        }
+        return null;
+    }
+
+    private String label(String pkg) {
+        if (pkg == null) {
+            return null;
+        }
+        try {
+            ApplicationInfo ai = mPm.getApplicationInfo(pkg, 0);
+            return mPm.getApplicationLabel(ai).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
+    }
+
+    private boolean isMediaPlaying() {
+        return !mPlaying.isEmpty();
     }
 
     /** Linear gain of the media volume on the device media is played on now. */
@@ -199,23 +369,39 @@ public class DynVibController {
                 || device == AudioDeviceInfo.TYPE_HEARING_AID;
     }
 
+    /** ms added to the reported Bluetooth delay (-250..250) */
     private int btDelay() {
-        int ms = mPrefs.getInt(KEY_BT_DELAY, 0);
-        return Math.max(BT_DELAY_MIN, Math.min(BT_DELAY_MAX, ms));
+        int v = mPrefs.getInt(KEY_BT_SYNC, BT_SYNC_CENTER);
+        return Math.max(BT_SYNC_MIN, Math.min(BT_SYNC_MAX, v)) - BT_SYNC_CENTER;
     }
 
     private void push(boolean always) {
         boolean enabled = isEnabled();
-        int level = enabled && mMediaPlaying ? level() : 0;
+        int level = !enabled || !isMediaPlaying() || mWirelessCharging ? 0
+                : mTestActive ? LEVEL_MAX : appLevel(mVibrationPackage);
         String params = PARAM_SWITCH + "=" + (enabled ? 1 : 0) + ";" + PARAM_LEVEL + "=" + level
                 + ";" + PARAM_BT_DELAY + "=" + btDelay();
         if (level > 0) {
             params += ";" + PARAM_GAIN + "=" + String.format(Locale.US, "%.5f", mediaGain());
         }
-        if (!always && params.equals(mLastSent)) {
-            return;
+        if (always || !params.equals(mLastSent)) {
+            mLastSent = params;
+            mAudio.setParameters(params);
         }
-        mLastSent = params;
-        mAudio.setParameters(params);
+        publishPanel();
+    }
+
+    /** The volume panel row: shown while media plays and the audio HAL can drive the motor. */
+    private void publishPanel() {
+        boolean available = isEnabled() && isMediaPlaying() && mPathAvailable
+                && mVibrationPackage != null;
+        PanelState old = mPanel;
+        PanelState now = new PanelState(available, mVibrationPackage,
+                available ? label(mVibrationPackage) : null, appLevel(mVibrationPackage));
+        if (old.available != now.available || old.level != now.level
+                || !java.util.Objects.equals(old.packageName, now.packageName)) {
+            mPanel = now;
+            mContext.getContentResolver().notifyChange(DynVibPanelProvider.URI, null);
+        }
     }
 }

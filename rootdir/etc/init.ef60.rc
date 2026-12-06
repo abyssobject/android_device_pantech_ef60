@@ -71,6 +71,9 @@ on boot
     # Indices follow probe order, so select ADSP/WCNSS by device address (ef60-rproc.sh,
     # domain ef60_rproc).
     exec - root root -- /vendor/bin/ef60-rproc.sh
+    # Dynamic vibration: the audio HAL may use the vibrator input node (ef60-vibnode.sh,
+    # domain ef60_vibnode); only that node, the other input devices stay root:input
+    exec - root root -- /vendor/bin/ef60-vibnode.sh
     # WCNSS Bluetooth stays "unconfigured" without a public address (see tools/btaddr)
     start ef60-btaddr
 
