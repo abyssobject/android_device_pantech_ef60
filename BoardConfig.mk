@@ -53,9 +53,12 @@ BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 # incoming call has not been seen by a person - 0 leaves the timer out.
 # Back to the former behaviour at run time: echo s2idle > /sys/power/mem_sleep.
 # 12-03 07:15: with deep as the default the phone left USB after a reboot and did not come back
-# until it was restarted by hand. s2idle is the default again; deep (with the RPM, 15 min safety
-# timer) is chosen at run time for tests: echo deep > /sys/power/mem_sleep.
-BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle cpuidle_qcom_spm.deep_l2=2 cpuidle_qcom_spm.deep_wake_s=900
+# until it was restarted by hand (cause not confirmed; the init/HAL race over the USB gadget found
+# then is fixed, the USB async wake-up goes through the MPM since kernel a89d81f2a). s2idle was the
+# default since. 12-07: deep is the default again - with kernel a72ef7881 the RPM reaches vdd_min in
+# it (the bus clocks no longer keep their boot handoff vote in the sleep set), s2idle never tells
+# the RPM. The 15 min MPM safety timer stays until wake-up by power key/cable has been seen in use.
+BOARD_KERNEL_CMDLINE += mem_sleep_default=deep cpuidle_qcom_spm.deep_l2=2 cpuidle_qcom_spm.deep_wake_s=900
 # SELinux is enforcing since 2026-11-29 (four RAM boot trials without the permissive argument:
 # docs/PROJECT_STATUS.md). For a bring-up experiment add androidboot.selinux=permissive to a
 # test boot image (scripts/mk_diag_boot.sh), not here.
