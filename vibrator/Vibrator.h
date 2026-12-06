@@ -55,12 +55,16 @@ class Vibrator : public BnVibrator {
 
   private:
     bool openDevice();
-    bool play(int32_t ms);
+    bool play(int32_t ms, float amplitude);
     void stop();
 
     std::mutex mLock;
     int mFd = -1;
     int mEffectId = -1;
+    // amplitude of the running on() vibration (0..1] and when it ends (CLOCK_MONOTONIC ms):
+    // setAmplitude() uploads the effect again for the time that is left
+    float mAmplitude = 1.0f;
+    int64_t mEndMs = 0;
 };
 
 }  // namespace aidl::android::hardware::vibrator

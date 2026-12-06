@@ -11,6 +11,8 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include <time.h>
+
 #include <string>
 
 namespace aidl::android::hardware::vibrator {
@@ -19,6 +21,12 @@ namespace aidl::android::hardware::vibrator {
 // vendor tree also describes an ISA1200, but that chip does not answer on this phone (11-28).
 static const char kInputName[] = "pm8xxx_vib_ffmemless";
 static const int32_t kMaxMs = 15000;  // stock qcom,vib-timeout-ms
+
+static int64_t nowMs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 static ndk::ScopedAStatus unsupported() {
     return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
@@ -65,13 +73,20 @@ void Vibrator::stop() {
     if (write(mFd, &ev, sizeof(ev)) != sizeof(ev)) PLOG(ERROR) << "stop";
 }
 
-bool Vibrator::play(int32_t ms) {
+bool Vibrator::play(int32_t ms, float amplitude) {
     if (!openDevice()) return false;
     if (ms > kMaxMs) ms = kMaxMs;
     struct ff_effect ff = {};
     ff.type = FF_RUMBLE;
     ff.id = mEffectId;
-    ff.u.rumble.strong_magnitude = 0xffff;
+    // pm8xxx-vibrator: speed = strong_magnitude >> 8 (0 = off), drive voltage = 1200 mV +
+    // 2000 mV * speed / 255, written in 100 mV steps to a 5-bit field (PM8941: 1.2 .. 3.1 V,
+    // 3.1 V = stock qcom,vib-vtg-level-mV). Speed 255 gives 3200 mV = step 32, which a kernel
+    // without the clamp in pm8xxx_work_handler writes as 0: speed 254 is the 3.1 V step.
+    int32_t mag = (int32_t)(amplitude * 0xfeff + 0.5f);
+    if (mag < 0x0100) mag = 0x0100;
+    if (mag > 0xfeff) mag = 0xfeff;
+    ff.u.rumble.strong_magnitude = mag;
     ff.replay.length = ms;
     if (ioctl(mFd, EVIOCSFF, &ff) < 0) {
         PLOG(ERROR) << "EVIOCSFF";
@@ -90,12 +105,13 @@ bool Vibrator::play(int32_t ms) {
 }
 
 ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
-    *_aidl_return = 0;
+    *_aidl_return = IVibrator::CAP_AMPLITUDE_CONTROL;
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Vibrator::off() {
     std::lock_guard<std::mutex> l(mLock);
+    mEndMs = 0;
     stop();
     return ndk::ScopedAStatus::ok();
 }
@@ -105,7 +121,12 @@ ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
     if (callback) return unsupported();
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     std::lock_guard<std::mutex> l(mLock);
-    if (!play(timeoutMs)) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    mAmplitude = 1.0f;
+    if (!play(timeoutMs, mAmplitude)) {
+        mEndMs = 0;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    mEndMs = nowMs() + (timeoutMs > kMaxMs ? kMaxMs : timeoutMs);
     return ndk::ScopedAStatus::ok();
 }
 
@@ -131,7 +152,8 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
     if (strength == EffectStrength::LIGHT) ms = ms * 2 / 3;
     if (strength == EffectStrength::STRONG) ms = ms * 3 / 2;
     std::lock_guard<std::mutex> l(mLock);
-    if (!play(ms)) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    mEndMs = 0;
+    if (!play(ms, 1.0f)) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     *_aidl_return = ms;
     return ndk::ScopedAStatus::ok();
 }
@@ -145,7 +167,20 @@ ndk::ScopedAStatus Vibrator::performVendorEffect(const VendorEffect&,
                                                  const std::shared_ptr<IVibratorCallback>&) {
     return unsupported();
 }
-ndk::ScopedAStatus Vibrator::setAmplitude(float) { return unsupported(); }
+ndk::ScopedAStatus Vibrator::setAmplitude(float amplitude) {
+    if (!(amplitude > 0.0f) || amplitude > 1.0f) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    std::lock_guard<std::mutex> l(mLock);
+    mAmplitude = amplitude;
+    // Uploading a playing ff-memless effect again restarts its length: give it the time that
+    // is left of the on() call, not the whole duration.
+    int64_t left = mEndMs - nowMs();
+    if (left > 0 && !play((int32_t)left, mAmplitude)) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    return ndk::ScopedAStatus::ok();
+}
 ndk::ScopedAStatus Vibrator::setExternalControl(bool) { return unsupported(); }
 ndk::ScopedAStatus Vibrator::getCompositionDelayMax(int32_t*) { return unsupported(); }
 ndk::ScopedAStatus Vibrator::getCompositionSizeMax(int32_t*) { return unsupported(); }
