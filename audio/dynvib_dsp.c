@@ -35,16 +35,24 @@
  * driven with at least KICK (of full strength), whatever the level. */
 #define KICK_HOPS       2
 #define KICK            0.85f
+/* ... but for a weak level not more than this above its highest strength (0.25 + 0.30 = 0.55, 2.3 V,
+ * still well above the voltage the motor starts to turn at). */
+#define KICK_ABOVE_TOP  0.30f
 /* Lowest strength used while on: below about 1.6 V the motor may not turn. */
 #define MIN_STRENGTH    0.22f
 
-/* Per level 1..3: envelope floor, the one tuning value of the Xperia A2H files (cs40l25a_a2h1/2/3)
- * that the motor here can follow: 0.100 for levels 1 and 2, 0.0325 for level 3 - a lower floor
- * reacts to quieter bass. The Xperia levels do not scale the strength: they select one of three
- * tunings, which differ in this floor and in the carrier frequency of the linear resonant
- * actuator (180 Hz for level 1, 232.5 Hz for levels 2 and 3). An eccentric mass motor has no carrier
- * to tune, so levels 1 and 2 drive it alike. Nothing of this table is made up for the ef60. */
+/* Per level 1..3: envelope floor, from the Xperia A2H files (cs40l25a_a2h1/2/3): 0.100 for levels
+ * 1 and 2, 0.0325 for level 3 - a lower floor reacts to quieter bass. */
 static const float kFloor[DYNVIB_MAX_LEVEL] = {0.100f, 0.100f, 0.0325f};
+
+/* Per level 1..3: the highest strength. ef60 only, NOT an Xperia value: the Xperia levels select
+ * three tunings that differ in the carrier frequency of its linear resonant actuator (180 Hz for
+ * level 1, 232.5 Hz for levels 2 and 3, so level 1 is felt weaker); an eccentric mass motor has no
+ * carrier, so the steps are made with the drive voltage: V = 1.2 V + 2.0 V * strength (pm8xxx),
+ * the shake grows about with V squared. Level 1 is kept at the weakest strength the motor still
+ * turns with (about 1.7 V, 30 % of the full shake), level 2 about 60 %, level 3 is the full range.
+ * Adjust here if a step feels wrong. */
+static const float kTop[DYNVIB_MAX_LEVEL] = {0.25f, 0.60f, 1.00f};
 
 static float coef_ms(float ms, unsigned int rate)
 {
@@ -134,7 +142,10 @@ void dynvib_dsp_set_media_gain(struct dynvib_dsp *d, float gain)
 
 static uint8_t hop_strength(struct dynvib_dsp *d, float peak)
 {
-    const float top = 1.0f;
+    const float top = kTop[d->level - 1];
+    /* the spin-up kick follows the level: a full 0.85 at the start of every beat would make the
+     * weak level as strong as the others for 20 ms each time */
+    const float kick = (top + KICK_ABOVE_TOP) < KICK ? (top + KICK_ABOVE_TOP) : KICK;
     float t, s;
     int v;
 
@@ -152,8 +163,8 @@ static uint8_t hop_strength(struct dynvib_dsp *d, float peak)
     if (t > 1.0f)
         t = 1.0f;
     s = MIN_STRENGTH + (top - MIN_STRENGTH) * t;
-    if (d->on_hops < KICK_HOPS && s < KICK)
-        s = KICK;
+    if (d->on_hops < KICK_HOPS && s < kick)
+        s = kick;
     d->on_hops++;
     v = (int)(s * 255.0f + 0.5f);
     if (v < 1)
