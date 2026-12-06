@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">다이내믹 진동</string>
+    <string name="settings_summary">음악과 동영상의 소리에 맞춰 진동</string>
+    <string name="main_switch_title">다이내믹 진동 사용</string>
+    <string name="level_title">진동 강도</string>
+    <string name="level_1">약하게</string>
+    <string name="level_2">보통</string>
+    <string name="level_3">강하게 (작은 저음에도 반응)</string>
+    <string name="bt_delay_title">블루투스 진동 동기화</string>
+    <string name="bt_delay_summary">블루투스 기기가 알려 준 지연 시간에 더하는 값(밀리초)입니다. 진동이 소리보다 늦으면 낮추고, 빠르면 높이세요.</string>
+    <string name="footer_text">스피커, 유선 이어폰, 블루투스 오디오 기기로 재생하는 음악·동영상·게임의 저음에 맞춰 휴대전화가 진동합니다. 진동 세기는 미디어 음량과 무관합니다(블루투스는 기기가 자체 음량을 조절하는 경우에만). 화면이 꺼져 있을 때, 통화 중, 미디어 음량이 0일 때는 진동하지 않습니다.</string>
+</resources>

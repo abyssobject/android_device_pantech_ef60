@@ -62,6 +62,8 @@
 
 #include <tinyalsa/asoundlib.h>
 
+#include "dynvib.h"
+
 #define PROP_CARD   "ro.vendor.ef60.audio.card"
 #define PROP_DEVICE "ro.vendor.ef60.audio.device"
 #define PROP_CAPTURE_DEVICE "ro.vendor.ef60.audio.capture_device"
@@ -785,6 +787,7 @@ static void voice_select(struct ef60_audio_device *adev, enum out_route route, e
 /* adev->lock and out->lock held */
 static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_out *out)
 {
+    dynvib_stop(DYNVIB_SRC_PRIMARY);
     if (out->pcm) {
         pcm_close(out->pcm);
         out->pcm = NULL;
@@ -975,20 +978,42 @@ static int out_set_volume(struct audio_stream_out *stream __unused,
     return -ENOSYS;
 }
 
+/* out->lock held. How long until a buffer written now starts playing: what is queued in the
+ * PCM buffer (the path behind it - ADSP, codec - is not known and not counted). */
+static uint32_t out_queued_ms(struct ef60_stream_out *out)
+{
+    const unsigned int size = OUT_PERIOD_SIZE * OUT_PERIOD_COUNT;
+    unsigned int avail = 0;
+    struct timespec ts;
+
+    if (out->pcm && pcm_get_htimestamp(out->pcm, &avail, &ts) == 0 && avail <= size)
+        return (size - avail) * 1000 / OUT_SAMPLE_RATE;
+    return 0; /* not running yet: nothing queued */
+}
+
 static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, size_t bytes)
 {
     struct ef60_stream_out *out = (struct ef60_stream_out *)stream;
     struct ef60_audio_device *adev = out->adev;
     const size_t frames = bytes / audio_stream_out_frame_size(stream);
     int ret = 0;
+    bool vib_usable = false;
 
     pthread_mutex_lock(&adev->lock);
     pthread_mutex_lock(&out->lock);
     if (!out->pcm)
         ret = out_start(adev, out);
+    /* Dynamic vibration: media on the speaker or a wired headset, not during a call or a
+     * ringtone (the framework side only sets a level while media is playing). */
+    if (ret == 0 && adev->mode == AUDIO_MODE_NORMAL && !adev->voice_active)
+        vib_usable = out->active_route == OUT_ROUTE_SPEAKER ||
+                     out->active_route == OUT_ROUTE_HEADPHONES ||
+                     out->active_route == OUT_ROUTE_SPEAKER_AND_HEADPHONES;
     pthread_mutex_unlock(&adev->lock);
 
     if (ret == 0) {
+        dynvib_write(DYNVIB_SRC_PRIMARY, OUT_SAMPLE_RATE, OUT_CHANNELS, (const int16_t *)buffer,
+                     frames, vib_usable, out_queued_ms(out));
         ret = pcm_write(out->pcm, buffer, bytes);
         if (ret != 0) {
             if (out->error_count++ % 100 == 0)
@@ -1486,14 +1511,26 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         }
         pthread_mutex_unlock(&adev->lock);
     }
+    dynvib_set_parameters(parms);
     str_parms_destroy(parms);
     return 0;
 }
 
-static char *adev_get_parameters(const struct audio_hw_device *dev __unused,
-                                 const char *keys __unused)
+static char *adev_get_parameters(const struct audio_hw_device *dev __unused, const char *keys)
 {
-    return strdup("");
+    struct str_parms *query = str_parms_create_str(keys);
+    struct str_parms *reply = str_parms_create();
+    char *str = NULL;
+
+    if (query && reply) {
+        dynvib_get_parameters(query, reply);
+        str = str_parms_to_str(reply);
+    }
+    if (query)
+        str_parms_destroy(query);
+    if (reply)
+        str_parms_destroy(reply);
+    return str ? str : strdup("");
 }
 
 static int adev_init_check(const struct audio_hw_device *dev __unused)
@@ -1536,6 +1573,8 @@ static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
     if (mode != adev->mode)
         ALOGI("mode %d -> %d", adev->mode, mode);
     adev->mode = mode;
+    /* ringtone, call, VoIP: no vibration from audio (also for the Bluetooth output) */
+    dynvib_set_busy(mode != AUDIO_MODE_NORMAL);
     if (mode == AUDIO_MODE_IN_CALL)
         voice_start(adev);
     else
@@ -1827,6 +1866,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     else
         dprintf(fd, "  no input stream open\n");
     pthread_mutex_unlock(&adev->lock);
+    dynvib_dump(fd);
     return 0;
 }
 
@@ -1837,6 +1877,7 @@ static int adev_close(hw_device_t *device)
     pthread_mutex_lock(&adev->lock);
     voice_stop(adev);
     pthread_mutex_unlock(&adev->lock);
+    dynvib_stop(DYNVIB_SRC_PRIMARY);
     if (adev->mixer)
         mixer_close(adev->mixer);
     pthread_mutex_destroy(&adev->lock);

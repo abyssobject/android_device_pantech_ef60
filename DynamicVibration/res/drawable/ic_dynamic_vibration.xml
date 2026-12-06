@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a phone between two pairs of vibration marks -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,3h6c1.1,0 2,0.9 2,2v14c0,1.1 -0.9,2 -2,2H9c-1.1,0 -2,-0.9 -2,-2V5c0,-1.1 0.9,-2 2,-2zM9,5v14h6V5H9zM4,8h1.5v8H4zM1,10h1.5v4H1zM18.5,8H20v8h-1.5zM21.5,10H23v4h-1.5z" />
+</vector>

@@ -8,10 +8,51 @@ cc_library_shared {
     header_libs: ["libhardware_headers"],
     shared_libs: [
         "libcutils",
+        "libef60dynvib",
         "libhardware",
         "liblog",
         "libtinyalsa",
     ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+// Dynamic vibration: audio -> strength of the PM8941 vibrator. One instance in the audio HAL
+// service, used by the primary module and by the Bluetooth module below.
+cc_library_shared {
+    name: "libef60dynvib",
+    vendor: true,
+    srcs: [
+        "dynvib.c",
+        "dynvib_dsp.c",
+    ],
+    export_include_dirs: ["."],
+    shared_libs: [
+        "libcutils",
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+// Bluetooth audio HAL module: loads the AOSP one (audio.bluetooth.default) and feeds what is
+// written to its output streams to dynamic vibration. Found before audio.bluetooth.default
+// because of the ro.hardware suffix.
+cc_library_shared {
+    name: "audio.bluetooth.ef60",
+    relative_install_path: "hw",
+    vendor: true,
+    srcs: ["bt_dynvib.c"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: [
+        "libef60dynvib",
+        "liblog",
+    ],
+    required: ["audio.bluetooth.default"],
     cflags: [
         "-Wall",
         "-Werror",

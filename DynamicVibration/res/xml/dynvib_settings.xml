@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:title="@string/app_name">
+
+    <com.android.settingslib.widget.MainSwitchPreference
+        android:key="enabled"
+        android:defaultValue="false"
+        android:title="@string/main_switch_title" />
+
+    <androidx.preference.SeekBarPreference
+        android:key="level"
+        android:defaultValue="2"
+        android:title="@string/level_title"
+        app:min="1"
+        android:max="3"
+        app:seekBarIncrement="1"
+        app:updatesContinuously="true"
+        app:showSeekBarValue="false" />
+
+    <androidx.preference.SeekBarPreference
+        android:key="bt_delay"
+        android:defaultValue="0"
+        android:title="@string/bt_delay_title"
+        android:summary="@string/bt_delay_summary"
+        app:min="-250"
+        android:max="250"
+        app:seekBarIncrement="10"
+        app:updatesContinuously="false"
+        app:showSeekBarValue="true" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="footer"
+        android:selectable="false"
+        android:title="@string/footer_text" />
+</PreferenceScreen>

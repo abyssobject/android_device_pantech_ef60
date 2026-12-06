@@ -1,0 +1,20 @@
+// Dynamic vibration for the ef60: decides when the audio HAL may turn media sound into vibration
+// (audio/dynvib.c) and at which level, and adds the switch and the level to Settings > Sound.
+android_app {
+    name: "Ef60DynamicVibration",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "SettingsLib",
+        "androidx.preference_preference",
+    ],
+    // SettingsLib is large (26 MB unshrunk): keep only what the page uses
+    optimize: {
+        enabled: true,
+        shrink: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}

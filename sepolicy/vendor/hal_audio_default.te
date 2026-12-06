@@ -1,0 +1,5 @@
+# Dynamic vibration (audio/dynvib.c): the audio HAL turns the bass of the media it plays into
+# FF_RUMBLE effects on the PM8941 vibrator input device ("pm8xxx_vib_ffmemless"), next to the
+# effect of the vibrator HAL.
+allow hal_audio_default input_device:dir r_dir_perms;
+allow hal_audio_default input_device:chr_file rw_file_perms;

@@ -169,6 +169,11 @@ PRODUCT_PACKAGES += charger_res_images_vendor
 PRODUCT_PACKAGES += \
     android.hardware.vibrator-service.ef60
 
+# Dynamic vibration: the audio HAL (audio/dynvib.c) turns the bass of media into vibration; this
+# app tells it when media is playing and at which level, and adds its page to Settings > Sound.
+PRODUCT_PACKAGES += \
+    Ef60DynamicVibration
+
 # ---- Sensors (accelerometer, gyroscope, magnetometer, proximity, light behind the ADSP):
 #      registry service for the ADSP (sensors/regd) + AIDL HAL talking QMI over QRTR (sensors/hal) ----
 PRODUCT_PACKAGES += \
@@ -256,6 +261,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.audio.service \
     audio.primary.ef60 \
+    audio.bluetooth.ef60 \
     android.hardware.audio@7.1-impl \
     android.hardware.audio.effect@7.0-impl \
     audio.r_submix.default \
