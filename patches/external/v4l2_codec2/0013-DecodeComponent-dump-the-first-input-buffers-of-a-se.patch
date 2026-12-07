@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 6 Dec 2026 07:02:57 +0900
+Subject: [PATCH] DecodeComponent: dump the first input buffers of a session
+ for diagnostics
+
+On the MSM8974 (Venus HFI 1xx) YouTube's 1280x720 H.264 stream stops the
+firmware (Err_Fatal vbuffer.c:1155) at the start of every session, while
+every test stream (Baseline/Main, B frames, 1-8 reference frames, level
+1.3-4.1, SEI, codec config in buffers of its own, cropped 1280x736, the
+same Surface after portrait sessions) decodes. Keep the first 150 buffers
+as handed to the decoder (codec config included) in
+/data/vendor/ef60_c2dump when that directory exists (newest 4 sessions),
+so that the stream can be decoded again outside the app.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I1bdac54fbaebccc8aedbe85b6ee334342bd52343
+---
+ components/DecodeComponent.cpp                | 45 +++++++++++++++++++
+ .../v4l2_codec2/components/DecodeComponent.h  |  9 ++++
+ 2 files changed, 54 insertions(+)
+
+diff --git a/components/DecodeComponent.cpp b/components/DecodeComponent.cpp
+index 0fe8638..69f2378 100644
+--- a/components/DecodeComponent.cpp
++++ b/components/DecodeComponent.cpp
+@@ -8,11 +8,19 @@
+ 
+ #include <v4l2_codec2/components/DecodeComponent.h>
+ 
++#include <dirent.h>
++#include <errno.h>
+ #include <inttypes.h>
+ #include <linux/videodev2.h>
+ #include <stdint.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
+ 
++#include <algorithm>
+ #include <memory>
++#include <string>
++#include <vector>
+ 
+ #include <C2.h>
+ #include <C2PlatformSupport.h>
+@@ -317,6 +325,42 @@ void DecodeComponent::releaseTask() {
+ 
+     mWeakThisFactory.InvalidateWeakPtrs();
+     mDecoder = nullptr;
++    if (mInputDump) {
++        fclose(mInputDump);
++        mInputDump = nullptr;
++    }
++}
++
++void DecodeComponent::dumpInput(const C2ConstLinearBlock& block) {
++    constexpr const char* kDir = "/data/vendor/ef60_c2dump";
++    constexpr int kMaxBuffers = 150;  // about 5 s of video per session
++    constexpr int kKeepFiles = 4;
++    if (!mInputDumpTried) {
++        mInputDumpTried = true;
++        if (access(kDir, W_OK) != 0) return;
++        // keep the newest files only: names start with the time, so they sort by age
++        std::vector<std::string> old;
++        if (DIR* dir = opendir(kDir)) {
++            while (struct dirent* e = readdir(dir))
++                if (e->d_name[0] != '.') old.push_back(e->d_name);
++            closedir(dir);
++        }
++        std::sort(old.begin(), old.end());
++        for (size_t i = 0; i + kKeepFiles - 1 < old.size(); i++)
++            unlink((std::string(kDir) + "/" + old[i]).c_str());
++        char path[128];
++        snprintf(path, sizeof(path), "%s/%010ld-%d.h264", kDir, static_cast<long>(time(nullptr)),
++                 static_cast<int>(getpid()));
++        mInputDump = fopen(path, "we");
++        ALOGI("Input dump %s: %s", path, mInputDump ? "on" : strerror(errno));
++    }
++    if (!mInputDump) return;
++    C2ReadView view = block.map().get();
++    if (view.error() == C2_OK) fwrite(view.data(), 1, view.capacity(), mInputDump);
++    if (++mInputDumpCount >= kMaxBuffers) {
++        fclose(mInputDump);
++        mInputDump = nullptr;
++    }
+ }
+ 
+ c2_status_t DecodeComponent::setListener_vb(const std::shared_ptr<C2Component::Listener>& listener,
+@@ -592,6 +636,7 @@ void DecodeComponent::processWorkBuffer(const int32_t bitstreamId,
+         reportError(C2_CORRUPTED);
+         return;
+     }
++    dumpInput(buffer->dmabuf);
+     mDecoder->decode(std::move(buffer),
+                      ::base::BindOnce(&DecodeComponent::onDecodeDone, mWeakThis, bitstreamId));
+ }
+diff --git a/components/include/v4l2_codec2/components/DecodeComponent.h b/components/include/v4l2_codec2/components/DecodeComponent.h
+index 685d420..a2dd80b 100644
+--- a/components/include/v4l2_codec2/components/DecodeComponent.h
++++ b/components/include/v4l2_codec2/components/DecodeComponent.h
+@@ -5,6 +5,8 @@
+ #ifndef ANDROID_V4L2_CODEC2_COMPONENTS_DECODE_COMPONENT_H
+ #define ANDROID_V4L2_CODEC2_COMPONENTS_DECODE_COMPONENT_H
+ 
++#include <stdio.h>
++
+ #include <atomic>
+ #include <memory>
+ 
+@@ -152,6 +154,13 @@ protected:
+     // unit, and the pool for the buffer that carries both.
+     std::vector<uint8_t> mPendingCsd;
+     std::shared_ptr<C2BlockPool> mCsdBlockPool;
++    // Diagnostics (12-06, YouTube 720p stopped the Venus firmware and could not be reproduced with
++    // other streams): the first input buffers of each session, as handed to the decoder, go to
++    // /data/vendor/ef60_c2dump when that directory exists.
++    void dumpInput(const C2ConstLinearBlock& block);
++    FILE* mInputDump = nullptr;
++    int mInputDumpCount = 0;
++    bool mInputDumpTried = false;
+ 
+     // The device task runner and its sequence checker. We should interact with
+     // |mDevice| on this.

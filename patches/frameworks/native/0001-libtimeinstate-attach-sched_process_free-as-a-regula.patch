@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 7 Dec 2026 12:56:34 +0900
+Subject: [PATCH] libtimeinstate: attach sched_process_free as a regular
+ tracepoint
+
+timeInState.bpf now defines sched_process_free as a tracepoint program (no kernel BTF on the
+ef60 32-bit kernel); attach it with bpf_attach_tracepoint like the other two programs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I358054070287d76048e03a6eb7ab8e062da734a9
+---
+ libs/cputimeinstate/cputimeinstate.cpp | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
+
+diff --git a/libs/cputimeinstate/cputimeinstate.cpp b/libs/cputimeinstate/cputimeinstate.cpp
+index b9dfd35..6b17d41 100644
+--- a/libs/cputimeinstate/cputimeinstate.cpp
++++ b/libs/cputimeinstate/cputimeinstate.cpp
+@@ -182,12 +182,6 @@ static bool attachTracepointProgram(const std::string &eventType, const std::str
+     return bpf_attach_tracepoint(prog_fd, eventType.c_str(), eventName.c_str()) >= 0;
+ }
+ 
+-// TODO(b/442884281): Remove this once autoattach is enabled for TimeInState programs
+-static bool attachRawTracepointProgram(const std::string &eventType, const std::string &eventName) {
+-    int prog_fd = retrieveProgramFd(eventType, eventName);
+-    if (prog_fd < 0) return false;
+-    return bpf_attach_raw_tracepoint(prog_fd, eventName.c_str()) >= 0;
+-}
+ 
+ static std::optional<uint32_t> getPolicyFreqIdx(uint32_t policy) {
+     auto path = StringPrintf("/sys/devices/system/cpu/cpufreq/policy%u/scaling_cur_freq",
+@@ -275,7 +269,8 @@ bool startTrackingUidTimes() {
+ 
+     gTracking = attachTracepointProgram("sched", "sched_switch") &&
+             attachTracepointProgram("power", "cpu_frequency") &&
+-            attachRawTracepointProgram("sched", "sched_process_free");
++            // ef60: a regular tracepoint program (timeInState.c), no kernel BTF needed
++            attachTracepointProgram("sched", "sched_process_free");
+     return gTracking;
+ }
+ 

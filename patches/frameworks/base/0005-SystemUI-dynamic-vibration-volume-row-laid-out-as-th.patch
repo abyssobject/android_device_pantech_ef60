@@ -1,0 +1,230 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 7 Dec 2026 04:38:57 +0900
+Subject: [PATCH] SystemUI: dynamic vibration volume row laid out as the Xperia
+ row
+
+Title (Dynamic Vibration), app name, slider and the haptics_panel icon
+button below it, as the Xperia volume panel media vibration row. The icon
+button toggles the level between 0 and the last level above 0 (first 1).
+The slider keeps the Android 16 floating slider; no icon inside the track.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: I0ede15c7a11a76c62f0653344075b96f11ed0280
+---
+ .../res/layout/volume_dialog_dynvib_row.xml   | 56 +++++++++++++++++
+ packages/SystemUI/res/values-ko/strings.xml   |  1 +
+ packages/SystemUI/res/values/strings.xml      |  2 +
+ .../VolumeDialogDynamicVibrationViewBinder.kt | 60 +++++++++----------
+ 4 files changed, 87 insertions(+), 32 deletions(-)
+ create mode 100644 packages/SystemUI/res/layout/volume_dialog_dynvib_row.xml
+
+diff --git a/packages/SystemUI/res/layout/volume_dialog_dynvib_row.xml b/packages/SystemUI/res/layout/volume_dialog_dynvib_row.xml
+new file mode 100644
+index 000000000..edaadfd3f
+--- /dev/null
++++ b/packages/SystemUI/res/layout/volume_dialog_dynvib_row.xml
+@@ -0,0 +1,56 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     The dynamic vibration row of the Xperia volume panel (SystemUI.apk layout/volume_dialog_row_discrete):
++     from the top the row title (R.string.haptics_panel_title), the name of the app the effect belongs
++     to, the slider (levels 0..3) and the icon button (haptics_panel_on / haptics_panel_off). The text
++     size is the Xperia's 10sp; the slider is the Android 16 floating slider of this dialog.
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="@dimen/volume_dialog_width"
++    android:layout_height="match_parent"
++    android:gravity="center_horizontal"
++    android:clipChildren="false"
++    android:orientation="vertical">
++
++    <TextView
++        android:id="@+id/volume_dialog_dynvib_title"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="6dp"
++        android:layout_marginEnd="6dp"
++        android:layout_marginBottom="2dp"
++        android:ellipsize="end"
++        android:gravity="center"
++        android:maxLines="2"
++        android:textColor="?android:attr/colorControlNormal"
++        android:textSize="10sp" />
++
++    <TextView
++        android:id="@+id/volume_dialog_dynvib_app"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="6dp"
++        android:layout_marginEnd="6dp"
++        android:layout_marginBottom="6dp"
++        android:ellipsize="end"
++        android:gravity="center"
++        android:maxLines="1"
++        android:textColor="?android:attr/colorControlNormal"
++        android:textSize="10sp" />
++
++    <include
++        layout="@layout/volume_dialog_slider_floating"
++        android:layout_width="wrap_content"
++        android:layout_height="0dp"
++        android:layout_weight="1" />
++
++    <ImageButton
++        android:id="@+id/volume_dialog_dynvib_icon"
++        android:layout_width="40dp"
++        android:layout_height="40dp"
++        android:layout_marginTop="4dp"
++        android:background="?android:attr/selectableItemBackgroundBorderless"
++        android:scaleType="center"
++        android:soundEffectsEnabled="false"
++        android:src="@drawable/haptics_panel_off" />
++</LinearLayout>
+diff --git a/packages/SystemUI/res/values-ko/strings.xml b/packages/SystemUI/res/values-ko/strings.xml
+index da6c9cf6e..0c14763a5 100644
+--- a/packages/SystemUI/res/values-ko/strings.xml
++++ b/packages/SystemUI/res/values-ko/strings.xml
+@@ -825,6 +825,7 @@
+     <string name="volume_ringer_hint_unmute" msgid="6119086890306456976">"음소거 해제"</string>
+     <string name="volume_ringer_hint_vibrate" msgid="6211609047099337509">"진동"</string>
+     <string name="volume_dialog_title" msgid="6502703403483577940">"%s 볼륨 컨트롤"</string>
++    <string name="haptics_panel_title">다이나믹 진동</string>
+     <string name="volume_dialog_ringer_guidance_ring" msgid="9143194270463146858">"전화 및 알림이 오면 벨소리가 울립니다(<xliff:g id="VOLUME_LEVEL">%1$s</xliff:g>)."</string>
+     <string name="volume_dialog_guest_device_volume_description" msgid="9147246287155716705">"게스트 기기 볼륨"</string>
+     <string name="volume_panel_enter_media_output_settings" msgid="8824244246272552669">"출력 설정 열기"</string>
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 20075caa7..a68f888af 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -2070,6 +2070,8 @@
+     <string name="volume_ringer_hint_vibrate">vibrate</string>
+ 
+     <string name="volume_dialog_title">%s volume controls</string>
++    <!-- Title of the dynamic vibration row of the volume dialog (Xperia SystemUI: haptics_panel_title) -->
++    <string name="haptics_panel_title">Dynamic Vibration</string>
+ 
+     <string name="volume_dialog_ringer_guidance_ring">Calls and notifications will ring (<xliff:g id="volume level" example="56">%1$s</xliff:g>)</string>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
+index 8e7f61401..362aa6ef6 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
+@@ -27,9 +27,10 @@ import android.util.Log
+ import android.view.LayoutInflater
+ import android.view.View
+ import android.view.ViewGroup
++import android.widget.ImageButton
++import android.widget.TextView
+ import androidx.compose.foundation.interaction.DragInteraction
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+-import androidx.compose.foundation.layout.size
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+ import androidx.compose.material3.MaterialTheme
+@@ -40,14 +41,11 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableFloatStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.ComposeView
+ import androidx.compose.ui.unit.DpSize
+ import androidx.compose.ui.unit.dp
+ import com.android.app.tracing.coroutines.launchTraced
+ import com.android.compose.theme.PlatformTheme
+-import com.android.systemui.common.shared.model.Icon as IconModel
+-import com.android.systemui.common.ui.compose.Icon
+ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.res.R
+ import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
+@@ -57,7 +55,6 @@ import com.android.systemui.volume.dialog.ui.binder.ViewBinder
+ import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
+ import com.android.systemui.volume.ui.compose.slider.AccessibilityParams
+ import com.android.systemui.volume.ui.compose.slider.Slider
+-import com.android.systemui.volume.ui.compose.slider.SliderIcon
+ import javax.inject.Inject
+ import kotlin.math.roundToInt
+ import kotlinx.coroutines.CoroutineDispatcher
+@@ -92,9 +89,17 @@ constructor(
+         val resolver = view.context.contentResolver
+         val row =
+             LayoutInflater.from(view.context)
+-                .inflate(R.layout.volume_dialog_slider_floating, container, false)
++                .inflate(R.layout.volume_dialog_dynvib_row, container, false)
+         container.addView(row)
+         val composeView: ComposeView = row.requireViewById(R.id.volume_dialog_slider)
++        val titleView: TextView = row.requireViewById(R.id.volume_dialog_dynvib_title)
++        val appView: TextView = row.requireViewById(R.id.volume_dialog_dynvib_app)
++        val iconView: ImageButton = row.requireViewById(R.id.volume_dialog_dynvib_icon)
++        titleView.setText(R.string.haptics_panel_title)
++        // the Xperia icon button: at level 0 it goes back to the last level above 0 (first 1),
++        // otherwise it switches the effect off
++        var lastAudibleLevel = 1
++        var currentLevel = 0
+ 
+         launchTraced("VDDVVB#addTouchableBounds") { dialogViewModel.addTouchableBounds(container) }
+ 
+@@ -108,6 +113,21 @@ constructor(
+             shown.collect { s ->
+                 container.visibility = if (s != null) View.VISIBLE else View.GONE
+                 if (s != null) {
++                    currentLevel = s.level
++                    if (s.level > 0) lastAudibleLevel = s.level
++                    appView.text = s.label ?: ""
++                    appView.visibility = if (s.label.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
++                    iconView.setImageResource(
++                        if (s.level > 0) R.drawable.haptics_panel_on
++                        else R.drawable.haptics_panel_off
++                    )
++                    iconView.contentDescription =
++                        if (s.label != null) "${s.title}: ${s.label}" else s.title
++                    iconView.setOnClickListener {
++                        dialogViewModel.resetDialogTimeout()
++                        val target = if (currentLevel > 0) 0 else lastAudibleLevel
++                        launch(bgDispatcher) { setLevel(resolver, target) }
++                    }
+                     composeView.setContent {
+                         PlatformTheme {
+                             DynamicVibrationSlider(
+@@ -201,14 +221,7 @@ private fun DynamicVibrationSlider(
+     LaunchedEffect(interactionSource) {
+         interactionSource.interactions.collect { if (it is DragInteraction.Start) onTouch() }
+     }
+-    // the Xperia row icons: haptics_panel_on while the level is above 0, haptics_panel_off at 0
+-    val icon =
+-        remember(state.level > 0) {
+-            IconModel.Resource(
+-                if (state.level > 0) R.drawable.haptics_panel_on else R.drawable.haptics_panel_off,
+-                null,
+-            )
+-        }
++    // the icon is the button below the slider (as the Xperia row), not inside the track
+     val description = if (state.label != null) "${state.title}: ${state.label}" else state.title
+ 
+     Slider(
+@@ -229,24 +242,7 @@ private fun DynamicVibrationSlider(
+         interactionSource = interactionSource,
+         stepDistance = 1f,
+         track = { sliderState ->
+-            SliderTrack(
+-                sliderState,
+-                colors = colors,
+-                isEnabled = true,
+-                isVertical = true,
+-                activeTrackEndIcon = { iconsState ->
+-                    SliderIcon(
+-                        icon = { Icon(icon = icon, tint = null, modifier = Modifier.size(20.dp)) },
+-                        isVisible = !iconsState.isInactiveTrackEndIconVisible,
+-                    )
+-                },
+-                inactiveTrackEndIcon = { iconsState ->
+-                    SliderIcon(
+-                        icon = { Icon(icon = icon, tint = null, modifier = Modifier.size(20.dp)) },
+-                        isVisible = iconsState.isInactiveTrackEndIconVisible,
+-                    )
+-                },
+-            )
++            SliderTrack(sliderState, colors = colors, isEnabled = true, isVertical = true)
+         },
+         thumb = { sliderState, interactions ->
+             SliderDefaults.Thumb(

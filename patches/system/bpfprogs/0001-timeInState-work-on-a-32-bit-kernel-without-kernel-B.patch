@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 7 Dec 2026 12:56:34 +0900
+Subject: [PATCH] timeInState: work on a 32-bit kernel without kernel BTF
+
+The ef60 (msm8974, ARM 32-bit) kernel cannot carry kernel BTF: CONFIG_DEBUG_INFO_BTF adds a
+6.4 MB .BTF section and the bootloader's fixed load addresses (kernel 0x8000, tags 0x01e00000)
+leave about 2 MB. The raw_tp/sched_process_free program reads task_struct.pid with
+BPF_CORE_READ, libbpf cannot relocate it without /sys/kernel/btf/vmlinux and rejects the whole
+object (-ESRCH), so per-UID CPU time-in-state was never collected.
+
+- sched_process_free: regular tracepoint, pid read from the event record (Linux 6.10+ layout:
+  __data_loc comm at 8, pid at 12).
+- sched_switch: ILP32 record layout (prev_state is a 4-byte kernel long, next_pid at 52); the
+  64-bit layout read next_prio as next_pid.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I1d7a65e228b3ed137f6480dc4df9591f0e9c95e7
+---
+ timeInState.c | 26 +++++++++++++++++---------
+ 1 file changed, 17 insertions(+), 9 deletions(-)
+
+diff --git a/timeInState.c b/timeInState.c
+index 1d35b11..1d8a67e 100644
+--- a/timeInState.c
++++ b/timeInState.c
+@@ -51,12 +51,14 @@ DEFINE_BPF_MAP_GWO(pid_task_aggregation_map, HASH, pid_t, uint16_t, 1024, AID_SY
+ DEFINE_BPF_MAP_GRO(pid_time_in_state_map, PERCPU_HASH, aggregated_task_tis_key_t, tis_val_t, 1024,
+                    AID_SYSTEM)
+ 
++// ef60: sched/sched_switch record of a 32-bit (ILP32) kernel - prev_state is a kernel 'long',
++// 4 bytes, so next_comm starts at 36 and next_pid at 52 (a 64-bit kernel has 8 bytes, 40 and 56).
+ struct switch_args {
+     unsigned long long ignore;
+     char prev_comm[16];
+     int prev_pid;
+     int prev_prio;
+-    long long prev_state;
++    int prev_state;
+     char next_comm[16];
+     int next_pid;
+     int next_prio;
+@@ -254,18 +256,24 @@ DEFINE_BPF_PROG("tracepoint/power/cpu_frequency", AID_ROOT, AID_SYSTEM,
+     return ALLOW;
+ }
+ 
+-struct task_struct {
+-    pid_t pid;
+-} __attribute__((preserve_access_index));
++// ef60: the 32-bit msm8974 kernel cannot carry kernel BTF (CONFIG_DEBUG_INFO_BTF adds a 6.4 MB
++// .BTF section; the bootloader's fixed load addresses leave about 2 MB), so the raw_tp program
++// with BPF_CORE_READ(task_struct, pid) cannot be relocated and libbpf rejects the whole object
++// (-ESRCH). Use the regular tracepoint instead: its record layout is fixed by the event format.
++// Linux 6.10+ sched/sched_process_free: common header (8), __data_loc char[] comm (4), pid, prio.
++struct sched_process_free_args {
++    unsigned long long ignore;
++    unsigned int comm_data_loc;
++    int pid;
++    int prio;
++};
+ 
+-DEFINE_BPF_PROG("raw_tp/sched_process_free", AID_ROOT, AID_SYSTEM,
++DEFINE_BPF_PROG("tracepoint/sched/sched_process_free", AID_ROOT, AID_SYSTEM,
+                 tracepoint_sched_sched_process_free)
+-(struct bpf_raw_tracepoint_args* ctx) {
++(struct sched_process_free_args* args) {
+     const int ALLOW = 1;
+ 
+-    // TP_PROTO(struct task_struct *p)
+-    struct task_struct* p = (void*)ctx->args[0];
+-    int pid = BPF_CORE_READ(p, pid);
++    int pid = args->pid;
+     bool is_last = true;
+ 
+     // eBPF verifier does not currently allow loops.
