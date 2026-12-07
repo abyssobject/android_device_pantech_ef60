@@ -32,6 +32,9 @@ allow ef60_vibnode sysfs:file r_file_perms;
 allow ef60_vibnode input_device:dir r_dir_perms;
 allow ef60_vibnode input_device:chr_file { getattr setattr };
 allow ef60_vibnode self:global_capability_class_set { chown fowner };
+# chmod 0660 by a process outside the node's group (input) makes the kernel ask for CAP_FSETID
+# only to decide whether a set-gid bit may stay; 0660 has none, nothing is lost without it
+dontaudit ef60_vibnode self:global_capability_class_set fsetid;
 
 # ef60-gpu-gate.sh (post-fs-data): GPU (freedreno) or software rendering for this boot, with a
 # fallback after two GPU boots in a row that did not complete.

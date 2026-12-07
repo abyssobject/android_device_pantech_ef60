@@ -8,3 +8,7 @@ allow hal_nfc_default nfc_vendor_data_file:file create_file_perms;
 # vendor.nxp.nxpnfc@1.0::INxpNfc, registered by the same service
 type nxpnfc_hwservice, hwservice_manager_type;
 add_hwservice(hal_nfc_server, nxpnfc_hwservice)
+
+# The NXP HAL looks for the optional eSE service vendor.nxp.nxpese::INxpEse once per start;
+# this device has no eSE behind the PN547 and nothing registers it.
+dontaudit hal_nfc_default default_android_hwservice:hwservice_manager find;

@@ -1,0 +1,3 @@
+# com.android.nfc (platform app, domain nfc) loads the same NXP configuration as the HAL; the
+# parser also looks into /data/vendor/nfc (HAL state, nothing for the app there).
+dontaudit nfc nfc_vendor_data_file:dir search;
