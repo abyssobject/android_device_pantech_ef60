@@ -1,4 +1,8 @@
 AIDL GNSS HAL of the Android emulator (device/generic/goldfish/hals/gnss and
 hals/lib/debug/debug.h, Apache-2.0, from the LineageOS 23.2 tree), unmodified except
 GnssHwConn.{h,cpp}: the NMEA source is the modem's location engine (QMI LOC, service 16,
-over QRTR) instead of the emulator's qemud pipe.
+over QRTR) instead of the emulator's qemud pipe, and the assistance data goes to that engine
+(QmiLocInject.{h,cpp}, own QRTR client per call):
+- IGnssPsds::injectPsdsData: Qualcomm XTRA file (servers in the framework overlay,
+  config_gnssParameters) -> QMI LOC inject predicted orbits data, 1 KB parts.
+- IGnss::injectTime: network time -> QMI LOC inject UTC time.

@@ -17,6 +17,7 @@
 #include <aidl/android/hardware/gnss/IGnss.h>
 
 #include "GnssPsds.h"
+#include "QmiLocInject.h"
 
 namespace aidl {
 namespace android {
@@ -29,13 +30,17 @@ ndk::ScopedAStatus GnssPsds::setCallback(
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus GnssPsds::injectPsdsData(PsdsType /*psdsType*/,
+// EF60: the long-term PSDS file is Qualcomm XTRA (config_gnssParameters), handed to the modem's
+// location engine. The emulator HAL this comes from accepted and dropped the data.
+ndk::ScopedAStatus GnssPsds::injectPsdsData(PsdsType psdsType,
                                             const std::vector<uint8_t>& psdsData) {
-    if (psdsData.empty()) {
+    if (psdsData.empty() || psdsType != PsdsType::LONG_TERM) {
         return ndk::ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_INVALID_ARGUMENT);
-    } else {
-        return ndk::ScopedAStatus::ok();
     }
+    if (!qmiLocInjectXtra(psdsData)) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_GENERIC);
+    }
+    return ndk::ScopedAStatus::ok();
 }
 
 }  // namespace implementation

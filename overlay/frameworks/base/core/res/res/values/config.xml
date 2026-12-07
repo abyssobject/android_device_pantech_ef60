@@ -80,4 +80,13 @@
     <!-- First API level 19, but no fingerprintd store ever existed: give the vendor HAL
          /data/vendor_de/<user>/fpdata (patches/frameworks_base-0002). -->
     <bool name="config_fingerprintVendorDeStore">true</bool>
+
+    <!-- GNSS: Qualcomm XTRA (predicted orbits) for the MSM8974 modem's location engine, XTRA2
+         format, the servers of the msm8974 gps.conf. The GNSS HAL injects the file into the
+         modem (QMI LOC inject predicted orbits data). -->
+    <string-array name="config_gnssParameters" translatable="false">
+        <item>LONGTERM_PSDS_SERVER_1=https://xtrapath4.izatcloud.net/xtra2.bin</item>
+        <item>LONGTERM_PSDS_SERVER_2=https://xtrapath5.izatcloud.net/xtra2.bin</item>
+        <item>LONGTERM_PSDS_SERVER_3=https://xtrapath6.izatcloud.net/xtra2.bin</item>
+    </string-array>
 </resources>

@@ -30,6 +30,9 @@
 #include "GnssVisibilityControl.h"
 #include "Gnss.h"
 #include "MeasurementCorrectionsInterface.h"
+#include "QmiLocInject.h"
+
+#include <time.h>
 
 namespace aidl {
 namespace android {
@@ -184,9 +187,22 @@ ndk::ScopedAStatus Gnss::stop() {
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus Gnss::injectTime(int64_t /*timeMs*/,
-                                    int64_t /*timeReferenceMs*/,
-                                    int /*uncertaintyMs*/) {
+// EF60: network time for the modem's location engine (XTRA orbits are useless to an engine that
+// does not know the time; without a SIM it gets none from the network).
+ndk::ScopedAStatus Gnss::injectTime(int64_t timeMs,
+                                    int64_t timeReferenceMs,
+                                    int uncertaintyMs) {
+    if (timeMs <= 0 || uncertaintyMs < 0) {
+        return ndk::ScopedAStatus::fromExceptionCode(FAILURE(IGnss::ERROR_INVALID_ARGUMENT));
+    }
+    // timeMs was valid at elapsedRealtime() == timeReferenceMs
+    struct timespec ts;
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    const int64_t elapsedMs = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+    const int64_t nowUtcMs = timeMs + (elapsedMs - timeReferenceMs);
+    if (!qmiLocInjectUtcTime(nowUtcMs, uncertaintyMs)) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_GENERIC);
+    }
     return ndk::ScopedAStatus::ok();
 }
 

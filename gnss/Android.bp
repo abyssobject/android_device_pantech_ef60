@@ -23,6 +23,7 @@ cc_binary {
         "GnssPsds.cpp",
         "GnssVisibilityControl.cpp",
         "MeasurementCorrectionsInterface.cpp",
+        "QmiLocInject.cpp",
         "main.cpp",
     ],
     shared_libs: [
