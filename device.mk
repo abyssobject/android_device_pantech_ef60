@@ -189,7 +189,7 @@ PRODUCT_COPY_FILES += \
 
 # ---- Security: software KeyMint / Gatekeeper (no TrustZone apps on mainline) ----
 PRODUCT_PACKAGES += \
-    android.hardware.security.keymint-service.nonsecure \
+    android.hardware.security.keymint-service.ef60 \
     android.hardware.gatekeeper-service.ef60
 
 # ---- USB (configfs gadget, mainline ci_hdrc.0) ----

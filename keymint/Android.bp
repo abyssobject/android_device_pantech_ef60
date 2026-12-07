@@ -1,0 +1,49 @@
+// KeyMint of the ef60: the AOSP non-secure Rust KeyMint
+// (hardware/interfaces/security/keymint/aidl/default/main.rs) with one change: it does not
+// register IRemotelyProvisionedComponent.
+//
+// Why: when IRemotelyProvisionedComponent/default is declared, keystore2 asks rkpd for an
+// attestation key on every asymmetric app key generation. This device has no RKP server
+// (rkpd: "no default URL"), so each such call waited for rkpd to give up (keystore2 watchdog
+// "get_rkpd_attestation_key" > 6 s) before falling back to the factory attestation key.
+// Without the IRPC instance keystore2 uses the factory key directly
+// (system/security/keystore2/src/globals.rs get_remotely_provisioned_component_name).
+// IRemotelyProvisionedComponent is optional in the framework compatibility matrix.
+//
+// No TEE: the TA runs in-process (CDD 9.11 C-1-1 not met), as before.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+vintf_fragment {
+    name: "android.hardware.security.keymint-service.ef60.xml",
+    src: "android.hardware.security.keymint-service.ef60.xml",
+    vendor: true,
+}
+
+rust_binary {
+    name: "android.hardware.security.keymint-service.ef60",
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.security.keymint-service.ef60.rc"],
+    defaults: [
+        "keymint_use_latest_hal_aidl_rust",
+    ],
+    srcs: [
+        "main.rs",
+    ],
+    rustlibs: [
+        "libandroid_logger",
+        "libbinder_rs",
+        "liblog_rust",
+        "libkmr_hal",
+        "libkmr_hal_nonsecure",
+        "libkmr_ta_nonsecure",
+    ],
+    vintf_fragment_modules: [
+        "android.hardware.security.keymint-service.ef60.xml",
+        "android.hardware.security.sharedsecret-service.xml",
+        "android.hardware.security.secureclock-service.xml",
+    ],
+}

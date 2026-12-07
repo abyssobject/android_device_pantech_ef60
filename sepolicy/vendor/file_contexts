@@ -52,7 +52,7 @@
 
 # --- 2026-11-29 policy round 1 (from device-logs/avc_all-gpu76.txt, avc-detail.txt) ---
 # HAL services that were running in the init domain (executables had no label)
-/(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.nonsecure          u:object_r:hal_keymint_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.ef60               u:object_r:hal_keymint_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.gatekeeper@1\.0-service\.software             u:object_r:hal_gatekeeper_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.graphics\.allocator@4\.0-service\.minigbm_msm u:object_r:hal_graphics_allocator_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.composer\.hwc3-service\.drm                   u:object_r:hal_graphics_composer_default_exec:s0
