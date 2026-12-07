@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Mon, 7 Dec 2026 13:05:20 +0900
+Subject: [PATCH] libmemevents: oom/mark_victim record of a 32-bit kernel
+
+On the ef60 (ARM 32-bit) kernel the rss/vm/pgtables fields of oom/mark_victim are a 4-byte unsigned long: uid is at 32 and oom_score_adj at 40. The 64-bit layout read them from 48 and 64, past the end of the record, so the OOM kill events handed to ActivityManager carried a wrong uid and oom_score_adj.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I7e027cb3e9bc811389ccfb0db1df34cbc4d114f8
+---
+ libmemevents/include/memevents/bpf_types.h | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/libmemevents/include/memevents/bpf_types.h b/libmemevents/include/memevents/bpf_types.h
+index 9208b48..a3bfd60 100644
+--- a/libmemevents/include/memevents/bpf_types.h
++++ b/libmemevents/include/memevents/bpf_types.h
+@@ -111,17 +111,23 @@ struct mem_event_t {
+ 
+ /* Expected args for tracepoints */
+ 
++/*
++ * ef60: the record of a 32-bit (ILP32) kernel. The rss/vm/pgtables fields are a kernel
++ * 'unsigned long' (4 bytes there): pid 8, comm 12, total_vm 16, anon_rss 20, file_rss 24,
++ * shmem_rss 28, uid 32, pgtables 36, oom_score_adj 40. The 64-bit layout read uid and
++ * oom_score_adj from offsets 48 and 64, past the end of the record.
++ */
+ struct mark_victim_args {
+     uint64_t __ignore;
+     /* Actual fields start at offset 8 */
+     uint32_t pid;
+     uint32_t __data_loc_comm;
+-    uint64_t total_vm;
+-    uint64_t anon_rss;
+-    uint64_t file_rss;
+-    uint64_t shmem_rss;
++    uint32_t total_vm;
++    uint32_t anon_rss;
++    uint32_t file_rss;
++    uint32_t shmem_rss;
+     uint32_t uid;
+-    uint64_t pgtables;
++    uint32_t pgtables;
+     short oom_score_adj;
+ };
+ 
