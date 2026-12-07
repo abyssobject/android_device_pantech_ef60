@@ -6,6 +6,12 @@ on early-init
     # the SoC after 30 s instead of leaving the phone frozen until someone pulls the battery.
     start watchdogd
     mount debugfs debugfs /sys/kernel/debug mode=0755
+    # RT tasks (threaded IRQs, SurfaceFlinger, audio, binder RT) get their frequency from
+    # their utilization like every other task. The kernel default (1024) sends every RT wakeup
+    # to the top step: measured idle residency at 2265600 kHz 11-86 % with 92 % of the time in
+    # power collapse, hot idle CPUs and an early thermal cap at boot. 0: 0-2 % (12-08).
+    # The stock 3.4 kernel had no uclamp, RT work did not raise the clock either.
+    write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
 
 on init
     # Remote processor firmware: /vendor/firmware (symlinks into the stock modem partition,
