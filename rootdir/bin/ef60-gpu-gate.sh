@@ -17,7 +17,16 @@ if [ "$(getprop persist.vendor.ef60.gpu)" != "1" ]; then
 fi
 # One incomplete boot (battery pulled, user abort) does not prove the GPU is at
 # fault: fall back to softpipe only after two incomplete GPU boots in a row.
+# The marker holds the kernel build that made it, and only incomplete boots of
+# this same kernel count: on 2026-12-07 two RAM boots of an old test kernel that
+# could not bring this ROM up at all (nothing to do with the GPU) switched the
+# installed system to softpipe for good, and everything became slow.
 F=/data/vendor/ef60_gpu/fail
+K="$(uname -r) $(uname -v)"
+if [ -e "$M" ] && [ "$(cat "$M" 2>/dev/null)" != "$K" ]; then
+    echo "$(date) incomplete boot of another kernel ($(cat "$M" 2>/dev/null)) not counted" >> /data/vendor/ef60_gpu/fallback.log
+    rm -f "$M" "$F"
+fi
 if [ -e "$M" ]; then
     n=$(cat "$F" 2>/dev/null)
     n=$(( ${n:-0} + 1 ))
@@ -32,6 +41,6 @@ if [ -e "$M" ]; then
     echo "$n" > "$F"
     log -t ef60-gpu "previous GPU boot did not complete, trying the GPU once more"
 fi
-touch "$M"
+echo "$K" > "$M"
 setprop vendor.mesa.libgl.always.software false
 log -t ef60-gpu "GPU (freedreno) enabled for this boot"
