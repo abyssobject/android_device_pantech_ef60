@@ -35,8 +35,9 @@ BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 -
 # everything past byte 511 is dropped without a word. Until 2026-12-04 the line had grown to
 # ~560 bytes and lost "ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1" - the
 # CPUs ran at 960 MHz at most (status bar frames 32 ms). scripts/build_rom_zip.sh now refuses a
-# boot.img whose command line does not fit. "console=ttyMSM0,115200n8 androidboot.hardware=ef60"
-# come from the kernel itself (CONFIG_CMDLINE, CONFIG_CMDLINE_EXTEND) and are not repeated here.
+# boot.img whose command line does not fit. "androidboot.hardware=ef60" comes from the kernel
+# itself (CONFIG_CMDLINE, CONFIG_CMDLINE_EXTEND) and is not repeated here. No console=: the UART
+# is not connected on retail units and the kernel has no serial console (kernel 2502421df).
 BOARD_KERNEL_CMDLINE := androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
 # (firmware_class.path: set by init.ef60.rc "on init"; /vendor is not mounted before that anyway)
