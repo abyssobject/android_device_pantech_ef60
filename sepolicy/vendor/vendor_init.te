@@ -1,0 +1,2 @@
+# init.ef60.rc (early-init): /proc/sys/kernel/sched_util_clamp_min_rt_default 0
+allow vendor_init proc_sched:file w_file_perms;
