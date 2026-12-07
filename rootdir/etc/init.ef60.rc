@@ -28,6 +28,43 @@ on init
     write /proc/sys/vm/page-cluster 0
     write /proc/sys/vm/swappiness 100
 
+    # Stall recorder. Several times (12-07, 12-08) one CPU stopped taking timer and IPI interrupts
+    # within a second of a Venus session start; the RCU stall panic restarts the phone, but a CPU
+    # that answers no backtrace IPI leaves nothing about where it stopped, and 162 decode runs
+    # with diagnostics did not reproduce it. Two small ftrace instances of their own (the global
+    # buffer belongs to atrace/Perfetto) are dumped into the kernel log by the panic and end up
+    # in pstore (console-ramoops): the buffer of the stopped CPU stays as it was at the stop.
+    #  ef60fast: what each CPU did last (context switch, interrupt, IPI, idle state)
+    #  ef60slow: what the others were doing around it (runtime PM, clocks, regulators, cpufreq)
+    # Measured 12-08: ~800 events/s idle on ef60fast, ~7/s on ef60slow. Read with
+    # scripts/dev/ftrace_dump_cpus.sh. Remove once the stall is found.
+    mkdir /sys/kernel/tracing/instances/ef60fast 0755 root root
+    write /sys/kernel/tracing/instances/ef60fast/buffer_size_kb 16
+    write /sys/kernel/tracing/instances/ef60fast/events/sched/sched_switch/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/irq/irq_handler_entry/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/irq/irq_handler_exit/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_raise/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_entry/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_exit/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/events/power/cpu_idle/enable 1
+    write /sys/kernel/tracing/instances/ef60fast/tracing_on 1
+    mkdir /sys/kernel/tracing/instances/ef60slow 0755 root root
+    write /sys/kernel/tracing/instances/ef60slow/buffer_size_kb 24
+    write /sys/kernel/tracing/instances/ef60slow/events/rpm/rpm_suspend/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/rpm/rpm_resume/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_enable/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_disable/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_set_rate/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_enable/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_disable/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_set_voltage/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/power/cpu_frequency/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/cpuhp/cpuhp_enter/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/events/thermal/cdev_update/enable 1
+    write /sys/kernel/tracing/instances/ef60slow/tracing_on 1
+    # only these two, the more important one last (the tail of the log survives in pstore)
+    write /proc/sys/kernel/ftrace_dump_on_oops ef60slow,ef60fast
+
 on fs
     mount_all /vendor/etc/fstab.ef60 --early
     # /mnt/vendor/persist is mounted read-only with a context= option (see fstab): no restorecon.
