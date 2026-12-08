@@ -25,8 +25,6 @@ type ef60_proc_swappiness, fs_type, proc_type;
 # /proc/sys/kernel/ftrace_dump_on_oops: init.ef60.rc names the stall recorder instances the
 # kernel dumps on a panic (nothing in the platform reads or writes the file)
 type ef60_proc_ftrace_dump, fs_type, proc_type;
-# /sys/kernel/tracing/kprobe_events: the stall recorder defines its entry/return probes there
-type ef60_tracefs_kprobe_events, fs_type, debugfs_type;
 
 # smb347 driver attribute ef60_charge_mode (charging state, written by ef60-chargerd)
 type ef60_sysfs_charge_mode, fs_type, sysfs_type;

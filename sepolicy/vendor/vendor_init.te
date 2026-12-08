@@ -7,6 +7,3 @@ allow vendor_init debugfs_tracing_instances:dir create_dir_perms;
 # open succeeds without it, but every "events/*/enable" write logs one denial (18 at boot, p164)
 allow vendor_init debugfs_tracing_instances:file { w_file_perms create };
 allow vendor_init ef60_proc_ftrace_dump:file w_file_perms;
-# the recorder's kprobe events (SCM call, venus power path); only this one tracefs file, not the
-# whole debugfs_tracing_debug class
-allow vendor_init ef60_tracefs_kprobe_events:file w_file_perms;

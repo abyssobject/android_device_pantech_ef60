@@ -38,7 +38,6 @@ genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/block/
 genfscon proc /sys/kernel/firmware_config u:object_r:ef60_proc_firmware_config:s0
 genfscon proc /sys/vm/swappiness u:object_r:ef60_proc_swappiness:s0
 genfscon proc /sys/kernel/ftrace_dump_on_oops u:object_r:ef60_proc_ftrace_dump:s0
-genfscon tracefs /kprobe_events u:object_r:ef60_tracefs_kprobe_events:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode u:object_r:ef60_sysfs_charge_mode:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_start_threshold u:object_r:ef60_sysfs_charge_limit:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold u:object_r:ef60_sysfs_charge_limit:s0
