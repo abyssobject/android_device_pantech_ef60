@@ -41,7 +41,7 @@ using ::android::AidlMessageQueue;
 using ndk::ScopedAStatus;
 
 static const char kTapToWakeNode[] =
-        "/sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/power/wakeup";
+        "/sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture";
 
 const std::vector<Boost> BOOST_RANGE{ndk::enum_range<Boost>().begin(),
                                      ndk::enum_range<Boost>().end()};
@@ -55,10 +55,11 @@ constexpr size_t enum_size() {
 ScopedAStatus Power::setMode(Mode type, bool enabled) {
     LOG(VERBOSE) << "Power setMode: " << static_cast<int32_t>(type) << " to: " << enabled;
     if (type == Mode::DOUBLE_TAP_TO_WAKE) {
-        // Settings > Display > Tap to wake. The touchscreen's power/wakeup: enabled = with the
+        // Settings > Display > Tap to wake. The touchscreen's wake_gesture (its wakeup setting,
+        // applied at once, also with the panel off): 1 = with the
         // panel off the controller stays in its slow idle scan and its driver turns a double
-        // tap into KEY_WAKEUP; disabled = deep sleep with the panel off.
-        if (!::android::base::WriteStringToFile(enabled ? "enabled" : "disabled",
+        // tap into KEY_WAKEUP; 0 = deep sleep with the panel off.
+        if (!::android::base::WriteStringToFile(enabled ? "1" : "0",
                                                 kTapToWakeNode)) {
             PLOG(ERROR) << "Tap to wake: cannot write " << kTapToWakeNode;
         } else {

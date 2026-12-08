@@ -4,7 +4,7 @@
 //
 
 // Power HAL of the ef60: the AOSP example implementation (hardware/interfaces/power/aidl/default)
-// plus Mode::DOUBLE_TAP_TO_WAKE, which it writes to the maXTouch touchscreen's power/wakeup.
+// plus Mode::DOUBLE_TAP_TO_WAKE, which it writes to the maXTouch touchscreen's wake_gesture.
 cc_binary {
     name: "android.hardware.power-service.ef60",
     defaults: ["android.hardware.power-ndk_shared"],

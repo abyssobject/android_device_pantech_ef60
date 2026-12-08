@@ -1,5 +1,5 @@
 # Power HAL (android.hardware.power-service.ef60): Mode::DOUBLE_TAP_TO_WAKE is the touchscreen's
-# power/wakeup attribute. Nothing else of the touchscreen is writable to it.
+# wake_gesture attribute. Nothing else of the touchscreen is writable to it.
 allow hal_power_default ef60_sysfs_tap_to_wake:file rw_file_perms;
 allow hal_power_default sysfs:dir search;
 allow vendor_init ef60_sysfs_tap_to_wake:file { getattr setattr };

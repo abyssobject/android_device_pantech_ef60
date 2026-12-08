@@ -112,9 +112,9 @@ on boot
     chown system system /sys/devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold
     chmod 0664 /sys/devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold
 
-    # Tap to wake: the touchscreen's power/wakeup, written by the power HAL (group system)
-    chown system system /sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/power/wakeup
-    chmod 0664 /sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/power/wakeup
+    # Tap to wake: the touchscreen's wake_gesture, written by the power HAL (group system)
+    chown system system /sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture
+    chmod 0664 /sys/devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture
 
     # Touch/LED/backlight permissions
     chown system system /sys/class/backlight/fd922800.dsi.0/brightness
