@@ -62,8 +62,19 @@ on init
     write /sys/kernel/tracing/instances/ef60slow/events/cpuhp/cpuhp_enter/enable 1
     write /sys/kernel/tracing/instances/ef60slow/events/thermal/cdev_update/enable 1
     write /sys/kernel/tracing/instances/ef60slow/tracing_on 1
-    # only these two, the more important one last (the tail of the log survives in pstore)
-    write /proc/sys/kernel/ftrace_dump_on_oops ef60slow,ef60fast
+    #  ef60venus: the steps of the venus power path that touch the hardware (runtime suspend /
+    #  resume, TZ suspend / resume, AXI halt, interrupt handler), every firmware command with the
+    #  power state it was sent in, and the legacy SCM calls (kernel: include/trace/events/ef60.h).
+    #  All four saved stalls stopped a CPU while it was running, at a session start after the 2 s
+    #  autosuspend; the last of these events in the stopped CPU's buffer names the step.
+    #  The SCM filter drops the cpuidle power collapse call (svc 1 cmd 2, tens per second).
+    mkdir /sys/kernel/tracing/instances/ef60venus 0755 root root
+    write /sys/kernel/tracing/instances/ef60venus/buffer_size_kb 8
+    write /sys/kernel/tracing/instances/ef60venus/events/ef60/ef60_scm/filter "svc != 1 || cmd != 2"
+    write /sys/kernel/tracing/instances/ef60venus/events/ef60/enable 1
+    write /sys/kernel/tracing/instances/ef60venus/tracing_on 1
+    # only these three, the more important ones last (the tail of the log survives in pstore)
+    write /proc/sys/kernel/ftrace_dump_on_oops ef60slow,ef60venus,ef60fast
 
 on fs
     mount_all /vendor/etc/fstab.ef60 --early
