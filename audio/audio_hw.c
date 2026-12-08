@@ -923,6 +923,18 @@ static void stereo_spk_process(struct stereo_spk_dsp *d, const int16_t *in, int1
     d->ly2 = ly2;
 }
 
+/* The plain (mono) loudspeaker route: both channels carry (left + right) / 2. A mono source
+ * (left == right) comes out unchanged; the sum of two int16 halves cannot overflow. */
+static void mono_spk_mix(const int16_t *in, int16_t *out, size_t frames)
+{
+    for (size_t i = 0; i < frames; i++) {
+        const int16_t m = (int16_t)(((int32_t)in[2 * i] + in[2 * i + 1]) >> 1);
+
+        out[2 * i] = m;
+        out[2 * i + 1] = m;
+    }
+}
+
 /* adev->lock and out->lock held */
 static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_out *out)
 {
@@ -1187,6 +1199,22 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
                 const size_t n = left < OUT_PERIOD_SIZE ? left : OUT_PERIOD_SIZE;
 
                 stereo_spk_process(&out->spk_dsp, src, out->spk_buf, n);
+                ret = pcm_write(out->pcm, out->spk_buf, n * OUT_CHANNELS * sizeof(int16_t));
+                src += n * OUT_CHANNELS;
+                left -= n;
+            }
+        } else if (out->active_route == OUT_ROUTE_SPEAKER) {
+            /* The loudspeaker is fed from one SLIMbus slot (SLIM RX1) while the stream and the
+             * back end are stereo; the vendor kernel made the back end mono there so that the
+             * DSP mixed left and right. Here the mix is done before the write, in both
+             * channels: the loudspeaker plays (L + R) / 2 whichever channel reaches the slot. */
+            const int16_t *src = (const int16_t *)buffer;
+            size_t left = frames;
+
+            while (left > 0 && ret == 0) {
+                const size_t n = left < OUT_PERIOD_SIZE ? left : OUT_PERIOD_SIZE;
+
+                mono_spk_mix(src, out->spk_buf, n);
                 ret = pcm_write(out->pcm, out->spk_buf, n * OUT_CHANNELS * sizeof(int16_t));
                 src += n * OUT_CHANNELS;
                 left -= n;
