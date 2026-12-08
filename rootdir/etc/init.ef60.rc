@@ -61,34 +61,6 @@ on init
     write /sys/kernel/tracing/instances/ef60slow/events/power/cpu_frequency/enable 1
     write /sys/kernel/tracing/instances/ef60slow/events/cpuhp/cpuhp_enter/enable 1
     write /sys/kernel/tracing/instances/ef60slow/events/thermal/cdev_update/enable 1
-    # 12-08: all four saved stalls show the CPU stopped while running (RCU idle=.../1/0x40000000),
-    # during venus activity, taking no interrupt afterwards - what a call into the secure world
-    # that does not return, or a register access that never completes, looks like. Entry and return
-    # of the SCM call and of the venus power / session start path: an entry without its return in
-    # the stopped CPU's buffer names the place.
-    # (init expands \n only outside quotes: one quoted definition per line)
-    write /sys/kernel/tracing/kprobe_events \
-        "p:ef60/scm_in scm_legacy_call"\n\
-        "r:ef60/scm_ret scm_legacy_call ret=$$retval"\n\
-        "p:ef60/vrpm_res_in venus_runtime_resume"\n\
-        "r:ef60/vrpm_res_ret venus_runtime_resume ret=$$retval"\n\
-        "p:ef60/vrpm_sus_in venus_runtime_suspend"\n\
-        "r:ef60/vrpm_sus_ret venus_runtime_suspend ret=$$retval"\n\
-        "p:ef60/vboot_in venus_boot"\n\
-        "r:ef60/vboot_ret venus_boot ret=$$retval"\n\
-        "p:ef60/vshut_in venus_shutdown"\n\
-        "r:ef60/vshut_ret venus_shutdown"\n\
-        "p:ef60/vstart_in vdec_start_streaming"\n\
-        "r:ef60/vstart_ret vdec_start_streaming ret=$$retval"\n\
-        "p:ef60/hload_in hfi_session_load_res"\n\
-        "r:ef60/hload_ret hfi_session_load_res ret=$$retval"\n\
-        "p:ef60/hstart_in hfi_session_start"\n\
-        "r:ef60/hstart_ret hfi_session_start ret=$$retval"\n\
-        "p:ef60/ocm_in ocmem_allocate"\n\
-        "r:ef60/ocm_ret ocmem_allocate"\n\
-        "p:ef60/ocmf_in ocmem_free"\n\
-        "r:ef60/ocmf_ret ocmem_free"\n
-    write /sys/kernel/tracing/instances/ef60slow/events/ef60/enable 1
     write /sys/kernel/tracing/instances/ef60slow/tracing_on 1
     # only these two, the more important one last (the tail of the log survives in pstore)
     write /proc/sys/kernel/ftrace_dump_on_oops ef60slow,ef60fast
