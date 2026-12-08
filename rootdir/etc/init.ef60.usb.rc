@@ -1,6 +1,6 @@
 # USB gadget (configfs) for the mainline chipidea controller ci_hdrc.0
 on early-boot
-    mount configfs none /config
+    # /config is already mounted here: the platform init.rc mounts configfs in "on init".
     mkdir /config/usb_gadget/g1 0770 shell shell
     write /config/usb_gadget/g1/idVendor 0x18d1
     # 0x0224 (was 0x0223): Windows remembers per VID/PID/bcdDevice whether a device answered
