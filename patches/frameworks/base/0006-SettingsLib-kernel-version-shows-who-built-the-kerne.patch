@@ -1,0 +1,71 @@
+From 040187883decfb83b3122e6312a0e3e1951468a9 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 9 Dec 2026 00:35:40 +0900
+Subject: [PATCH] SettingsLib: kernel version shows who built the kernel
+
+About phone > Kernel version is made from uname(), which has the release
+and the "#N date" version but not the builder. /proc/version has it
+("Linux version R (user@host) (toolchain) #N ..."), and system_app is
+allowed to read that file. Put it on its own line between the release
+and the build number; without it the text is what it was.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: Ib7fa099951c01cdf3cbefe53258c8c32a090c322
+---
+ .../android/settingslib/DeviceInfoUtils.java  | 33 ++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/DeviceInfoUtils.java b/packages/SettingsLib/src/com/android/settingslib/DeviceInfoUtils.java
+index c634216c2..74c075d7b 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/DeviceInfoUtils.java
++++ b/packages/SettingsLib/src/com/android/settingslib/DeviceInfoUtils.java
+@@ -52,6 +52,7 @@ public class DeviceInfoUtils {
+     private static final String TAG = "DeviceInfoUtils";
+ 
+     private static final String FILENAME_MSV = "/sys/board_properties/soc/msv";
++    private static final String FILENAME_PROC_VERSION = "/proc/version";
+ 
+     /**
+      * Reads a line from the specified file.
+@@ -69,7 +70,37 @@ public class DeviceInfoUtils {
+     }
+ 
+     public static String getFormattedKernelVersion(Context context) {
+-            return formatKernelVersion(context, Os.uname());
++        final String formatted = formatKernelVersion(context, Os.uname());
++        final String builder = readKernelBuilder();
++        final int eol = formatted.indexOf('\n');
++        if (builder == null || eol < 0) {
++            return formatted;
++        }
++        // Example output:
++        // 4.9.29-g958411d
++        // user@host
++        // #1 Wed Jun 7 00:06:03 CST 2017
++        return formatted.substring(0, eol + 1) + builder + formatted.substring(eol);
++    }
++
++    /**
++     * The "user@host" that built the running kernel. uname() does not carry it, only
++     * /proc/version does: "Linux version 4.9.29-g958411d (user@host) (toolchain) #1 ...".
++     * @return null if the file can't be read or has no builder field
++     */
++    private static String readKernelBuilder() {
++        try {
++            final String line = readLine(FILENAME_PROC_VERSION);
++            if (line == null) {
++                return null;
++            }
++            final Matcher m = Pattern.compile("^Linux version \\S+ \\((\\S+?@\\S+?)\\) ")
++                    .matcher(line);
++            return m.find() ? m.group(1) : null;
++        } catch (IOException | SecurityException e) {
++            Log.w(TAG, "No kernel builder from " + FILENAME_PROC_VERSION, e);
++            return null;
++        }
+     }
+ 
+     @VisibleForTesting
+-- 
+2.34.1
+
