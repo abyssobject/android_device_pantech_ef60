@@ -303,7 +303,7 @@ enum out_route {
  * left channel above the corner stays off the loudspeaker: -31 dB at 3 kHz) is added to the
  * right channel on the loudspeaker, saturated. */
 #define STEREO_SPK_HPF_HZ    500.0
-#define STEREO_SPK_EAR_GAIN  0.5f
+#define STEREO_SPK_EAR_GAIN  0.71f   /* -3 dB (was -6 dB: too quiet next to the loudspeaker) */
 
 struct stereo_spk_dsp {
     float b0, b1, b2, a1, a2;      /* high pass biquad, direct form 1 */
