@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Tue, 8 Dec 2026 09:00:20 +0900
+Subject: [PATCH] NfcService: stop polling on screen off for NCI 1.0 on every
+ path
+
+An NCI 1.0 controller has no CON_DISCOVERY_PARAM and no power sub state,
+so nfcManager_doSetScreenState() returns early for it and the discovery
+configuration is the only thing that stops tag polling when the screen
+goes off. applyScreenState() takes care of that with ApplyRoutingTask,
+but the keyguard locked listener (and the postponed update after NFC
+charging) post MSG_APPLY_SCREEN_STATE directly. The handler then sets
+mScreenState and only re-applies the routing for ON_UNLOCKED, and the
+applyScreenState() that follows from the screen-off broadcast sees an
+unchanged state and does nothing.
+
+Seen on a PN547 (NCI 1.0): power key -> onKeyguardLockedStateChanged
+-> MSG_APPLY_SCREEN_STATE OFF_UNLOCKED, no applyRouting, the controller
+kept polling with the screen off. 3 s later the system entered suspend
+and the controller reset itself (CORE_RESET_NTF 60 00 06 A0 00 C7 D4 00
+00), which makes the NXP HAL abort and takes the NFC service down with
+it. When the same transition came through applyScreenState() the
+discovery was restarted with tech_mask 00 as intended.
+
+Re-apply the routing in the handler whenever the controller is older
+than NCI 2.0; when the discovery parameters did not change this is a
+no-op.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I40c0c3a850297cbb0317b98335f4b7fdd9c1e183
+---
+ NfcNci/src/com/android/nfc/NfcService.java | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/NfcNci/src/com/android/nfc/NfcService.java b/NfcNci/src/com/android/nfc/NfcService.java
+index a9cf687..a31b9fe 100644
+--- a/NfcNci/src/com/android/nfc/NfcService.java
++++ b/NfcNci/src/com/android/nfc/NfcService.java
+@@ -5587,8 +5587,16 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+                                 screen_state_mask |= ScreenStateHelper.SCREEN_POLLING_TAG_MASK;
+                             }
+                         }
++                        // An NCI 1.0 controller has no CON_DISCOVERY_PARAM / power sub state:
++                        // doSetScreenState() below does nothing for it, so the discovery
++                        // configuration is the only way to stop polling when the screen
++                        // goes off. applyScreenState() does that through ApplyRoutingTask,
++                        // but the keyguard and device lock listeners post this message
++                        // directly and it updates mScreenState, which makes the following
++                        // applyScreenState() a no-op and leaves the controller polling.
+                         if (mNfcUnlockManager.isLockscreenPollingEnabled()
+-                                || mScreenState == ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED) {
++                                || mScreenState == ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED
++                                || nci_version < NCI_VERSION_2_0) {
+                             applyRouting(false);
+                         }
+                         mDeviceHost.doSetScreenState(screen_state_mask, mIsWlcEnabled);
