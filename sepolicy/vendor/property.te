@@ -17,3 +17,6 @@ get_prop(hal_usb_gadget_default, vendor_ef60_usb_prop)
 
 # wifi.interface / wifi.direct.interface
 get_prop(system_server, wifi_hal_prop)
+
+# Stereo speaker (Settings > Sound): the state the primary audio HAL keeps over restarts.
+vendor_internal_prop(vendor_ef60_audio_prop)

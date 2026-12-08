@@ -172,7 +172,8 @@ PRODUCT_PACKAGES += \
 # Dynamic vibration: the audio HAL (audio/dynvib.c) turns the bass of media into vibration; this
 # app tells it when media is playing and at which level, and adds its page to Settings > Sound.
 PRODUCT_PACKAGES += \
-    Ef60DynamicVibration
+    Ef60DynamicVibration \
+    Ef60StereoSpeaker
 
 # ---- Sensors (accelerometer, gyroscope, magnetometer, proximity, light behind the ADSP):
 #      registry service for the ADSP (sensors/regd) + AIDL HAL talking QMI over QRTR (sensors/hal) ----

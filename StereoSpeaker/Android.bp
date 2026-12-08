@@ -1,0 +1,19 @@
+// Stereo speaker for the ef60: the switch in Settings > Sound. It only tells the primary audio HAL
+// (audio/audio_hw.c, "ef60_stereo_speaker"), which plays media on the receiver and the loudspeaker
+// together and keeps the state.
+android_app {
+    name: "Ef60StereoSpeaker",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: true,
+        shrink: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}

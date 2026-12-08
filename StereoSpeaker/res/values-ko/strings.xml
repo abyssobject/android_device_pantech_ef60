@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stereo_speaker_title">스테레오 스피커</string>
+    <string name="stereo_speaker_summary">수화부와 스피커로 미디어를 함께 재생합니다</string>
+    <string name="stereo_speaker_error">스테레오 스피커 설정을 바꾸지 못했습니다</string>
+</resources>

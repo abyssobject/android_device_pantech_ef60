@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Sound: switch that plays media on the earpiece and the speaker together -->
+    <string name="stereo_speaker_title">Stereo speaker</string>
+    <string name="stereo_speaker_summary">Play media through the earpiece and the speaker together</string>
+    <string name="stereo_speaker_error">Couldn\'t change the stereo speaker setting</string>
+</resources>

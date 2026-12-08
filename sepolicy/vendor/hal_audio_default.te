@@ -5,3 +5,6 @@
 # root:input 0660 and audioserver is not in the input group.
 allow hal_audio_default input_device:dir r_dir_perms;
 allow hal_audio_default input_device:chr_file rw_file_perms;
+
+# Stereo speaker: the HAL keeps the switch in persist.vendor.ef60.audio.stereo_spk.
+set_prop(hal_audio_default, vendor_ef60_audio_prop)

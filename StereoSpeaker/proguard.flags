@@ -1,0 +1,1 @@
+-keep class org.lineageos.ef60.stereospeaker.StereoSpeakerProvider { *; }

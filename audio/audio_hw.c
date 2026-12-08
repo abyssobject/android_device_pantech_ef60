@@ -43,6 +43,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -172,6 +173,34 @@ static const struct route_ctl speaker_leg_off[] = {
     { "RX7 MIX1 INP1", "ZERO", 0 },
 };
 
+/* Stereo speaker (Settings > Sound, off by default): the phone has one loudspeaker (WCD9320
+ * class D, RX7) and the call receiver (EAR PA, RX1). Left goes to the receiver, right to the
+ * loudspeaker: slim RX1 (PCM channel 0) -> RX1 -> EAR, slim RX2 (PCM channel 1) -> RX7 -> SPK.
+ * Two slim channels as on the headphone route; the codec gains are those of the two single
+ * routes (the receiver's is the one a call uses). What protects the receiver is done on the
+ * samples, see stereo_spk_process(). */
+static const struct route_ctl stereo_speaker_on[] = {
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 1 },
+    { "SLIM RX1 MUX", "AIF1_PB", 0 },
+    { "SLIM RX2 MUX", "AIF1_PB", 0 },
+    { "RX1 MIX1 INP1", "RX1", 0 },
+    { "CLASS_H_DSM MUX", "DSM_HPHL_RX1", 0 },
+    { "DAC1 Switch", NULL, 1 },
+    { "RX1 Digital Volume", NULL, 84 },
+    { "RX7 MIX1 INP1", "RX2", 0 },
+    { "RX7 Digital Volume", NULL, 84 },
+    { "SPK DRV Volume", NULL, 8 },
+};
+
+static const struct route_ctl stereo_speaker_off[] = {
+    { "RX7 MIX1 INP1", "ZERO", 0 },
+    { "RX1 MIX1 INP1", "ZERO", 0 },
+    { "DAC1 Switch", NULL, 0 },
+    { "SLIM RX1 MUX", "ZERO", 0 },
+    { "SLIM RX2 MUX", "ZERO", 0 },
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
+};
+
 /* Handset (main) microphone: ADC3 -> DEC4 -> SLIM TX7/TX8 -> MultiMedia2. */
 static const struct route_ctl mic_on[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 1 },
@@ -259,6 +288,28 @@ enum out_route {
     OUT_ROUTE_HEADPHONES,
     OUT_ROUTE_SPEAKER_AND_HEADPHONES,
     OUT_ROUTE_BT_SCO,
+    OUT_ROUTE_STEREO_SPEAKER,      /* never requested: what the speaker route becomes */
+};
+
+/* Stereo speaker: "ef60_stereo_speaker=1|0" (Settings > Sound), kept in a property so that it
+ * survives a restart of the audio server and a reboot. */
+#define PARAM_STEREO_SPK "ef60_stereo_speaker"
+#define PROP_STEREO_SPK  "persist.vendor.ef60.audio.stereo_spk"
+
+/* The receiver is a small driver made for speech: it gets the left channel above 500 Hz only
+ * (2nd order Butterworth high pass - bass moves its diaphragm the most and it cannot reproduce
+ * it anyway) and 6 dB below what a call or the earpiece route sends it at the same codec gain.
+ * The bass of the left channel is not dropped: its low pass (same corner and order, so the
+ * left channel above the corner stays off the loudspeaker: -31 dB at 3 kHz) is added to the
+ * right channel on the loudspeaker, saturated. */
+#define STEREO_SPK_HPF_HZ    500.0
+#define STEREO_SPK_EAR_GAIN  0.5f
+
+struct stereo_spk_dsp {
+    float b0, b1, b2, a1, a2;      /* high pass biquad, direct form 1 */
+    float lb0, lb1, lb2;           /* low pass biquad: same poles */
+    float x1, x2, y1, y2;          /* input (shared), high pass output */
+    float ly1, ly2;                /* low pass output */
 };
 
 enum in_mic {
@@ -285,6 +336,7 @@ struct ef60_audio_device {
     struct ef60_stream_out *out;   /* the (single) primary output, or NULL */
     struct ef60_stream_in *in;     /* the (single) primary input, or NULL */
     audio_mode_t mode;
+    bool stereo_spk;               /* the Settings switch */
     bool mic_mute;
     audio_patch_handle_t next_patch_handle;
     audio_patch_handle_t out_patch; /* patch currently routing the output */
@@ -313,6 +365,8 @@ struct ef60_stream_out {
     uint64_t frames_written;
     uint64_t last_position;        /* keeps presentation position monotonic */
     unsigned int error_count;
+    struct stereo_spk_dsp spk_dsp; /* stereo speaker route: filter state */
+    int16_t spk_buf[OUT_PERIOD_SIZE * OUT_CHANNELS]; /* and the processed samples */
 };
 
 struct ef60_stream_in {
@@ -497,6 +551,8 @@ static const char *route_name(enum out_route route)
         return "headphones";
     case OUT_ROUTE_SPEAKER_AND_HEADPHONES:
         return "speaker+headphones";
+    case OUT_ROUTE_STEREO_SPEAKER:
+        return "stereo speaker (earpiece+speaker)";
     case OUT_ROUTE_SPEAKER:
     default:
         return "speaker";
@@ -544,6 +600,12 @@ static void out_route_apply(struct mixer *mixer, enum out_route route, bool on)
             mixer_apply_route(mixer, speaker_leg_off, ARRAY_LEN(speaker_leg_off));
             mixer_apply_route(mixer, headphones_off, ARRAY_LEN(headphones_off));
         }
+        break;
+    case OUT_ROUTE_STEREO_SPEAKER:
+        if (on)
+            mixer_apply_route(mixer, stereo_speaker_on, ARRAY_LEN(stereo_speaker_on));
+        else
+            mixer_apply_route(mixer, stereo_speaker_off, ARRAY_LEN(stereo_speaker_off));
         break;
     case OUT_ROUTE_SPEAKER:
     default:
@@ -784,6 +846,83 @@ static void voice_select(struct ef60_audio_device *adev, enum out_route route, e
 /* Output start / standby                                              */
 /* ------------------------------------------------------------------ */
 
+/* The route the mixer gets for a requested one (adev->lock held). The stereo speaker replaces
+ * the speaker route for media only: a call, a ringtone and VoIP keep the receiver and the
+ * loudspeaker to themselves, as before. */
+static enum out_route out_effective_route(const struct ef60_audio_device *adev,
+                                          enum out_route route)
+{
+    if (route == OUT_ROUTE_SPEAKER && adev->stereo_spk &&
+        adev->mode == AUDIO_MODE_NORMAL && !adev->voice_active)
+        return OUT_ROUTE_STEREO_SPEAKER;
+    return route;
+}
+
+static void stereo_spk_init(struct stereo_spk_dsp *d)
+{
+    const double w0 = 2.0 * M_PI * STEREO_SPK_HPF_HZ / OUT_SAMPLE_RATE;
+    const double c = cos(w0);
+    const double alpha = sin(w0) / (2.0 * M_SQRT1_2);   /* Q = 1/sqrt(2): Butterworth */
+    const double a0 = 1.0 + alpha;
+
+    d->b0 = (float)((1.0 + c) / 2.0 / a0);
+    d->b1 = (float)(-(1.0 + c) / a0);
+    d->b2 = d->b0;
+    d->a1 = (float)(-2.0 * c / a0);
+    d->a2 = (float)((1.0 - alpha) / a0);
+    d->lb0 = (float)((1.0 - c) / 2.0 / a0);
+    d->lb1 = (float)((1.0 - c) / a0);
+    d->lb2 = d->lb0;
+    d->x1 = d->x2 = d->y1 = d->y2 = d->ly1 = d->ly2 = 0.0f;
+}
+
+static inline int16_t sat16(float v)
+{
+    if (v > 32767.0f)
+        return 32767;
+    if (v < -32768.0f)
+        return -32768;
+    return (int16_t)lrintf(v);
+}
+
+/* in: interleaved left/right. out: channel 0 = receiver, channel 1 = loudspeaker. */
+static void stereo_spk_process(struct stereo_spk_dsp *d, const int16_t *in, int16_t *out,
+                               size_t frames)
+{
+    float x1 = d->x1, x2 = d->x2, y1 = d->y1, y2 = d->y2, ly1 = d->ly1, ly2 = d->ly2;
+
+    for (size_t i = 0; i < frames; i++) {
+        const float l = in[2 * i];
+        const float r = in[2 * i + 1];
+        const float hp = d->b0 * l + d->b1 * x1 + d->b2 * x2 - d->a1 * y1 - d->a2 * y2;
+        const float lp = d->lb0 * l + d->lb1 * x1 + d->lb2 * x2 - d->a1 * ly1 - d->a2 * ly2;
+
+        x2 = x1;
+        x1 = l;
+        y2 = y1;
+        y1 = hp;
+        ly2 = ly1;
+        ly1 = lp;
+        out[2 * i] = sat16(hp * STEREO_SPK_EAR_GAIN);
+        out[2 * i + 1] = sat16(r + lp);
+    }
+    /* no denormals left in the state when the input goes silent */
+    if (fabsf(y1) < 1e-20f)
+        y1 = 0.0f;
+    if (fabsf(y2) < 1e-20f)
+        y2 = 0.0f;
+    if (fabsf(ly1) < 1e-20f)
+        ly1 = 0.0f;
+    if (fabsf(ly2) < 1e-20f)
+        ly2 = 0.0f;
+    d->x1 = x1;
+    d->x2 = x2;
+    d->y1 = y1;
+    d->y2 = y2;
+    d->ly1 = ly1;
+    d->ly2 = ly2;
+}
+
 /* adev->lock and out->lock held */
 static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_out *out)
 {
@@ -824,7 +963,9 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
     out->route_active = true;
 
     /* The route must be in place before the PCM is opened. */
-    out->active_route = out->route;
+    out->active_route = out_effective_route(adev, out->route);
+    if (out->active_route == OUT_ROUTE_STEREO_SPEAKER)
+        stereo_spk_init(&out->spk_dsp);
     out_route_apply(mixer, out->active_route, true);
 
     out->pcm = pcm_open(adev->card, adev->pcm_device, PCM_OUT | PCM_MONOTONIC, &config);
@@ -859,11 +1000,28 @@ static void out_select_route(struct ef60_stream_out *out, audio_devices_t device
               route_name(out->route), route_name(route));
         out->device = device;
         out->route = route;
-        if (out->route_active && route != out->active_route)
+        if (out->route_active && out_effective_route(adev, route) != out->active_route)
             out_do_standby(adev, out);
     }
     pthread_mutex_unlock(&out->lock);
     pthread_mutex_unlock(&adev->lock);
+}
+
+/* The switch or the mode changed (adev->lock held): an active stream whose route is no longer
+ * the one it should have goes to standby, the next write starts it with the right one. */
+static void out_recheck_route(struct ef60_audio_device *adev)
+{
+    struct ef60_stream_out *out = adev->out;
+
+    if (!out)
+        return;
+    pthread_mutex_lock(&out->lock);
+    if (out->route_active && out_effective_route(adev, out->route) != out->active_route) {
+        ALOGI("output route %s -> %s", route_name(out->active_route),
+              route_name(out_effective_route(adev, out->route)));
+        out_do_standby(adev, out);
+    }
+    pthread_mutex_unlock(&out->lock);
 }
 
 /* ------------------------------------------------------------------ */
@@ -922,8 +1080,11 @@ static int out_dump(const struct audio_stream *stream, int fd)
     dprintf(fd, "  ef60 primary output: handle %d, %s, device 0x%x (%s), "
             "frames written %" PRIu64 ", errors %u\n",
             out->handle, out->pcm ? "active" : "standby", out->device,
-            route_name(out->route), out->frames_written, out->error_count);
+            route_name(out->route_active ? out->active_route : out->route),
+            out->frames_written, out->error_count);
     pthread_mutex_unlock(&out->lock);
+    /* the switch, read without adev->lock (adev_dump holds it when it calls this) */
+    dprintf(fd, "  stereo speaker: %s\n", out->adev->stereo_spk ? "on" : "off");
     /* AudioFlinger dumps the streams, not the device (adev_dump): show the state here too */
     dynvib_dump(fd);
     return 0;
@@ -1009,6 +1170,7 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
      * ringtone (the framework side only sets a level while media is playing). */
     if (ret == 0 && adev->mode == AUDIO_MODE_NORMAL && !adev->voice_active)
         vib_usable = out->active_route == OUT_ROUTE_SPEAKER ||
+                     out->active_route == OUT_ROUTE_STEREO_SPEAKER ||
                      out->active_route == OUT_ROUTE_HEADPHONES ||
                      out->active_route == OUT_ROUTE_SPEAKER_AND_HEADPHONES;
     pthread_mutex_unlock(&adev->lock);
@@ -1016,7 +1178,22 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
     if (ret == 0) {
         dynvib_write(DYNVIB_SRC_PRIMARY, OUT_SAMPLE_RATE, OUT_CHANNELS, (const int16_t *)buffer,
                      frames, vib_usable, out_queued_ms(out));
-        ret = pcm_write(out->pcm, buffer, bytes);
+        if (out->active_route == OUT_ROUTE_STEREO_SPEAKER) {
+            /* left -> receiver (high passed, attenuated), right + left's bass -> loudspeaker */
+            const int16_t *src = (const int16_t *)buffer;
+            size_t left = frames;
+
+            while (left > 0 && ret == 0) {
+                const size_t n = left < OUT_PERIOD_SIZE ? left : OUT_PERIOD_SIZE;
+
+                stereo_spk_process(&out->spk_dsp, src, out->spk_buf, n);
+                ret = pcm_write(out->pcm, out->spk_buf, n * OUT_CHANNELS * sizeof(int16_t));
+                src += n * OUT_CHANNELS;
+                left -= n;
+            }
+        } else {
+            ret = pcm_write(out->pcm, buffer, bytes);
+        }
         if (ret != 0) {
             if (out->error_count++ % 100 == 0)
                 ALOGE("pcm_write failed (%d): %s", ret, pcm_get_error(out->pcm));
@@ -1513,18 +1690,39 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         }
         pthread_mutex_unlock(&adev->lock);
     }
+    /* Settings > Sound > Stereo speaker: takes effect at once (an active stream restarts with
+     * the other route) and is kept for the next start. */
+    if (str_parms_get_str(parms, PARAM_STEREO_SPK, value, sizeof(value)) >= 0) {
+        const bool on = strcmp(value, "1") == 0 || strcmp(value, AUDIO_PARAMETER_VALUE_ON) == 0;
+
+        pthread_mutex_lock(&adev->lock);
+        if (on != adev->stereo_spk) {
+            ALOGI("stereo speaker %s", on ? "on" : "off");
+            adev->stereo_spk = on;
+            if (property_set(PROP_STEREO_SPK, on ? "1" : "0") != 0)
+                ALOGE("cannot set %s", PROP_STEREO_SPK);
+            out_recheck_route(adev);
+        }
+        pthread_mutex_unlock(&adev->lock);
+    }
     dynvib_set_parameters(parms);
     str_parms_destroy(parms);
     return 0;
 }
 
-static char *adev_get_parameters(const struct audio_hw_device *dev __unused, const char *keys)
+static char *adev_get_parameters(const struct audio_hw_device *dev, const char *keys)
 {
+    struct ef60_audio_device *adev = (struct ef60_audio_device *)dev;
     struct str_parms *query = str_parms_create_str(keys);
     struct str_parms *reply = str_parms_create();
     char *str = NULL;
 
     if (query && reply) {
+        if (str_parms_has_key(query, PARAM_STEREO_SPK)) {
+            pthread_mutex_lock(&adev->lock);
+            str_parms_add_int(reply, PARAM_STEREO_SPK, adev->stereo_spk);
+            pthread_mutex_unlock(&adev->lock);
+        }
         dynvib_get_parameters(query, reply);
         str = str_parms_to_str(reply);
     }
@@ -1577,10 +1775,13 @@ static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
     adev->mode = mode;
     /* ringtone, call, VoIP: no vibration from audio (also for the Bluetooth output) */
     dynvib_set_busy(mode != AUDIO_MODE_NORMAL);
+    /* stereo speaker: media gives the receiver back before a call takes it */
+    out_recheck_route(adev);
     if (mode == AUDIO_MODE_IN_CALL)
         voice_start(adev);
     else
         voice_stop(adev);
+    out_recheck_route(adev);
     pthread_mutex_unlock(&adev->lock);
     return 0;
 }
@@ -1933,6 +2134,7 @@ static int adev_open(const hw_module_t *module, const char *name, hw_device_t **
     adev->voice_route = OUT_ROUTE_EARPIECE;
     adev->voice_active_route = OUT_ROUTE_EARPIECE;
     adev->mode = AUDIO_MODE_NORMAL;
+    adev->stereo_spk = property_get_bool(PROP_STEREO_SPK, false);
     adev->out_patch = AUDIO_PATCH_HANDLE_NONE;
 
     ALOGI("ef60 audio HAL opened: card %u, playback device %u, capture device %u",

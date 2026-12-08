@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.lineageos.ef60.stereospeaker">
+
+    <!-- AudioManager.setParameters -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <application
+        android:label="@string/stereo_speaker_title"
+        android:defaultToDeviceProtectedStorage="true"
+        android:directBootAware="true">
+
+        <!-- the switch in Settings > Sound (a provider tile); only Settings may call it -->
+        <provider
+            android:name=".StereoSpeakerProvider"
+            android:authorities="org.lineageos.ef60.stereospeaker"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>
