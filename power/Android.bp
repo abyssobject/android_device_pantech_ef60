@@ -1,0 +1,29 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Power HAL of the ef60: the AOSP example implementation (hardware/interfaces/power/aidl/default)
+// plus Mode::DOUBLE_TAP_TO_WAKE, which it writes to the maXTouch touchscreen's power/wakeup.
+cc_binary {
+    name: "android.hardware.power-service.ef60",
+    defaults: ["android.hardware.power-ndk_shared"],
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.power-service.ef60.rc"],
+    vintf_fragments: ["android.hardware.power-service.ef60.xml"],
+    vendor: true,
+    shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libfmq",
+        "libutils",
+    ],
+    srcs: [
+        "main.cpp",
+        "Power.cpp",
+        "PowerHintSession.cpp",
+    ],
+}

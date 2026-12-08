@@ -43,3 +43,6 @@ type ef60_gpu_data_file, file_type, data_file_type;
 
 # /dev/fpc1080: FPC1080 swipe fingerprint sensor (frames of one swipe)
 type fpc1080_device, dev_type;
+
+# maXTouch touchscreen power/wakeup (Tap to wake, written by the power HAL)
+type ef60_sysfs_tap_to_wake, fs_type, sysfs_type;

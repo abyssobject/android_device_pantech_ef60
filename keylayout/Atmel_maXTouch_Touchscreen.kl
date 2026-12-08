@@ -2,3 +2,5 @@
 # Same mapping as the stock keylayout (atmel_mxt_540s.kl): the left key opens recents.
 key 139   APP_SWITCH   VIRTUAL
 key 158   BACK         VIRTUAL
+# Double tap while the panel is off (Tap to wake)
+key 143   WAKEUP

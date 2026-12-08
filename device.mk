@@ -150,7 +150,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.health-service.ef60 \
     android.hardware.health-service.example_recovery \
-    android.hardware.power-service.example
+    android.hardware.power-service.ef60
 
 # LineageOS charging control (Settings > Battery > Charging control): the Lineage health HAL in
 # LIMIT mode on the smb347 charge_control_{start,end}_threshold properties. The kernel stops

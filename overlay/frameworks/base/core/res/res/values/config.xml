@@ -89,4 +89,9 @@
         <item>LONGTERM_PSDS_SERVER_2=https://xtrapath5.izatcloud.net/xtra2.bin</item>
         <item>LONGTERM_PSDS_SERVER_3=https://xtrapath6.izatcloud.net/xtra2.bin</item>
     </string-array>
+
+    <!-- Settings > Display > Tap to wake: the maXTouch controller waits for a double tap in its
+         slow idle scan while the panel is off (kernel atmel_mxt_ts, power HAL
+         Mode::DOUBLE_TAP_TO_WAKE). Off by default, as in AOSP. -->
+    <bool name="config_supportDoubleTapWake">true</bool>
 </resources>

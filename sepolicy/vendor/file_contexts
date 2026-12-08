@@ -96,3 +96,4 @@
 /data/vendor/nfc(/.*)?                                     u:object_r:nfc_vendor_data_file:s0
 # Gatekeeper sharing the KeyMint HMAC key (device/pantech/ef60/gatekeeper)
 /(vendor|system/vendor)/bin/hw/android\.hardware\.gatekeeper-service\.ef60                u:object_r:hal_gatekeeper_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.power-service\.ef60    u:object_r:hal_power_default_exec:s0
