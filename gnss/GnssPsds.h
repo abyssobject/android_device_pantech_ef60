@@ -34,10 +34,12 @@ struct GnssPsds : public BnGnssPsds {
 
 /*
  * EF60: assistance the engine does not have. The modem's EFS is served read-only (rmtfs -r), so
- * predicted orbits and time are gone after every boot, and the framework only downloads the
- * XTRA file when the HAL asks for it (IGnssPsdsCallback::downloadRequestCb). Nothing asked: the
- * engine started cold every time (12-09: no injection in 55 minutes of GPS use, while a forced
- * one was accepted at once).
+ * predicted orbits and time are gone after every boot. The framework injects both by itself
+ * once after a boot, when the network comes up (GnssLocationProvider.onNetworkAvailable); after
+ * that it downloads the XTRA file again only when the HAL asks for it
+ * (IGnssPsdsCallback::downloadRequestCb, the periodic download is for watches). This HAL never
+ * asked, so a phone that stays up for more than the file's 168 hours would have run out of
+ * orbits until the next boot, and a restarted HAL had none at all.
  *
  * gnssAssistRequest() asks the framework for the XTRA file and for the network time unless the
  * engine accepted one in the last 24 hours; it is called when the callbacks are registered and
