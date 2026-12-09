@@ -11,4 +11,9 @@
          Only Home and the volume keys can wake the device: 1 + 64 = 65. -->
     <integer name="config_deviceHardwareKeys">83</integer>
     <integer name="config_deviceHardwareWakeKeys">65</integer>
+
+    <!-- Button backlight (Settings > System > Buttons > Backlight): 2 = variable brightness.
+         The touch key LEDs are two channels of the LP5523 (button-backlight-0/1, 8 bit PWM,
+         lights HAL LightType::BUTTONS); PowerManagerService drives them. -->
+    <integer name="config_deviceSupportsButtonBrightnessControl">2</integer>
 </resources>
