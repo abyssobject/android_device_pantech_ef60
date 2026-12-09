@@ -7,13 +7,19 @@
  * status stays NONE; the HAL makes the CPU, GPU and battery temperatures visible and reports the
  * two CPU levels the stock software had values for.
  *
- * The kernel does the actual protection (cpufreq limit in the ef60 cpufreq driver, critical trip
- * of the cpu zones); nothing here controls a cooling device, and none is reported.
+ * The kernel does the actual protection and this HAL reports what the kernel does:
+ *  - LIGHT: the zone's passive trip, read from the kernel at start (the thermal framework
+ *    throttles the CPUs / the GPU step by step from there), with the trip's own hysteresis,
+ *  - SEVERE (cpu): 90 C, the backstop poll of the ef60 cpufreq driver (stock msm-thermal value),
+ *  - SHUTDOWN: the zone's critical trip, read from the kernel (the kernel powers off there).
+ * The kernel's cooling devices (cpufreq-cpuN, devfreq GPU) are reported with their present
+ * state; nothing here controls them.
  */
 #pragma once
 
 #include <aidl/android/hardware/thermal/BnThermal.h>
 
+#include <cmath>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -28,9 +34,18 @@ struct Sensor {
     std::string zoneType;   // "type" of the kernel thermal zone
     TemperatureType type;
     float severe;           // degrees C, NAN = no threshold
-    float shutdown;         // degrees C, NAN = no threshold
+    float shutdown;         // degrees C, NAN = no threshold; replaced by the kernel's critical trip
     std::string tempPath;   // resolved at start, empty = zone not present
     ThrottlingSeverity lastStatus = ThrottlingSeverity::NONE;
+    float light = NAN;      // the kernel's passive trip, NAN = the zone has none
+    float lightHyst = 0;    // its hysteresis
+};
+
+struct Cooler {
+    std::string name;       // "cpu0".."cpu3", "gpu"
+    CoolingType type;
+    std::string statePath;  // /sys/class/thermal/cooling_deviceN/cur_state
+    int last = 0;           // state last reported to the callbacks
 };
 
 class Thermal : public BnThermal {
@@ -72,11 +87,19 @@ class Thermal : public BnThermal {
     ndk::ScopedAStatus addCallback(const std::shared_ptr<IThermalChangedCallback>& callback,
                                    bool filtered, TemperatureType type);
     void watch();
+    void findCoolers();
+    bool readCooler(const Cooler& c, CoolingDevice* out);
 
-    std::mutex mLock;   // sensors' lastStatus, callbacks
+    struct CdevCallback {
+        std::shared_ptr<ICoolingDeviceChangedCallback> cb;
+        CoolingType type;
+    };
+
+    std::mutex mLock;   // sensors' lastStatus, coolers' last, callbacks
     std::vector<Sensor> mSensors;
+    std::vector<Cooler> mCoolers;
     std::vector<Callback> mCallbacks;
-    std::vector<std::shared_ptr<ICoolingDeviceChangedCallback>> mCdevCallbacks;
+    std::vector<CdevCallback> mCdevCallbacks;
 
     std::thread mWatcher;
     std::condition_variable mWake;

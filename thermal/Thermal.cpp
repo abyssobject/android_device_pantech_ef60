@@ -18,17 +18,20 @@ using ndk::ScopedAStatus;
 namespace {
 
 /*
- * Thresholds, in degrees C. Only values the stock software used are set:
- *  - 90: the stock kernel's msm_thermal starts to lower the CPU frequency (qcom,limit-temp) and
- *    lets go 10 degrees lower (qcom,temp-hysteresis),
- *  - 120: the stock thermal-engine-8974.conf shuts the phone down (CPUn_MONITOR).
- * The stock configuration has no GPU, modem or battery levels, so those are reported without
- * thresholds.
+ * Thresholds, in degrees C. What is reported is what the kernel does:
+ *  - LIGHT: the passive trip of the sensor's thermal zone, read from the kernel at start (cpu
+ *    and gpu zones: the thermal framework throttles from there),
+ *  - SEVERE 90 (cpu): the backstop poll of the ef60 cpufreq driver, the stock msm_thermal
+ *    numbers (qcom,limit-temp 90, qcom,temp-hysteresis 10),
+ *  - SHUTDOWN: the critical trip of the zone, read from the kernel. Without one (a kernel
+ *    without that trip) 120 stays, the stock thermal-engine-8974.conf value (CPUn_MONITOR).
+ * Battery and modem have no kernel trip and are reported without thresholds (the charger
+ * daemon handles the battery temperature).
  */
 constexpr float kCpuSevere = 90.0f;
 constexpr float kCpuShutdown = 120.0f;
 constexpr float kHysteresis = 10.0f;
-constexpr auto kPollInterval = std::chrono::seconds(5);
+constexpr auto kPollInterval = std::chrono::seconds(2);
 constexpr size_t kSeverityCount = static_cast<size_t>(ThrottlingSeverity::SHUTDOWN) + 1;
 
 std::vector<Sensor> makeSensors() {
@@ -54,13 +57,51 @@ bool interfacesEqual(const std::shared_ptr<::ndk::ICInterface>& left,
 
 ThrottlingSeverity severityFor(const Sensor& s, float value) {
     if (!std::isnan(s.shutdown) && value >= s.shutdown) return ThrottlingSeverity::SHUTDOWN;
-    if (std::isnan(s.severe)) return ThrottlingSeverity::NONE;
-    if (value >= s.severe) return ThrottlingSeverity::SEVERE;
-    /* stay at SEVERE until the temperature has dropped by the hysteresis */
-    if (s.lastStatus >= ThrottlingSeverity::SEVERE && value > s.severe - kHysteresis) {
-        return ThrottlingSeverity::SEVERE;
+    if (!std::isnan(s.severe)) {
+        if (value >= s.severe) return ThrottlingSeverity::SEVERE;
+        /* stay at SEVERE until the temperature has dropped by the hysteresis */
+        if (s.lastStatus >= ThrottlingSeverity::SEVERE && value > s.severe - kHysteresis) {
+            return ThrottlingSeverity::SEVERE;
+        }
+    }
+    if (!std::isnan(s.light)) {
+        if (value >= s.light) return ThrottlingSeverity::LIGHT;
+        /* as the kernel: the trip is left once the temperature is under trip - hysteresis */
+        if (s.lastStatus >= ThrottlingSeverity::LIGHT && value >= s.light - s.lightHyst) {
+            return ThrottlingSeverity::LIGHT;
+        }
     }
     return ThrottlingSeverity::NONE;
+}
+
+bool monitored(const Sensor& s) {
+    return !std::isnan(s.light) || !std::isnan(s.severe) || !std::isnan(s.shutdown);
+}
+
+bool readInt(const std::string& path, int* out) {
+    std::string text;
+    return ::android::base::ReadFileToString(path, &text) &&
+           ::android::base::ParseInt(::android::base::Trim(text), out);
+}
+
+/* the passive and critical trips of a zone, as the kernel has them */
+void readTrips(const std::string& zone, Sensor* s) {
+    for (int i = 0; i < 12; i++) {
+        const std::string trip = zone + "/trip_point_" + std::to_string(i);
+        std::string type;
+        int milli;
+        if (!::android::base::ReadFileToString(trip + "_type", &type)) break;
+        if (!readInt(trip + "_temp", &milli)) continue;
+        type = ::android::base::Trim(type);
+        if (type == "passive" && std::isnan(s->light)) {
+            int hyst = 0;
+            readInt(trip + "_hyst", &hyst);
+            s->light = milli / 1000.0f;
+            s->lightHyst = hyst / 1000.0f;
+        } else if (type == "critical") {
+            s->shutdown = milli / 1000.0f;
+        }
+    }
 }
 
 TemperatureThreshold thresholdOf(const Sensor& s) {
@@ -69,6 +110,7 @@ TemperatureThreshold thresholdOf(const Sensor& s) {
     t.name = s.name;
     t.hotThrottlingThresholds.assign(kSeverityCount, NAN);
     t.coldThrottlingThresholds.assign(kSeverityCount, NAN);
+    t.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::LIGHT)] = s.light;
     t.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::SEVERE)] = s.severe;
     t.hotThrottlingThresholds[static_cast<size_t>(ThrottlingSeverity::SHUTDOWN)] = s.shutdown;
     return t;
@@ -83,7 +125,9 @@ Thermal::Thermal() : mSensors(makeSensors()) {
         if (!::android::base::ReadFileToString(zone + "/type", &type)) continue;
         type = ::android::base::Trim(type);
         for (auto& s : mSensors) {
-            if (s.zoneType == type) s.tempPath = zone + "/temp";
+            if (s.zoneType != type) continue;
+            s.tempPath = zone + "/temp";
+            readTrips(zone, &s);
         }
     }
     for (const auto& s : mSensors) {
@@ -91,10 +135,45 @@ Thermal::Thermal() : mSensors(makeSensors()) {
             LOG(WARNING) << "no thermal zone of type " << s.zoneType << ", " << s.name
                          << " is not reported";
         } else {
-            LOG(INFO) << s.name << " = " << s.tempPath;
+            LOG(INFO) << s.name << " = " << s.tempPath << " light " << s.light << " (hysteresis "
+                      << s.lightHyst << ") severe " << s.severe << " shutdown " << s.shutdown;
         }
     }
+    findCoolers();
     mWatcher = std::thread(&Thermal::watch, this);
+}
+
+/* The kernel's cooling devices: cpufreq-cpuN (one per CPU) and the GPU's devfreq one. */
+void Thermal::findCoolers() {
+    for (int i = 0; i < 32; i++) {
+        const std::string dev = "/sys/class/thermal/cooling_device" + std::to_string(i);
+        std::string type;
+        if (!::android::base::ReadFileToString(dev + "/type", &type)) continue;
+        type = ::android::base::Trim(type);
+        Cooler c;
+        if (type.rfind("cpufreq-", 0) == 0) {
+            c.name = type.substr(8);
+            c.type = CoolingType::CPU;
+        } else if (type.rfind("devfreq-", 0) == 0 && type.find("gpu") != std::string::npos) {
+            c.name = "gpu";
+            c.type = CoolingType::GPU;
+        } else {
+            continue;
+        }
+        c.statePath = dev + "/cur_state";
+        LOG(INFO) << "cooling device " << c.name << " = " << c.statePath;
+        mCoolers.push_back(c);
+    }
+    if (mCoolers.empty()) LOG(WARNING) << "the kernel has no cpu / gpu cooling device";
+}
+
+bool Thermal::readCooler(const Cooler& c, CoolingDevice* out) {
+    int state;
+    if (!readInt(c.statePath, &state)) return false;
+    out->type = c.type;
+    out->name = c.name;
+    out->value = state;
+    return true;
 }
 
 Thermal::~Thermal() {
@@ -129,7 +208,7 @@ void Thermal::watch() {
     while (!mStop) {
         std::vector<Temperature> changed;
         for (auto& s : mSensors) {
-            if (std::isnan(s.severe) && std::isnan(s.shutdown)) continue;
+            if (!monitored(s)) continue;
             const ThrottlingSeverity before = s.lastStatus;
             Temperature t;
             if (readTemperature(s, true, &t) && t.throttlingStatus != before) {
@@ -138,14 +217,36 @@ void Thermal::watch() {
                 changed.push_back(t);
             }
         }
-        if (!changed.empty()) {
+        std::vector<CoolingDevice> moved;
+        for (auto& c : mCoolers) {
+            CoolingDevice d;
+            if (readCooler(c, &d) && d.value != c.last) {
+                /* the first step and the release are worth a log line, the steps between not */
+                if (c.last == 0 || d.value == 0) {
+                    LOG(INFO) << "cooling device " << c.name << ": state " << c.last << " -> "
+                              << d.value;
+                }
+                c.last = static_cast<int>(d.value);
+                moved.push_back(d);
+            }
+        }
+        if (!changed.empty() || !moved.empty()) {
             const std::vector<Callback> callbacks = mCallbacks;
+            const std::vector<CdevCallback> cdevCallbacks = mCdevCallbacks;
             lock.unlock();
             for (const auto& t : changed) {
                 for (const auto& c : callbacks) {
                     if (c.filtered && c.type != t.type) continue;
                     if (!c.cb->notifyThrottling(t).isOk()) {
                         LOG(WARNING) << "a thermal callback could not be reached";
+                    }
+                }
+            }
+            for (const auto& d : moved) {
+                for (const auto& c : cdevCallbacks) {
+                    if (c.type != d.type) continue;
+                    if (!c.cb->notifyCoolingDeviceChanged(d).isOk()) {
+                        LOG(WARNING) << "a cooling device callback could not be reached";
                     }
                 }
             }
@@ -156,12 +257,23 @@ void Thermal::watch() {
 }
 
 ScopedAStatus Thermal::getCoolingDevices(std::vector<CoolingDevice>* out) {
+    std::lock_guard<std::mutex> lock(mLock);
     out->clear();
+    for (const auto& c : mCoolers) {
+        CoolingDevice d;
+        if (readCooler(c, &d)) out->push_back(d);
+    }
     return ScopedAStatus::ok();
 }
 
-ScopedAStatus Thermal::getCoolingDevicesWithType(CoolingType, std::vector<CoolingDevice>* out) {
+ScopedAStatus Thermal::getCoolingDevicesWithType(CoolingType type,
+                                                 std::vector<CoolingDevice>* out) {
+    std::lock_guard<std::mutex> lock(mLock);
     out->clear();
+    for (const auto& c : mCoolers) {
+        CoolingDevice d;
+        if (c.type == type && readCooler(c, &d)) out->push_back(d);
+    }
     return ScopedAStatus::ok();
 }
 
@@ -223,7 +335,7 @@ ScopedAStatus Thermal::addCallback(const std::shared_ptr<IThermalChangedCallback
         mCallbacks.push_back({callback, filtered, type});
         /* a new listener learns the present level of every monitored sensor */
         for (auto& s : mSensors) {
-            if (std::isnan(s.severe) && std::isnan(s.shutdown)) continue;
+            if (!monitored(s)) continue;
             if (filtered && s.type != type) continue;
             Temperature t;
             if (readTemperature(s, false, &t)) current.push_back(t);
@@ -263,22 +375,28 @@ ScopedAStatus Thermal::unregisterThermalChangedCallback(
     return ScopedAStatus::ok();
 }
 
-/* No cooling device exists, so these callbacks are kept but never called. */
+/* Called by the watcher when a cooling device of the registered type changes its state. */
 ScopedAStatus Thermal::registerCoolingDeviceChangedCallbackWithType(
-        const std::shared_ptr<ICoolingDeviceChangedCallback>& callback, CoolingType) {
+        const std::shared_ptr<ICoolingDeviceChangedCallback>& callback, CoolingType type) {
     if (callback == nullptr) {
         return ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
                                                            "Invalid nullptr callback");
     }
-    std::lock_guard<std::mutex> lock(mLock);
-    if (std::any_of(mCdevCallbacks.begin(), mCdevCallbacks.end(),
-                    [&](const std::shared_ptr<ICoolingDeviceChangedCallback>& c) {
-                        return interfacesEqual(c, callback);
-                    })) {
-        return ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
-                                                           "Callback already registered");
+    std::vector<CoolingDevice> current;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        if (std::any_of(mCdevCallbacks.begin(), mCdevCallbacks.end(),
+                        [&](const CdevCallback& c) { return interfacesEqual(c.cb, callback); })) {
+            return ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
+                                                               "Callback already registered");
+        }
+        mCdevCallbacks.push_back({callback, type});
+        for (const auto& c : mCoolers) {
+            CoolingDevice d;
+            if (c.type == type && readCooler(c, &d)) current.push_back(d);
+        }
     }
-    mCdevCallbacks.push_back(callback);
+    for (const auto& d : current) callback->notifyCoolingDeviceChanged(d);
     return ScopedAStatus::ok();
 }
 
@@ -292,9 +410,7 @@ ScopedAStatus Thermal::unregisterCoolingDeviceChangedCallback(
     const auto before = mCdevCallbacks.size();
     mCdevCallbacks.erase(
             std::remove_if(mCdevCallbacks.begin(), mCdevCallbacks.end(),
-                           [&](const std::shared_ptr<ICoolingDeviceChangedCallback>& c) {
-                               return interfacesEqual(c, callback);
-                           }),
+                           [&](const CdevCallback& c) { return interfacesEqual(c.cb, callback); }),
             mCdevCallbacks.end());
     if (mCdevCallbacks.size() == before) {
         return ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
