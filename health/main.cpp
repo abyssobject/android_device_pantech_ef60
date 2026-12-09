@@ -17,9 +17,14 @@
 #include <health-impl/Health.h>
 #include <health/utils.h>
 
+#include <mutex>
 #include <sstream>
 
+// battery temperature zones of the vendor charger policy (tools/chargerd)
+#include "policy.h"
+
 using aidl::android::hardware::health::BatteryChargingPolicy;
+using aidl::android::hardware::health::BatteryHealth;
 using aidl::android::hardware::health::DiskStats;
 using aidl::android::hardware::health::HealthInfo;
 using aidl::android::hardware::health::HalHealthLoop;
@@ -61,6 +66,21 @@ class HealthEf60 : public Health {
     void UpdateHealthInfo(HealthInfo* health_info) override {
         Health::UpdateHealthInfo(health_info);
         health_info->chargingPolicy = ChargingPolicy();
+        health_info->batteryHealth = BatteryHealthFromZone(*health_info);
+    }
+
+    // The fuel gauge (max17058) has no "health" attribute, so the framework saw UNKNOWN.
+    // The vendor kernel reported it from the battery temperature zone of its charger policy
+    // (qpnp-charger.c get_prop_batt_health(): cold zone -> COLD, hot zone -> OVERHEAT, else
+    // GOOD). Same zones and hysteresis here, from the function ef60-chargerd stops charging with.
+    BatteryHealth BatteryHealthFromZone(const HealthInfo& info) {
+        if (info.batteryHealth != BatteryHealth::UNKNOWN) return info.batteryHealth;
+        if (!info.batteryPresent) return BatteryHealth::UNKNOWN;
+        std::lock_guard<std::mutex> lock(mZoneLock);
+        mZone = zone_next(mZone, info.batteryTemperatureTenthsCelsius);
+        if (mZone == ZONE_COLD) return BatteryHealth::COLD;
+        if (mZone == ZONE_HOT) return BatteryHealth::OVERHEAT;
+        return mZone == ZONE_UNKNOWN ? BatteryHealth::UNKNOWN : BatteryHealth::GOOD;
     }
 
     ndk::ScopedAStatus getChargingPolicy(BatteryChargingPolicy* out) override {
@@ -135,6 +155,10 @@ class HealthEf60 : public Health {
         out->push_back(info);
         return ndk::ScopedAStatus::ok();
     }
+
+  private:
+    std::mutex mZoneLock;
+    int mZone = ZONE_UNKNOWN;
 };
 
 }  // namespace

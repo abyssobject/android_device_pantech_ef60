@@ -153,8 +153,10 @@ on property:sys.boot_completed=1
     # GPU boot gate: this boot completed
     rm /data/vendor/ef60_gpu/booting
     rm /data/vendor/ef60_gpu/fail
-    # schedutil tuning for the 4x Krait 400 cluster
-    write /sys/devices/system/cpu/cpufreq/policy0/schedutil/rate_limit_us 2000
+    # schedutil keeps the kernel's rate limit (150 us, from the driver's transition latency).
+    # A "rate_limit_us 2000" line used to be here with a per-policy path that does not exist
+    # (the tunables are global: cpufreq/schedutil/), so it never applied; measured 12-09 on a
+    # slow drag in Settings, 2000 us brought nothing (90th percentile frame 19 -> 26 ms).
     write /sys/block/mmcblk0/queue/scheduler mq-deadline
     write /sys/block/mmcblk0/queue/read_ahead_kb 512
 

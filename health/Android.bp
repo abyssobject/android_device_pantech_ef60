@@ -13,6 +13,8 @@ cc_binary {
     defaults: ["libhealth_aidl_impl_user"],
     static_libs: ["libhealth_aidl_impl"],
     srcs: ["main.cpp"],
+    // policy.h: the battery temperature zones, shared with ef60-chargerd
+    include_dirs: ["device/pantech/ef60/tools/chargerd"],
     init_rc: ["android.hardware.health-service.ef60.rc"],
     vintf_fragments: ["android.hardware.health-service.ef60.xml"],
     overrides: ["charger"],
