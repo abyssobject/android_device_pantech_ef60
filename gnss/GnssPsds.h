@@ -15,8 +15,10 @@
  */
 
 #pragma once
+#include <memory>
 #include <vector>
 #include <aidl/android/hardware/gnss/BnGnssPsds.h>
+#include <aidl/android/hardware/gnss/IGnssCallback.h>
 
 namespace aidl {
 namespace android {
@@ -29,6 +31,22 @@ struct GnssPsds : public BnGnssPsds {
     ndk::ScopedAStatus injectPsdsData(PsdsType psdsType,
                                       const std::vector<uint8_t>& psdsData) override;
 };
+
+/*
+ * EF60: assistance the engine does not have. The modem's EFS is served read-only (rmtfs -r), so
+ * predicted orbits and time are gone after every boot, and the framework only downloads the
+ * XTRA file when the HAL asks for it (IGnssPsdsCallback::downloadRequestCb). Nothing asked: the
+ * engine started cold every time (12-09: no injection in 55 minutes of GPS use, while a forced
+ * one was accepted at once).
+ *
+ * gnssAssistRequest() asks the framework for the XTRA file and for the network time unless the
+ * engine accepted one in the last 24 hours; it is called when the callbacks are registered and
+ * at every start of a location session. The framework keeps a request it cannot serve yet (no
+ * network) and serves it when the network is up.
+ */
+void gnssAssistSetGnssCallback(const std::shared_ptr<IGnssCallback>& callback);
+void gnssAssistTimeInjected();
+void gnssAssistRequest(const char* why);
 
 }  // namespace implementation
 }  // namespace gnss

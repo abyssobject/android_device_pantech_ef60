@@ -64,14 +64,20 @@ ndk::ScopedAStatus Gnss::setCallback(const std::shared_ptr<IGnssCallback>& callb
 
     callback->gnssSetSystemInfoCb({.yearOfHw = 2014, .name = kGnssDeviceName});
 
-    std::lock_guard<std::mutex> lock(mMtx);
-    mCallback = callback;
+    {
+        std::lock_guard<std::mutex> lock(mMtx);
+        mCallback = callback;
+    }
+    // EF60: the engine has no time and no predicted orbits after a boot, see GnssPsds.h
+    gnssAssistSetGnssCallback(callback);
+    gnssAssistRequest("gnss callback");
 
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Gnss::close() {
     mGnssHwConn.reset();
+    gnssAssistSetGnssCallback(nullptr);
 
     std::lock_guard<std::mutex> lock(mMtx);
     mCallback.reset();
@@ -170,6 +176,8 @@ ndk::ScopedAStatus Gnss::start() {
         }
         mGnssHwConn = std::move(conn);
     }
+    // nothing to do when the engine accepted both in the last 24 hours
+    gnssAssistRequest("session start");
 
     return ndk::ScopedAStatus::ok();
 }
@@ -214,6 +222,7 @@ ndk::ScopedAStatus Gnss::injectTime(int64_t timeMs,
     if (!qmiLocInjectUtcTime(nowUtcMs, uncertaintyMs)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_GENERIC);
     }
+    gnssAssistTimeInjected();
     return ndk::ScopedAStatus::ok();
 }
 

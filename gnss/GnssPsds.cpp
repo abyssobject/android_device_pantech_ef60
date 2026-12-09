@@ -15,6 +15,11 @@
  */
 
 #include <aidl/android/hardware/gnss/IGnss.h>
+#include <log/log.h>
+
+#include <chrono>
+#include <mutex>
+#include <optional>
 
 #include "GnssPsds.h"
 #include "QmiLocInject.h"
@@ -24,9 +29,68 @@ namespace android {
 namespace hardware {
 namespace gnss {
 namespace implementation {
+namespace {
 
-ndk::ScopedAStatus GnssPsds::setCallback(
-        const std::shared_ptr<IGnssPsdsCallback>& /*callback*/) {
+using Clock = std::chrono::steady_clock;
+
+constexpr auto kAssistFresh = std::chrono::hours(24);
+// a request the framework is still working on (download, or waiting for the network)
+constexpr auto kAskAgain = std::chrono::minutes(2);
+
+std::mutex gMtx;
+std::shared_ptr<IGnssPsdsCallback> gPsdsCallback;
+std::shared_ptr<IGnssCallback> gGnssCallback;
+std::optional<Clock::time_point> gXtraAccepted, gTimeAccepted, gXtraAsked, gTimeAsked;
+
+bool within(const std::optional<Clock::time_point>& t, Clock::duration d) {
+    return t && (Clock::now() - *t) < d;
+}
+
+}  // namespace
+
+void gnssAssistSetGnssCallback(const std::shared_ptr<IGnssCallback>& callback) {
+    std::lock_guard<std::mutex> lock(gMtx);
+    gGnssCallback = callback;
+}
+
+void gnssAssistTimeInjected() {
+    std::lock_guard<std::mutex> lock(gMtx);
+    gTimeAccepted = Clock::now();
+}
+
+void gnssAssistRequest(const char* why) {
+    std::shared_ptr<IGnssPsdsCallback> psds;
+    std::shared_ptr<IGnssCallback> gnss;
+    {
+        std::lock_guard<std::mutex> lock(gMtx);
+        if (gPsdsCallback && !within(gXtraAccepted, kAssistFresh) &&
+            !within(gXtraAsked, kAskAgain)) {
+            psds = gPsdsCallback;
+            gXtraAsked = Clock::now();
+        }
+        if (gGnssCallback && !within(gTimeAccepted, kAssistFresh) &&
+            !within(gTimeAsked, kAskAgain)) {
+            gnss = gGnssCallback;
+            gTimeAsked = Clock::now();
+        }
+    }
+    // outside the lock: the framework may call back in (injectPsdsData, injectTime)
+    if (psds) {
+        const auto st = psds->downloadRequestCb(PsdsType::LONG_TERM);
+        ALOGI("assistance (%s): XTRA download requested%s", why, st.isOk() ? "" : " - FAILED");
+    }
+    if (gnss) {
+        const auto st = gnss->gnssRequestTimeCb();
+        ALOGI("assistance (%s): network time requested%s", why, st.isOk() ? "" : " - FAILED");
+    }
+}
+
+ndk::ScopedAStatus GnssPsds::setCallback(const std::shared_ptr<IGnssPsdsCallback>& callback) {
+    {
+        std::lock_guard<std::mutex> lock(gMtx);
+        gPsdsCallback = callback;
+    }
+    if (callback) gnssAssistRequest("psds callback");
     return ndk::ScopedAStatus::ok();
 }
 
@@ -40,6 +104,8 @@ ndk::ScopedAStatus GnssPsds::injectPsdsData(PsdsType psdsType,
     if (!qmiLocInjectXtra(psdsData)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(IGnss::ERROR_GENERIC);
     }
+    std::lock_guard<std::mutex> lock(gMtx);
+    gXtraAccepted = Clock::now();
     return ndk::ScopedAStatus::ok();
 }
 
