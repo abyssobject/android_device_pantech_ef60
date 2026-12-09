@@ -261,3 +261,8 @@ on property:persist.vendor.ef60.modem=1
 # the shutdown leaves the phone asleep with nothing left that would wake it.
 on shutdown
     write /sys/power/wake_lock ef60-shutdown
+    # GPU boot gate: a shutdown or reboot that init itself carries out is not a GPU boot that
+    # hung, whether the boot had completed or not. 12-09: the framework shut the phone down
+    # for an empty battery some 50 s after each of nine boots in a row (before the boot
+    # completed), the gate counted two of them and switched the phone to softpipe for good.
+    rm /data/vendor/ef60_gpu/booting
