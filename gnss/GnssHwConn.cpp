@@ -31,6 +31,7 @@
 #include "GnssHwConn.h"
 #include "GnssHwListener.h"
 #include "QmiLocDecode.h"
+#include "QmiLocInject.h"
 
 #ifndef AF_QIPCRTR
 #define AF_QIPCRTR 42
@@ -257,6 +258,7 @@ GnssHwConn::GnssHwConn(IDataSink& sink) {
         return;
     }
     mStarted = true;
+    qmiLocLogEngineConfig();  // log only, on its own QRTR client
 
     unique_fd threadsFd;
     if (!::android::base::Socketpair(AF_LOCAL, SOCK_STREAM, 0, &mCallersFd, &threadsFd)) {

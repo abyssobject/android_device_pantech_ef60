@@ -100,7 +100,14 @@ private:
     unsigned mRawIdle = 0, mRawSearch = 0, mRawTrack = 0, mRawNoStatus = 0, mRawSnrValid = 0;
     float mRawSnrMax = 0;
     uint32_t mRawValidOr = 0;
+
+    void noteEngineSeed(const qmiloc::PositionReport& p);
+    bool mSeedLogged = false;
 };
+
+// Diagnostics: the engine's seed position of the most recent intermediate report (false before
+// the first one). For a distance in the log only.
+bool gnssEngineSeed(double* lat, double* lon, float* uncM);
 
 }  // namespace implementation
 }  // namespace gnss

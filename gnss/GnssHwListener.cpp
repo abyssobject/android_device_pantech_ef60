@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <mutex>
+#include <time.h>
 
 #include <log/log.h>
 #include <utils/SystemClock.h>
@@ -122,6 +124,52 @@ void GnssHwListener::rejected(const Kind kind, const qmiloc::Result why, const s
           qmiloc::resultName(why));
 }
 
+// Diagnostics: what the engine searches from. Its seed position (intermediate report) is kept
+// for a comparison with the framework's location (Gnss::injectLocation logs the distance, never
+// a coordinate), and the engine's UTC is compared with the system clock once per session.
+namespace {
+std::mutex gSeedMtx;
+bool gSeedValid = false;
+double gSeedLat = 0, gSeedLon = 0;
+float gSeedUncM = -1;
+}  // namespace
+
+bool gnssEngineSeed(double* lat, double* lon, float* uncM) {
+    std::lock_guard<std::mutex> lock(gSeedMtx);
+    if (!gSeedValid) return false;
+    *lat = gSeedLat;
+    *lon = gSeedLon;
+    *uncM = gSeedUncM;
+    return true;
+}
+
+void GnssHwListener::noteEngineSeed(const qmiloc::PositionReport& p) {
+    const bool hasPos = (p.fields & (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE)) ==
+                        (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE);
+    if (hasPos) {
+        std::lock_guard<std::mutex> lock(gSeedMtx);
+        gSeedValid = true;
+        gSeedLat = p.latitude;
+        gSeedLon = p.longitude;
+        gSeedUncM = (p.fields & qmiloc::POS_HOR_UNC_CIRCULAR) ? p.horUncCircular : -1;
+    }
+    if (mSeedLogged) return;
+    if (!hasPos && !(p.fields & qmiloc::POS_TIMESTAMP_UTC)) return;
+    mSeedLogged = true;
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    const int64_t sysMs = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+    ALOGI("engine seed (intermediate report, fields 0x%x): position %s, circular uncertainty "
+          "%.0f m, technology 0x%x; engine UTC %s, engine minus system clock %.1f s",
+          p.fields, hasPos ? "present" : "absent",
+          (p.fields & qmiloc::POS_HOR_UNC_CIRCULAR) ? p.horUncCircular : -1.0,
+          (p.fields & qmiloc::POS_TECHNOLOGY_MASK) ? p.technologyMask : 0,
+          (p.fields & qmiloc::POS_TIMESTAMP_UTC) ? "present" : "absent",
+          (p.fields & qmiloc::POS_TIMESTAMP_UTC)
+                  ? (static_cast<int64_t>(p.timestampUtcMs) - sysMs) / 1000.0
+                  : 0.0);
+}
+
 void GnssHwListener::onPositionReport(const uint8_t* tlv, const size_t len) {
     qmiloc::PositionReport p;
     const qmiloc::Result r = qmiloc::decodePositionReport(tlv, len, &p);
@@ -146,7 +194,10 @@ void GnssHwListener::onPositionReport(const uint8_t* tlv, const size_t len) {
     // engine's seed (measured indoors: latitude and longitude with an elliptical uncertainty
     // and no satellite, one second after the start); the stock HAL does not hand those to
     // the framework either (gps.conf INTERMEDIATE_POS=0).
-    if (!final) return;
+    if (!final) {
+        noteEngineSeed(p);
+        return;
+    }
 
     if ((p.fields & (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE)) !=
         (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE)) {

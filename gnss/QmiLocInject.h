@@ -39,6 +39,9 @@ bool qmiLocInjectXtra(const std::vector<uint8_t>& data);
 // UTC time (ms since 1970-01-01) with its uncertainty: QMI LOC inject UTC time.
 bool qmiLocInjectUtcTime(uint64_t utcMs, uint32_t uncertaintyMs);
 
+// Log only: the engine's stored operation mode (one read, answered at once).
+void qmiLocLogEngineConfig();
+
 }  // namespace implementation
 }  // namespace gnss
 }  // namespace hardware

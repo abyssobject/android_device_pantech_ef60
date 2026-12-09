@@ -32,7 +32,10 @@
 #include "MeasurementCorrectionsInterface.h"
 #include "QmiLocInject.h"
 
+#include <math.h>
 #include <time.h>
+
+#include "GnssHwListener.h"
 
 namespace aidl {
 namespace android {
@@ -226,11 +229,35 @@ ndk::ScopedAStatus Gnss::injectTime(int64_t timeMs,
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus Gnss::injectLocation(const GnssLocation& /*location*/) {
+namespace {
+// Diagnostics (log only, no coordinate): how far the framework's location is from the position
+// the engine searches from. The location itself is NOT handed to the engine here.
+void logSeedDistance(const char* what, const GnssLocation& location) {
+    double lat = 0, lon = 0;
+    float unc = -1;
+    if (!gnssEngineSeed(&lat, &lon, &unc)) {
+        ALOGI("%s: accuracy %.0f m; the engine has reported no seed position yet", what,
+              location.horizontalAccuracyMeters);
+        return;
+    }
+    const double kRad = M_PI / 180.0;
+    const double dLat = (location.latitudeDegrees - lat) * kRad;
+    const double dLon = (location.longitudeDegrees - lon) * kRad;
+    const double a = sin(dLat / 2) * sin(dLat / 2) + cos(lat * kRad) *
+                     cos(location.latitudeDegrees * kRad) * sin(dLon / 2) * sin(dLon / 2);
+    const double km = 2 * 6371.0 * atan2(sqrt(a), sqrt(1 - a));
+    ALOGI("%s: accuracy %.0f m; the engine's seed position is %.1f km away (seed uncertainty "
+          "%.0f m)", what, location.horizontalAccuracyMeters, km, unc);
+}
+}  // namespace
+
+ndk::ScopedAStatus Gnss::injectLocation(const GnssLocation& location) {
+    logSeedDistance("injectLocation (not passed to the engine)", location);
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus Gnss::injectBestLocation(const GnssLocation& /*location*/) {
+ndk::ScopedAStatus Gnss::injectBestLocation(const GnssLocation& location) {
+    logSeedDistance("injectBestLocation (not passed to the engine)", location);
     return ndk::ScopedAStatus::ok();
 }
 

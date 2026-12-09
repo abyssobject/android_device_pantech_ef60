@@ -252,6 +252,37 @@ bool qmiLocInjectUtcTime(uint64_t utcMs, uint32_t uncertaintyMs) {
     return true;
 }
 
+void qmiLocLogEngineConfig() {
+    LocClient c;
+    if (!c.open()) {
+        ALOGE("%s: no location service on QRTR", __func__);
+        return;
+    }
+    // read only: what the engine holds (the HAL does not set it; the stock libloc sets the
+    // operation mode before every session). Measured 2026-12-10: 4, answered within 1 ms.
+    // The engine lock (0x003B) answers "status 4" during a session and the low power mode
+    // (0x0041) not at all (5 s timeout, which delayed the start): neither is asked here.
+    static const struct {
+        uint16_t msg;
+        const char* name;
+    } kQueries[] = {
+            {0x004B, "operation mode (1 default, 2 MSB, 3 MSA, 4 standalone, 5 cell id)"},
+    };
+    for (const auto& q : kQueries) {
+        const int status = c.call(q.msg, {});
+        size_t len = 0;
+        const uint8_t* v = tlvFind(c.mInd.data(), c.mInd.size(), 0x10, &len);
+        if (status == 0 && v && len >= 1) {
+            uint32_t value = 0;
+            memcpy(&value, v, std::min<size_t>(len, 4));
+            ALOGI("engine config: %s = %u", q.name, value);
+        } else {
+            ALOGI("engine config: %s: status %d, value %s", q.name, status,
+                  v ? "short" : "absent");
+        }
+    }
+}
+
 }  // namespace implementation
 }  // namespace gnss
 }  // namespace hardware
