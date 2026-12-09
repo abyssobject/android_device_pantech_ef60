@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-// EF60: QMI LOC over QRTR instead of the emulator's qemud pipe (see GnssHwConn.h).
+// EF60: QMI LOC over QRTR instead of the emulator's qemud pipe (see GnssHwConn.h). The
+// indications are decoded in QmiLocDecode.cpp and turned into callbacks in GnssHwListener.cpp.
 
 #include <log/log.h>
 #include <poll.h>
@@ -29,6 +30,7 @@
 
 #include "GnssHwConn.h"
 #include "GnssHwListener.h"
+#include "QmiLocDecode.h"
 
 #ifndef AF_QIPCRTR
 #define AF_QIPCRTR 42
@@ -65,13 +67,19 @@ constexpr uint32_t kLocService = 16;
 constexpr uint16_t kLocRegEvents = 0x0021;
 constexpr uint16_t kLocStart = 0x0022;
 constexpr uint16_t kLocStop = 0x0023;
-constexpr uint16_t kLocEventNmea = 0x0026;
-constexpr uint64_t kEventMaskNmea = 0x4;
+// position reports, satellite reports, NMEA, engine state, fix session state (0x187)
+constexpr uint64_t kEventMask =
+        qmiloc::kEventMaskPositionReport | qmiloc::kEventMaskGnssSvInfo |
+        qmiloc::kEventMaskNmea | qmiloc::kEventMaskEngineState |
+        qmiloc::kEventMaskFixSessionState;
 
-constexpr uint8_t kQmiRequest = 0;
-constexpr uint8_t kQmiResponse = 2;
-constexpr uint8_t kQmiIndication = 4;
-constexpr size_t kQmiHeader = 7;  // type, transaction (2), message (2), length (2)
+constexpr uint8_t kQmiRequest = qmiloc::kQmiTypeRequest;
+constexpr uint8_t kQmiResponse = qmiloc::kQmiTypeResponse;
+constexpr uint8_t kQmiIndication = qmiloc::kQmiTypeIndication;
+constexpr size_t kQmiHeader = qmiloc::kQmiHeaderSize;
+
+// after the stop request: how long to listen for "fix session finished" and "engine off"
+constexpr int64_t kStopDrainMs = 300;
 
 constexpr uint8_t kSessionId = 1;
 constexpr char kCmdQuit = 'q';
@@ -103,6 +111,21 @@ const uint8_t* tlvFind(const uint8_t* b, size_t n, uint8_t type, size_t* len) {
     return nullptr;
 }
 
+/* One datagram of the location service; indications go to the listener, the rest is dropped. */
+void dispatchIndication(GnssHwListener& listener, const uint8_t* buf, const size_t n) {
+    qmiloc::Frame frame;
+    if (qmiloc::parseFrame(buf, n, &frame) != qmiloc::Result::OK) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            ALOGW("%s: dropping a truncated QMI message (%zu bytes); logged once", __func__, n);
+        }
+        return;
+    }
+    if (frame.type != kQmiIndication) return;
+    listener.onIndication(frame.message, frame.tlv, frame.tlvLen);
+}
+
 void workerThread(const int qrtrFd, const int threadsFd, GnssHwListener& listener) {
     while (true) {
         struct pollfd fds[2] = {{.fd = qrtrFd, .events = POLLIN, .revents = 0},
@@ -119,14 +142,8 @@ void workerThread(const int qrtrFd, const int threadsFd, GnssHwListener& listene
         socklen_t fromLen = sizeof(from);
         const ssize_t n = TEMP_FAILURE_RETRY(recvfrom(qrtrFd, buf, sizeof(buf), MSG_DONTWAIT,
                                                       (struct sockaddr*)&from, &fromLen));
-        if (n < static_cast<ssize_t>(kQmiHeader) || from.sq_port == kQrtrPortCtrl) continue;
-        if (buf[0] != kQmiIndication || (buf[3] | buf[4] << 8) != kLocEventNmea) continue;
-        size_t len = 0;
-        const uint8_t* nmea = tlvFind(buf + kQmiHeader, n - kQmiHeader, 0x01, &len);
-        if (!nmea || len == 0) continue;
-        // one sentence per indication; the parser wants it terminated
-        listener.consume(reinterpret_cast<const char*>(nmea), len);
-        if (nmea[len - 1] != '\n') listener.consume("\r\n", 2);
+        if (n <= 0 || from.sq_port == kQrtrPortCtrl) continue;
+        dispatchIndication(listener, buf, n);
     }
 }
 
@@ -161,7 +178,12 @@ bool GnssHwConn::findService() {
     return found;
 }
 
-/* One request; returns the QMI error code, 0 on success, -1 without an answer. */
+/*
+ * One request; returns the QMI error code, 0 on success, -1 without an answer. Only for the
+ * caller's thread while the receiving thread does not run; indications that arrive before the
+ * answer (the engine and session states right after the start, and after the stop) go to the
+ * listener.
+ */
 int GnssHwConn::request(uint16_t msg, const uint8_t* tlv, size_t tlvLen) {
     uint8_t frame[128];
     if (tlvLen > sizeof(frame) - kQmiHeader) return -1;
@@ -183,8 +205,16 @@ int GnssHwConn::request(uint16_t msg, const uint8_t* tlv, size_t tlvLen) {
         struct pollfd p = {.fd = mQrtrFd.get(), .events = POLLIN, .revents = 0};
         if (poll(&p, 1, end - nowMs()) <= 0) break;
         uint8_t buf[4096];
-        const ssize_t n = recv(mQrtrFd.get(), buf, sizeof(buf), 0);
-        if (n < static_cast<ssize_t>(kQmiHeader) || buf[0] != kQmiResponse) continue;
+        struct sockaddr_qrtr from = {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t n = recvfrom(mQrtrFd.get(), buf, sizeof(buf), 0,
+                                   (struct sockaddr*)&from, &fromLen);
+        if (n < static_cast<ssize_t>(kQmiHeader) || from.sq_port == kQrtrPortCtrl) continue;
+        if (buf[0] == kQmiIndication) {
+            if (mListener) dispatchIndication(*mListener, buf, n);
+            continue;
+        }
+        if (buf[0] != kQmiResponse) continue;
         if ((buf[1] | buf[2] << 8) != id || (buf[3] | buf[4] << 8) != msg) continue;
         size_t len = 0;
         const uint8_t* result = tlvFind(buf + kQmiHeader, n - kQmiHeader, 0x02, &len);
@@ -201,11 +231,18 @@ GnssHwConn::GnssHwConn(IDataSink& sink) {
         mQrtrFd.reset();
         return;
     }
+    mListener = std::make_unique<GnssHwListener>(sink);
 
     uint8_t tlv[64];
-    size_t n = tlvAdd(tlv, 0x01, &kEventMaskNmea, sizeof(kEventMaskNmea));
+    size_t n = tlvAdd(tlv, 0x01, &kEventMask, sizeof(kEventMask));
     int error = request(kLocRegEvents, tlv, n);
-    if (error != 0) ALOGW("%s: registering for NMEA events: QMI result %d", __func__, error);
+    if (error != 0) {
+        // without the events there is nothing to report: not a session
+        ALOGE("%s: registering for events 0x%llx: QMI result %d", __func__,
+              static_cast<unsigned long long>(kEventMask), error);
+        mQrtrFd.reset();
+        return;
+    }
 
     // periodic fixes, intermediate reports on, one report per second
     const uint32_t periodic = 1, intermediate = 1, intervalMs = 1000;
@@ -229,13 +266,31 @@ GnssHwConn::GnssHwConn(IDataSink& sink) {
 
     std::promise<void> isReadyPromise;
     const int qrtrFd = mQrtrFd.get();
-    mThread = std::thread([qrtrFd, threadsFd = std::move(threadsFd), &sink, &isReadyPromise]() {
-        GnssHwListener listener(sink);
+    GnssHwListener* const listener = mListener.get();
+    mThread = std::thread([qrtrFd, threadsFd = std::move(threadsFd), listener,
+                           &isReadyPromise]() {
         isReadyPromise.set_value();
-        workerThread(qrtrFd, threadsFd.get(), listener);
+        workerThread(qrtrFd, threadsFd.get(), *listener);
     });
     isReadyPromise.get_future().wait();
-    ALOGI("%s: location session started", __func__);
+    ALOGI("%s: location session started (events 0x%llx)", __func__,
+          static_cast<unsigned long long>(kEventMask));
+}
+
+/* After the stop request: the modem's "fix session finished" and "engine off", if they come. */
+void GnssHwConn::drainAfterStop() {
+    const int64_t end = nowMs() + kStopDrainMs;
+    while (!mListener->settled() && nowMs() < end) {
+        struct pollfd p = {.fd = mQrtrFd.get(), .events = POLLIN, .revents = 0};
+        if (poll(&p, 1, end - nowMs()) <= 0) break;
+        uint8_t buf[4096];
+        struct sockaddr_qrtr from = {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t n = recvfrom(mQrtrFd.get(), buf, sizeof(buf), MSG_DONTWAIT,
+                                   (struct sockaddr*)&from, &fromLen);
+        if (n <= 0 || from.sq_port == kQrtrPortCtrl) continue;
+        dispatchIndication(*mListener, buf, n);
+    }
 }
 
 GnssHwConn::~GnssHwConn() {
@@ -244,11 +299,15 @@ GnssHwConn::~GnssHwConn() {
         mThread.join();
     }
     if (mStarted) {
+        // the thread is gone: this thread reads the socket from here on
+        if (mListener) mListener->onStopRequested();
         uint8_t tlv[8];
         const size_t n = tlvAdd(tlv, 0x01, &kSessionId, 1);
         const int error = request(kLocStop, tlv, n);
+        if (mListener) drainAfterStop();
         ALOGI("%s: location session stopped (QMI result %d)", __func__, error);
     }
+    mListener.reset();  // ends the session towards the framework if the modem did not
 }
 
 bool GnssHwConn::ok() const {

@@ -15,6 +15,7 @@
  */
 
 #pragma once
+#include <memory>
 #include <thread>
 
 #include <android-base/unique_fd.h>
@@ -31,10 +32,13 @@ namespace implementation {
 
 using ::android::base::unique_fd;
 
+class GnssHwListener;
+
 /*
  * EF60: the "hardware" is the modem's location engine, QMI LOC (service 16) over QRTR.
- * Constructing this object starts a tracking session with NMEA reporting, destroying it stops
- * the session. The NMEA sentences go to the same parser the emulator HAL uses.
+ * Constructing this object starts a tracking session with position, satellite, NMEA, engine
+ * state and fix session state reporting, destroying it stops the session. The indications go
+ * to GnssHwListener.
  */
 class GnssHwConn {
 public:
@@ -46,6 +50,7 @@ public:
 private:
     bool findService();
     int request(uint16_t msg, const uint8_t* tlv, size_t tlvLen);
+    void drainAfterStop();
 
     unique_fd mQrtrFd;     // AF_QIPCRTR socket to the location service
     unique_fd mCallersFd;  // a channel to talk to the thread
@@ -54,6 +59,8 @@ private:
     uint32_t mPort = 0;
     uint16_t mTransaction = 1;
     bool mStarted = false;
+    // used by the thread while it runs, by the caller's thread before and after
+    std::unique_ptr<GnssHwListener> mListener;
 };
 
 }  // namespace implementation

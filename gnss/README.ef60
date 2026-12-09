@@ -1,8 +1,14 @@
 AIDL GNSS HAL of the Android emulator (device/generic/goldfish/hals/gnss and
-hals/lib/debug/debug.h, Apache-2.0, from the LineageOS 23.2 tree), unmodified except
-GnssHwConn.{h,cpp}: the NMEA source is the modem's location engine (QMI LOC, service 16,
-over QRTR) instead of the emulator's qemud pipe, and the assistance data goes to that engine
-(QmiLocInject.{h,cpp}, own QRTR client per call):
-- IGnssPsds::injectPsdsData: Qualcomm XTRA file (servers in the framework overlay,
-  config_gnssParameters) -> QMI LOC inject predicted orbits data, 1 KB parts.
-- IGnss::injectTime: network time -> QMI LOC inject UTC time.
+hals/lib/debug/debug.h, Apache-2.0, from the LineageOS 23.2 tree), with the emulator's data
+source replaced by the modem's location engine (QMI LOC, service 16, over QRTR):
+- GnssHwConn.{h,cpp}: the QRTR client; starts a periodic session and registers for position
+  reports, satellite reports, NMEA, engine state and fix session state (event mask 0x187).
+- QmiLocDecode.{h,cpp}: decoder of those indications, no Android dependency
+  (PC test: tools/gnssdecodetest/run.sh).
+- GnssHwListener.{h,cpp}: indications -> IGnssCallback (satellites, locations and states are
+  the modem's, NMEA is passed through unparsed). The emulator's NMEA parser is gone.
+- Gnss.cpp: the session states come from the modem instead of being sent on the first data.
+- QmiLocInject.{h,cpp}, own QRTR client per call: the assistance data for the engine.
+  - IGnssPsds::injectPsdsData: Qualcomm XTRA file (servers in the framework overlay,
+    config_gnssParameters) -> QMI LOC inject predicted orbits data, 1 KB parts.
+  - IGnss::injectTime: network time -> QMI LOC inject UTC time.

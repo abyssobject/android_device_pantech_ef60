@@ -14,9 +14,20 @@
  * limitations under the License.
  */
 
+// EF60: QMI LOC indications -> GNSS HAL callbacks (see GnssHwListener.h). The emulator's NMEA
+// parser that was here made the satellite list up from the satellite count of $GPGGA.
+// Coordinates are never logged.
+
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+
 #include <log/log.h>
 #include <utils/SystemClock.h>
+
+#include <aidl/android/hardware/gnss/ElapsedRealtime.h>
+#include <aidl/android/hardware/gnss/GnssConstellationType.h>
+
 #include "GnssHwListener.h"
 
 namespace aidl {
@@ -26,42 +37,17 @@ namespace gnss {
 namespace implementation {
 
 namespace {
-const char* testNmeaField(const char* i, const char* end,
-                          const char* v,
-                          const char sep) {
-    while (i < end) {
-        if (*v == 0) {
-            return (*i == sep) ? (i + 1) : nullptr;
-        } else if (*v == *i) {
-            ++v;
-            ++i;
-        } else {
-            return nullptr;
-        }
-    }
 
-    return nullptr;
+constexpr int64_t kSummaryPeriodMs = 60000;
+// the "used in fix" list of a position report older than this says nothing about now
+constexpr int64_t kSvUsedMaxAgeMs = 5000;
+// L1 C/A; GLONASS L1 depends on the frequency channel, which the satellite report lacks
+constexpr int64_t kL1Hz = 1575420000;
+
+int64_t steadyMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
-
-const char* skipAfter(const char* i, const char* end, const char c) {
-    for (; i < end; ++i) {
-        if (*i == c) {
-            return i + 1;
-        }
-    }
-    return nullptr;
-}
-
-double convertDMMF(const int dmm, const int f, int p10) {
-    const int d = dmm / 100;
-    const int m = dmm % 100;
-    int base10 = 1;
-    for (; p10 > 0; --p10) { base10 *= 10; }
-
-    return double(d) + (m + (f / double(base10))) / 60.0;
-}
-
-double sign(char m, char positive) { return (m == positive) ? 1.0 : -1; }
 
 ElapsedRealtime makeElapsedRealtime(const int64_t timestampNs) {
     return {
@@ -72,224 +58,311 @@ ElapsedRealtime makeElapsedRealtime(const int64_t timestampNs) {
     };
 }
 
+bool toAidlConstellation(const qmiloc::Constellation c, GnssConstellationType* out) {
+    switch (c) {
+        case qmiloc::Constellation::GPS: *out = GnssConstellationType::GPS; return true;
+        case qmiloc::Constellation::SBAS: *out = GnssConstellationType::SBAS; return true;
+        case qmiloc::Constellation::GLONASS: *out = GnssConstellationType::GLONASS; return true;
+        case qmiloc::Constellation::QZSS: *out = GnssConstellationType::QZSS; return true;
+        case qmiloc::Constellation::BEIDOU: *out = GnssConstellationType::BEIDOU; return true;
+        case qmiloc::Constellation::GALILEO: *out = GnssConstellationType::GALILEO; return true;
+        default: return false;
+    }
+}
+
+const char* kindName(const int kind) {
+    static const char* const names[] = {"position report", "satellite report", "NMEA",
+                                        "engine state", "fix session state"};
+    return names[kind];
+}
+
 }  // namespace
 
-GnssHwListener::GnssHwListener(IDataSink& sink): mSink(sink) {
-    mBuffer.reserve(256);
-    mSink.onGnssStatusCb(IGnssCallback::GnssStatusValue::ENGINE_ON);
-}
+GnssHwListener::GnssHwListener(IDataSink& sink)
+        : mSink(sink), mStartMs(steadyMs()), mSummaryMs(mStartMs) {}
 
 GnssHwListener::~GnssHwListener() {
-    mSink.onGnssStatusCb(IGnssCallback::GnssStatusValue::ENGINE_OFF);
+    summary(steadyMs(), true);
+    if (mSessionBegun) {
+        // the stop request went out (or the client is gone): the session is over for the modem
+        // as well, it only did not say so in time
+        ALOGI("session end (stopped by the HAL, not reported by the modem)");
+        mSessionBegun = false;
+        mSink.onGnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_END);
+    }
+    if (mEngine == 1) ALOGI("the modem did not report the engine off after the stop");
 }
 
-void GnssHwListener::consume(const char* buf, size_t sz) {
-    ALOGD("%s:%s:%d sz=%zu", "GnssHwListener", __func__, __LINE__, sz);
-
-    for (; sz > 0; ++buf, --sz) {
-        consume1(*buf);
-    }
+void GnssHwListener::onStopRequested() {
+    mStopping = true;
 }
 
-void GnssHwListener::consume1(const char c) {
-    if (c == '$' || !mBuffer.empty()) {
-        mBuffer.push_back(c);
-    }
-    if (c == '\n') {
-        using namespace std::chrono;
-
-        const int64_t timestampMs = time_point_cast<milliseconds>(
-                system_clock::now()).time_since_epoch().count();
-        const ElapsedRealtime ert = makeElapsedRealtime(
-                ::android::elapsedRealtimeNano());
-
-        if (parse(mBuffer.data() + 1, mBuffer.data() + mBuffer.size() - 2,
-                  timestampMs, ert)) {
-            mSink.onGnssNmeaCb(timestampMs, std::string(mBuffer.data(), mBuffer.size()));
-        } else {
-            mBuffer.back() = 0;
-            ALOGW("%s:%d: failed to parse an NMEA message, '%s'",
-                  __func__, __LINE__, mBuffer.data());
-        }
-        mBuffer.clear();
-    } else if (mBuffer.size() >= 1024) {
-        ALOGW("%s:%d buffer was too long, dropped", __func__, __LINE__);
-        mBuffer.clear();
-    }
+bool GnssHwListener::settled() const {
+    return !mSessionBegun && mEngine != 1;
 }
 
-bool GnssHwListener::parse(const char* begin, const char* end,
-                           const int64_t timestampMs,
-                           const ElapsedRealtime& ert) {
-    if (const char* fields = testNmeaField(begin, end, "GPRMC", ',')) {
-        return parseGPRMC(fields, end, timestampMs, ert);
-    } else if (const char* fields = testNmeaField(begin, end, "GPGGA", ',')) {
-        return parseGPGGA(fields, end, timestampMs, ert);
+void GnssHwListener::onIndication(const uint16_t message, const uint8_t* tlv, const size_t len) {
+    switch (message) {
+        case qmiloc::kMsgEventPositionReport: onPositionReport(tlv, len); break;
+        case qmiloc::kMsgEventGnssSvInfo: onSvReport(tlv, len); break;
+        case qmiloc::kMsgEventNmea: onNmea(tlv, len); break;
+        case qmiloc::kMsgEventEngineState: onEngineState(tlv, len); break;
+        case qmiloc::kMsgEventFixSessionState: onFixSessionState(tlv, len); break;
+        default: return;  // not asked for
+    }
+    summary(steadyMs(), false);
+}
+
+void GnssHwListener::rejected(const Kind kind, const qmiloc::Result why, const size_t len) {
+    ++mRejected;
+    const uint32_t bit = 1u << (kind * 6 + static_cast<int>(why));
+    if (mRejectLogged & bit) return;
+    mRejectLogged |= bit;
+    ALOGW("dropping %s (%zu bytes of TLVs): %s; logged once", kindName(kind), len,
+          qmiloc::resultName(why));
+}
+
+void GnssHwListener::onPositionReport(const uint8_t* tlv, const size_t len) {
+    qmiloc::PositionReport p;
+    const qmiloc::Result r = qmiloc::decodePositionReport(tlv, len, &p);
+    if (r != qmiloc::Result::OK) return rejected(KIND_POSITION, r, len);
+    ++mPositionReports;
+
+    const bool final = p.sessionStatus == qmiloc::kSessionStatusSuccess;
+    if (!final && p.sessionStatus != qmiloc::kSessionStatusInProgress) {
+        mSvUsed.clear();  // a failed fix (timeout, ...) used nothing
+        return;
+    }
+
+    // "used in fix" of the satellite reports comes from here
+    if (p.fields & qmiloc::POS_SV_USED_LIST) {
+        mSvUsed = p.svUsed;
     } else {
-        return false;
+        mSvUsed.clear();
     }
-}
+    mSvUsedMs = steadyMs();
 
-//        begin                                                          end
-// $GPRMC,195206,A,1000.0000,N,10000.0000,E,173.8,231.8,010420,004.2,W*47
-//          1    2    3      4    5       6     7     8      9    10 11 12
-//      1  195206     Time Stamp
-//      2  A          validity - A-ok, V-invalid
-//      3  1000.0000  current Latitude
-//      4  N          North/South
-//      5  10000.0000 current Longitude
-//      6  E          East/West
-//      7  173.8      Speed in knots
-//      8  231.8      True course
-//      9  010420     Date Stamp (13 June 1994)
-//     10  004.2      Variation
-//     11  W          East/West
-//     12  *70        checksum
-bool GnssHwListener::parseGPRMC(const char* begin, const char*,
-                                const int64_t timestampMs,
-                                const ElapsedRealtime& ert) {
-    double speedKnots = 0;
-    double course = 0;
-    double variation = 0;
-    int latdmm = 0;
-    int londmm = 0;
-    int latf = 0;
-    int lonf = 0;
-    int latdmmConsumed = 0;
-    int latfConsumed = 0;
-    int londmmConsumed = 0;
-    int lonfConsumed = 0;
-    int hhmmss = -1;
-    int ddmoyy = 0;
-    char validity = 0;
-    char ns = 0;    // north/south
-    char ew = 0;    // east/west
-    char var_ew = 0;
+    // Only the fix of a finished session is a location. An intermediate report is the
+    // engine's seed (measured indoors: latitude and longitude with an elliptical uncertainty
+    // and no satellite, one second after the start); the stock HAL does not hand those to
+    // the framework either (gps.conf INTERMEDIATE_POS=0).
+    if (!final) return;
 
-    if (sscanf(begin, "%06d,%c,%d.%n%d%n,%c,%d.%n%d%n,%c,%lf,%lf,%d,%lf,%c*",
-               &hhmmss, &validity,
-               &latdmm, &latdmmConsumed, &latf, &latfConsumed, &ns,
-               &londmm, &londmmConsumed, &lonf, &lonfConsumed, &ew,
-               &speedKnots, &course,
-               &ddmoyy,
-               &variation, &var_ew) != 13) {
-        return false;
+    if ((p.fields & (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE)) !=
+        (qmiloc::POS_LATITUDE | qmiloc::POS_LONGITUDE)) {
+        return;  // no position yet
     }
-    if (validity != 'A') {
-        return false;
+    if (!(p.fields & qmiloc::POS_TIMESTAMP_UTC)) return;
+    if (!(std::fabs(p.latitude) <= 90.0) || !(std::fabs(p.longitude) <= 180.0)) {
+        return rejected(KIND_POSITION, qmiloc::Result::BAD_VALUE, len);
     }
-
-    const double lat = convertDMMF(latdmm, latf, latfConsumed - latdmmConsumed) * sign(ns, 'N');
-    const double lon = convertDMMF(londmm, lonf, lonfConsumed - londmmConsumed) * sign(ew, 'E');
-    const double speed = speedKnots * 0.514444;
 
     GnssLocation loc;
-    loc.elapsedRealtime = ert;
+    loc.elapsedRealtime = makeElapsedRealtime(::android::elapsedRealtimeNano());
+    loc.timestampMillis = static_cast<int64_t>(p.timestampUtcMs);
+    loc.latitudeDegrees = p.latitude;
+    loc.longitudeDegrees = p.longitude;
+    loc.gnssLocationFlags = GnssLocation::HAS_LAT_LONG;
 
-    loc.latitudeDegrees = lat;
-    loc.longitudeDegrees = lon;
-    loc.speedMetersPerSec = speed;
-    loc.bearingDegrees = course;
-    loc.horizontalAccuracyMeters = 5;
-    loc.speedAccuracyMetersPerSecond = .5;
-    loc.bearingAccuracyDegrees = 30;
-    loc.timestampMillis = timestampMs;
-
-    loc.gnssLocationFlags =
-        GnssLocation::HAS_LAT_LONG |
-        GnssLocation::HAS_SPEED |
-        GnssLocation::HAS_BEARING |
-        GnssLocation::HAS_HORIZONTAL_ACCURACY |
-        GnssLocation::HAS_SPEED_ACCURACY |
-        GnssLocation::HAS_BEARING_ACCURACY;
-
-    if (mAltitude.has_value()) {
-        loc.altitudeMeters = mAltitude.value();
-        loc.verticalAccuracyMeters = .5;
-        loc.gnssLocationFlags |= GnssLocation::HAS_ALTITUDE |
-                                 GnssLocation::HAS_VERTICAL_ACCURACY;
+    // only what the modem sent, and as it sent it
+    if ((p.fields & qmiloc::POS_ALTITUDE_ELLIPSOID) && std::isfinite(p.altitudeWrtEllipsoid)) {
+        loc.altitudeMeters = p.altitudeWrtEllipsoid;
+        loc.gnssLocationFlags |= GnssLocation::HAS_ALTITUDE;
+    }
+    if ((p.fields & qmiloc::POS_SPEED_HORIZONTAL) && std::isfinite(p.speedHorizontal)) {
+        loc.speedMetersPerSec = p.speedHorizontal;
+        loc.gnssLocationFlags |= GnssLocation::HAS_SPEED;
+    }
+    if ((p.fields & qmiloc::POS_HEADING) && std::isfinite(p.heading)) {
+        loc.bearingDegrees = p.heading;
+        loc.gnssLocationFlags |= GnssLocation::HAS_BEARING;
+    }
+    if ((p.fields & qmiloc::POS_HOR_UNC_CIRCULAR) && std::isfinite(p.horUncCircular)) {
+        loc.horizontalAccuracyMeters = p.horUncCircular;
+        loc.gnssLocationFlags |= GnssLocation::HAS_HORIZONTAL_ACCURACY;
+    }
+    if ((p.fields & qmiloc::POS_VERT_UNC) && std::isfinite(p.vertUnc)) {
+        loc.verticalAccuracyMeters = p.vertUnc;
+        loc.gnssLocationFlags |= GnssLocation::HAS_VERTICAL_ACCURACY;
+    }
+    if ((p.fields & qmiloc::POS_SPEED_UNC) && std::isfinite(p.speedUnc)) {
+        loc.speedAccuracyMetersPerSecond = p.speedUnc;
+        loc.gnssLocationFlags |= GnssLocation::HAS_SPEED_ACCURACY;
+    }
+    if ((p.fields & qmiloc::POS_HEADING_UNC) && std::isfinite(p.headingUnc)) {
+        loc.bearingAccuracyDegrees = p.headingUnc;
+        loc.gnssLocationFlags |= GnssLocation::HAS_BEARING_ACCURACY;
     }
 
-    mSink.onGnssLocationCb(loc);
-
-    return true;
+    ++mPositionsDelivered;
+    if (final) ++mFinalFixes;
+    if (!mFirstPositionLogged || (final && !mFirstFixLogged)) {
+        mFirstPositionLogged = true;
+        if (final) mFirstFixLogged = true;
+        ALOGI("%s %.1f s after the start: flags 0x%x, horizontal uncertainty %.0f m, "
+              "%zu satellites used",
+              final ? "first fix" : "first position (intermediate report)",
+              (steadyMs() - mStartMs) / 1000.0, loc.gnssLocationFlags,
+              (p.fields & qmiloc::POS_HOR_UNC_CIRCULAR) ? p.horUncCircular : -1.0,
+              mSvUsed.size());
+    }
+    mSink.onGnssLocationCb(std::move(loc));
 }
 
-// $GPGGA,123519,4807.0382,N,12204.9799,W,1,6,,4.2,M,0.,M,,,*47
-//    time of fix      123519     12:35:19 UTC
-//    latitude         4807.0382  48 degrees, 07.0382 minutes
-//    north/south      N or S
-//    longitude        12204.9799 122 degrees, 04.9799 minutes
-//    east/west        E or W
-//    fix quality      1          standard GPS fix
-//    satellites       1 to 12    number of satellites being tracked
-//    HDOP             <dontcare> horizontal dilution
-//    altitude         4.2        altitude above sea-level
-//    altitude units   M          to indicate meters
-//    diff             <dontcare> height of sea-level above ellipsoid
-//    diff units       M          to indicate meters (should be <dontcare>)
-//    dgps age         <dontcare> time in seconds since last DGPS fix
-//    dgps sid         <dontcare> DGPS station id
-bool GnssHwListener::parseGPGGA(const char* begin, const char* end,
-                                const int64_t /*timestampMs*/,
-                                const ElapsedRealtime& /*ert*/) {
-    double altitude = 0;
-    int latdmm = 0;
-    int londmm = 0;
-    int latf = 0;
-    int lonf = 0;
-    int latdmmConsumed = 0;
-    int latfConsumed = 0;
-    int londmmConsumed = 0;
-    int lonfConsumed = 0;
-    int hhmmss = 0;
-    int fixQuality = 0;
-    int nSatellites = 0;
-    int consumed = 0;
-    char ns = 0;
-    char ew = 0;
-    char altitudeUnit = 0;
+void GnssHwListener::onSvReport(const uint8_t* tlv, const size_t len) {
+    qmiloc::SvReport report;
+    const qmiloc::Result r = qmiloc::decodeSvReport(tlv, len, &report);
+    if (r != qmiloc::Result::OK) return rejected(KIND_SV, r, len);
+    ++mSvReports;
 
-    if (sscanf(begin, "%06d,%d.%n%d%n,%c,%d.%n%d%n,%c,%d,%d,%n",
-               &hhmmss,
-               &latdmm, &latdmmConsumed, &latf, &latfConsumed, &ns,
-               &londmm, &londmmConsumed, &lonf, &lonfConsumed, &ew,
-               &fixQuality,
-               &nSatellites,
-               &consumed) != 9) {
-        return false;
+    const bool usedValid = (steadyMs() - mSvUsedMs) <= kSvUsedMaxAgeMs;
+    unsigned tracked = 0, used = 0, skipped = 0;
+    float maxCn0 = 0;
+
+    std::vector<IGnssCallback::GnssSvInfo> svInfo;
+    svInfo.reserve(report.svList.size());
+    for (const qmiloc::SvInfo& sv : report.svList) {
+        qmiloc::Constellation constellation;
+        GnssConstellationType type;
+        int svid;
+        if ((sv.validMask & (qmiloc::SV_VALID_SYSTEM | qmiloc::SV_VALID_GNSS_SVID)) !=
+                    (qmiloc::SV_VALID_SYSTEM | qmiloc::SV_VALID_GNSS_SVID) ||
+            !qmiloc::toAndroidSv(sv.system, sv.gnssSvId, &constellation, &svid) ||
+            !toAidlConstellation(constellation, &type)) {
+            ++skipped;
+            if (!mBadSvLogged) {
+                mBadSvLogged = true;
+                ALOGW("satellite not reported: valid mask 0x%x, system %u, id %u; logged once",
+                      sv.validMask, sv.system, sv.gnssSvId);
+            }
+            continue;
+        }
+
+        IGnssCallback::GnssSvInfo info;
+        info.svid = svid;
+        info.constellation = type;
+        info.basebandCN0DbHz = 0;  // not in the report
+        info.svFlag = static_cast<int>(IGnssCallback::GnssSvFlags::NONE);
+        info.carrierFrequencyHz = 0;
+
+        // a signal level only of a satellite that is being tracked
+        const bool notTracked = (sv.validMask & qmiloc::SV_VALID_PROCESS_STATUS) &&
+                                sv.svStatus != qmiloc::SV_STATUS_TRACK;
+        const bool snrValid = (sv.validMask & qmiloc::SV_VALID_SNR) && std::isfinite(sv.snr) &&
+                              sv.snr > 0;
+        info.cN0Dbhz = (snrValid && !notTracked) ? sv.snr : 0;
+        if ((sv.validMask & qmiloc::SV_VALID_PROCESS_STATUS) &&
+            sv.svStatus == qmiloc::SV_STATUS_TRACK) {
+            ++tracked;
+        }
+        maxCn0 = std::max(maxCn0, info.cN0Dbhz);
+
+        info.elevationDegrees =
+                ((sv.validMask & qmiloc::SV_VALID_ELEVATION) && std::isfinite(sv.elevation))
+                        ? sv.elevation : 0;
+        info.azimuthDegrees =
+                ((sv.validMask & qmiloc::SV_VALID_AZIMUTH) && std::isfinite(sv.azimuth))
+                        ? sv.azimuth : 0;
+
+        if (sv.validMask & qmiloc::SV_VALID_SVINFO_MASK) {
+            if (sv.svInfoMask & qmiloc::kSvInfoHasEphemeris) {
+                info.svFlag |= static_cast<int>(IGnssCallback::GnssSvFlags::HAS_EPHEMERIS_DATA);
+            }
+            if (sv.svInfoMask & qmiloc::kSvInfoHasAlmanac) {
+                info.svFlag |= static_cast<int>(IGnssCallback::GnssSvFlags::HAS_ALMANAC_DATA);
+            }
+        }
+        if (usedValid &&
+            std::find(mSvUsed.begin(), mSvUsed.end(), sv.gnssSvId) != mSvUsed.end()) {
+            info.svFlag |= static_cast<int>(IGnssCallback::GnssSvFlags::USED_IN_FIX);
+            ++used;
+        }
+        if (constellation == qmiloc::Constellation::GPS ||
+            constellation == qmiloc::Constellation::SBAS ||
+            constellation == qmiloc::Constellation::QZSS) {
+            info.carrierFrequencyHz = kL1Hz;
+            info.svFlag |= static_cast<int>(IGnssCallback::GnssSvFlags::HAS_CARRIER_FREQUENCY);
+        }
+        svInfo.push_back(std::move(info));
     }
 
-    begin = skipAfter(begin + consumed, end, ',');  // skip HDOP
-    if (!begin) {
-        return false;
+    mLastListed = svInfo.size();
+    mLastTracked = tracked;
+    mLastUsed = used;
+    mLastMaxCn0 = maxCn0;
+    if (!mFirstSvLogged) {
+        mFirstSvLogged = true;
+        ALOGI("first satellite report: %zu listed (%u not reportable), %u tracked, "
+              "max C/N0 %.1f dB-Hz",
+              svInfo.size(), skipped, tracked, maxCn0);
     }
-    if (sscanf(begin, "%lf,%c,", &altitude, &altitudeUnit) != 2) {
-        return false;
-    }
-    if (altitudeUnit != 'M') {
-        return false;
-    }
-
-    mAltitude = altitude;
-
-    std::vector<IGnssCallback::GnssSvInfo> svInfo(nSatellites);
-    for (int i = 0; i < nSatellites; ++i) {
-        auto* info = &svInfo[i];
-
-        info->svid = i + 3;
-        info->constellation = GnssConstellationType::GPS;
-        info->cN0Dbhz = 30;
-        info->basebandCN0DbHz = 42;
-        info->elevationDegrees = 0;
-        info->azimuthDegrees = 0;
-        info->carrierFrequencyHz = 1.59975e+09;
-        info->svFlag = static_cast<int>(IGnssCallback::GnssSvFlags::HAS_CARRIER_FREQUENCY);
-    }
-
     mSink.onGnssSvStatusCb(std::move(svInfo));
+}
 
-    return true;
+void GnssHwListener::onNmea(const uint8_t* tlv, const size_t len) {
+    std::string sentence;
+    const qmiloc::Result r = qmiloc::decodeNmea(tlv, len, &sentence);
+    if (r != qmiloc::Result::OK) return rejected(KIND_NMEA, r, len);
+    ++mNmea;
+    if (sentence.back() != '\n') sentence += "\r\n";
+
+    using namespace std::chrono;
+    const int64_t timestampMs =
+            time_point_cast<milliseconds>(system_clock::now()).time_since_epoch().count();
+    mSink.onGnssNmeaCb(timestampMs, std::move(sentence));
+}
+
+void GnssHwListener::onEngineState(const uint8_t* tlv, const size_t len) {
+    uint32_t state = 0;
+    const qmiloc::Result r = qmiloc::decodeEngineState(tlv, len, &state);
+    if (r != qmiloc::Result::OK) return rejected(KIND_ENGINE, r, len);
+
+    const int on = state == qmiloc::kEngineStateOn;
+    if (on == mEngine) return;
+    mEngine = on;
+    ALOGI("engine %s", on ? "on" : "off");
+    mSink.onGnssStatusCb(on ? IGnssCallback::GnssStatusValue::ENGINE_ON
+                            : IGnssCallback::GnssStatusValue::ENGINE_OFF);
+}
+
+/*
+ * In a periodic session the modem reports "finished" and "started" around every fix interval
+ * (measured: once a second each). Those are not the begin and the end of the HAL's session:
+ * the first "started" begins it, and the "finished" after the stop request ends it.
+ */
+void GnssHwListener::onFixSessionState(const uint8_t* tlv, const size_t len) {
+    uint32_t state = 0;
+    const qmiloc::Result r = qmiloc::decodeFixSessionState(tlv, len, &state);
+    if (r != qmiloc::Result::OK) return rejected(KIND_SESSION, r, len);
+    ++mSessionToggles;
+
+    if (state == qmiloc::kFixSessionStarted) {
+        if (mSessionBegun || mStopping) return;
+        mSessionBegun = true;
+        ALOGI("session begin");
+        mSink.onGnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_BEGIN);
+    } else {
+        if (!mSessionBegun || !mStopping) return;
+        mSessionBegun = false;
+        ALOGI("session end");
+        mSink.onGnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_END);
+    }
+}
+
+void GnssHwListener::summary(const int64_t nowMs, const bool force) {
+    if (!force && nowMs - mSummaryMs < kSummaryPeriodMs) return;
+    const bool any = mSvReports || mPositionReports || mNmea || mSessionToggles || mRejected;
+    if (any) {
+        ALOGI("%.0f s: satellite reports %u (last: %u listed, %u tracked, %u used, max C/N0 "
+              "%.1f dB-Hz); position reports %u (delivered %u, final fixes %u); NMEA %u; "
+              "fix session state changes %u; dropped %u",
+              (nowMs - mSummaryMs) / 1000.0, mSvReports, mLastListed, mLastTracked, mLastUsed,
+              mLastMaxCn0, mPositionReports, mPositionsDelivered, mFinalFixes, mNmea,
+              mSessionToggles, mRejected);
+    }
+    mSummaryMs = nowMs;
+    mSvReports = mPositionReports = mPositionsDelivered = mFinalFixes = 0;
+    mNmea = mSessionToggles = mRejected = 0;
 }
 
 }  // namespace implementation

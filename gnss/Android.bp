@@ -23,6 +23,7 @@ cc_binary {
         "GnssPsds.cpp",
         "GnssVisibilityControl.cpp",
         "MeasurementCorrectionsInterface.cpp",
+        "QmiLocDecode.cpp",
         "QmiLocInject.cpp",
         "main.cpp",
     ],

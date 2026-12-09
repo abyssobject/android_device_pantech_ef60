@@ -151,14 +151,23 @@ ndk::ScopedAStatus Gnss::start() {
     }
 
     if (!mGnssHwConn) {
+        std::optional<Clock::time_point> previousStartT;
+        {
+            // before the connection exists: the modem's "session started" can arrive while
+            // the connection is still being set up (onGnssStatusCb)
+            std::lock_guard<std::mutex> lock(mMtx);
+            mSessionState = SessionState::STARTING;
+            previousStartT = mStartT;
+            mStartT = std::chrono::steady_clock::now();
+        }
         auto conn = std::make_unique<GnssHwConn>(*this);
         if (!conn->ok()) {
+            conn.reset();  // reports the end of what it reported as begun
+            std::lock_guard<std::mutex> lock(mMtx);
+            mSessionState = SessionState::OFF;
+            mStartT = previousStartT;
             return ndk::ScopedAStatus::fromExceptionCode(FAILURE(IGnss::ERROR_GENERIC));
         }
-
-        std::lock_guard<std::mutex> lock(mMtx);
-        mSessionState = SessionState::STARTING;
-        mStartT = std::chrono::steady_clock::now();
         mGnssHwConn = std::move(conn);
     }
 
@@ -172,17 +181,19 @@ ndk::ScopedAStatus Gnss::stop() {
 
     {
         std::lock_guard<std::mutex> lock(mMtx);
-        if (mCallback) {
-            if (mSessionState == SessionState::STARTED) {
-                mCallback->gnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_END);
-                mSessionState = SessionState::STOPPED;
-            }
-        } else {
+        if (!mCallback) {
             return ndk::ScopedAStatus::fromExceptionCode(FAILURE(IGnss::ERROR_INVALID_ARGUMENT));
         }
     }
 
+    // SESSION_END (and ENGINE_OFF) come from the modem's states while the connection stops,
+    // see GnssHwListener
     mGnssHwConn.reset();
+
+    {
+        std::lock_guard<std::mutex> lock(mMtx);
+        mSessionState = SessionState::STOPPED;
+    }
 
     return ndk::ScopedAStatus::ok();
 }
@@ -271,8 +282,28 @@ ndk::ScopedAStatus Gnss::stopNmea() {
     return ndk::ScopedAStatus::ok();
 }
 
+// EF60: the states are the modem's (engine state and fix session state indications), the HAL
+// sends none of its own.
 void Gnss::onGnssStatusCb(const IGnssCallback::GnssStatusValue status) {
     std::lock_guard<std::mutex> lock(mMtx);
+    switch (status) {
+    case IGnssCallback::GnssStatusValue::SESSION_BEGIN:
+        if (mSessionState != SessionState::STARTING) {
+            return;
+        }
+        mSessionState = SessionState::STARTED;
+        break;
+
+    case IGnssCallback::GnssStatusValue::SESSION_END:
+        if (mSessionState != SessionState::STARTED) {
+            return;
+        }
+        mSessionState = SessionState::STOPPED;
+        break;
+
+    default:
+        break;
+    }
     if (mCallback) {
         mCallback->gnssStatusCb(status);
     }
@@ -284,16 +315,7 @@ void Gnss::onGnssSvStatusCb(std::vector<IGnssCallback::GnssSvInfo> svInfo) {
         return;
     }
 
-    switch (mSessionState) {
-    case SessionState::STARTING:
-        mCallback->gnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_BEGIN);
-        mSessionState = SessionState::STARTED;
-        break;
-
-    case SessionState::STARTED:
-        break;  // do nothing
-
-    default:
+    if (mSessionState != SessionState::STARTING && mSessionState != SessionState::STARTED) {
         return;
     }
 
@@ -310,16 +332,7 @@ void Gnss::onGnssNmeaCb(const int64_t timestampMs, std::string nmea) {
         return;
     }
 
-    switch (mSessionState) {
-    case SessionState::STARTING:
-        mCallback->gnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_BEGIN);
-        mSessionState = SessionState::STARTED;
-        break;
-
-    case SessionState::STARTED:
-        break;  // do nothing
-
-    default:
+    if (mSessionState != SessionState::STARTING && mSessionState != SessionState::STARTED) {
         return;
     }
 
@@ -327,33 +340,20 @@ void Gnss::onGnssNmeaCb(const int64_t timestampMs, std::string nmea) {
 }
 
 void Gnss::onGnssLocationCb(GnssLocation location) {
-    ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
-
     std::lock_guard<std::mutex> lock(mMtx);
     if (!mCallback) {
-        ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
         return;
     }
 
     const auto now = Clock::now();
-    if (!isWarmedUpLocked(now) || (now < mFirstFix) || (now < (mLastFix + mMinInterval))) {
-        ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
+    // The modem reports once per interval with some jitter: a report that comes a little
+    // early is the next fix, not a duplicate (it used to drop every other one).
+    if (!isWarmedUpLocked(now) || (now < mFirstFix) ||
+        (now + mMinInterval / 4 < (mLastFix + mMinInterval))) {
         return;
     }
 
-    switch (mSessionState) {
-    case SessionState::STARTING:
-        ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
-        mCallback->gnssStatusCb(IGnssCallback::GnssStatusValue::SESSION_BEGIN);
-        mSessionState = SessionState::STARTED;
-        break;
-
-    case SessionState::STARTED:
-        ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
-        break;  // do nothing
-
-    default:
-        ALOGD("%s:%s:%d", "Gnss", __func__, __LINE__);
+    if (mSessionState != SessionState::STARTING && mSessionState != SessionState::STARTED) {
         return;
     }
 
