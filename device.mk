@@ -119,9 +119,11 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_SYSTEM_PROPERTIES += \
     service.sf.prime_shader_cache=0
 
-# OpenGL ES 3.0 (Adreno 330 / freedreno a3xx) — no Vulkan (turnip does not support a3xx)
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
+# OpenGL ES 3.0 (Adreno 330 / freedreno a3xx) — no Vulkan (turnip does not support a3xx).
+# No android.hardware.opengles.aep either: the Android extension pack is GLES 3.1 with geometry
+# and tessellation shaders, and this driver has neither (no GL_ANDROID_extension_pack_es31a,
+# GL_EXT_geometry_shader, GL_EXT_tessellation_shader). It was declared until 12-09, so apps that
+# require it counted the phone as supported.
 
 # ---- Bring-up diagnostics ----
 PRODUCT_PACKAGES += ef60-btaddr ef60-chargerd ef60-timekeepd
