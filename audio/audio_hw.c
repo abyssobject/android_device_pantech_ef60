@@ -296,14 +296,18 @@ enum out_route {
 #define PARAM_STEREO_SPK "ef60_stereo_speaker"
 #define PROP_STEREO_SPK  "persist.vendor.ef60.audio.stereo_spk"
 
-/* The receiver is a small driver made for speech: it gets the left channel above 500 Hz only
- * (2nd order Butterworth high pass - bass moves its diaphragm the most and it cannot reproduce
- * it anyway) and 6 dB below what a call or the earpiece route sends it at the same codec gain.
+/* The receiver is a small driver made for speech: it gets the left channel above 300 Hz only
+ * (2nd order Butterworth high pass, the lower edge of the speech band - bass moves its
+ * diaphragm the most and it cannot reproduce it anyway), at the level and the codec gain the
+ * earpiece route sends it (that route passes media unfiltered at full scale, so this is never
+ * more than what the receiver gets there; the output saturates, it cannot exceed full scale).
  * The bass of the left channel is not dropped: its low pass (same corner and order, so the
- * left channel above the corner stays off the loudspeaker: -31 dB at 3 kHz) is added to the
- * right channel on the loudspeaker, saturated. */
-#define STEREO_SPK_HPF_HZ    500.0
-#define STEREO_SPK_EAR_GAIN  0.71f   /* -3 dB (was -6 dB: too quiet next to the loudspeaker) */
+ * left channel above the corner stays off the loudspeaker: -40 dB at 3 kHz) is added to the
+ * right channel on the loudspeaker, saturated.
+ * History: 500 Hz / -6 dB, then -3 dB: the user could hardly hear the receiver next to the
+ * loudspeaker (its chain was powered: DAC1, EAR PA, EAR on during playback, 12-09). */
+#define STEREO_SPK_HPF_HZ    300.0
+#define STEREO_SPK_EAR_GAIN  1.0f
 
 struct stereo_spk_dsp {
     float b0, b1, b2, a1, a2;      /* high pass biquad, direct form 1 */
