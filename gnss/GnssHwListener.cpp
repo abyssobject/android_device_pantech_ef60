@@ -219,9 +219,22 @@ void GnssHwListener::onSvReport(const uint8_t* tlv, const size_t len) {
     unsigned tracked = 0, used = 0, skipped = 0;
     float maxCn0 = 0;
 
+    unsigned rawIdle = 0, rawSearch = 0, rawTrack = 0, rawNoStatus = 0, rawSnrValid = 0;
+
     std::vector<IGnssCallback::GnssSvInfo> svInfo;
     svInfo.reserve(report.svList.size());
     for (const qmiloc::SvInfo& sv : report.svList) {
+        // log only: the modem's values as they are
+        mRawValidOr |= sv.validMask;
+        if (!(sv.validMask & qmiloc::SV_VALID_PROCESS_STATUS)) ++rawNoStatus;
+        else if (sv.svStatus == qmiloc::SV_STATUS_TRACK) ++rawTrack;
+        else if (sv.svStatus == qmiloc::SV_STATUS_SEARCH) ++rawSearch;
+        else ++rawIdle;
+        if (sv.validMask & qmiloc::SV_VALID_SNR) {
+            ++rawSnrValid;
+            if (std::isfinite(sv.snr)) mRawSnrMax = std::max(mRawSnrMax, sv.snr);
+        }
+
         qmiloc::Constellation constellation;
         GnssConstellationType type;
         int svid;
@@ -290,6 +303,11 @@ void GnssHwListener::onSvReport(const uint8_t* tlv, const size_t len) {
     mLastTracked = tracked;
     mLastUsed = used;
     mLastMaxCn0 = maxCn0;
+    mRawIdle = rawIdle;
+    mRawSearch = rawSearch;
+    mRawTrack = rawTrack;
+    mRawNoStatus = rawNoStatus;
+    mRawSnrValid = rawSnrValid;
     if (!mFirstSvLogged) {
         mFirstSvLogged = true;
         ALOGI("first satellite report: %zu listed (%u not reportable), %u tracked, "
@@ -359,7 +377,16 @@ void GnssHwListener::summary(const int64_t nowMs, const bool force) {
               (nowMs - mSummaryMs) / 1000.0, mSvReports, mLastListed, mLastTracked, mLastUsed,
               mLastMaxCn0, mPositionReports, mPositionsDelivered, mFinalFixes, mNmea,
               mSessionToggles, mRejected);
+        if (mSvReports) {
+            ALOGI("modem per satellite (last report): idle %u, searching %u, tracking %u, no "
+                  "status %u, SNR valid %u; highest SNR of the period %.1f dB-Hz whatever the "
+                  "status; valid bits seen 0x%x",
+                  mRawIdle, mRawSearch, mRawTrack, mRawNoStatus, mRawSnrValid, mRawSnrMax,
+                  mRawValidOr);
+        }
     }
+    mRawSnrMax = 0;
+    mRawValidOr = 0;
     mSummaryMs = nowMs;
     mSvReports = mPositionReports = mPositionsDelivered = mFinalFixes = 0;
     mNmea = mSessionToggles = mRejected = 0;

@@ -94,6 +94,12 @@ private:
     unsigned mLastTracked = 0;
     unsigned mLastUsed = 0;
     float mLastMaxCn0 = 0;
+    // What the modem says per satellite, before this HAL's rules (log only): process status
+    // counts of the last report, and over the summary period the highest SNR of any satellite
+    // whatever its status, and the valid bits seen.
+    unsigned mRawIdle = 0, mRawSearch = 0, mRawTrack = 0, mRawNoStatus = 0, mRawSnrValid = 0;
+    float mRawSnrMax = 0;
+    uint32_t mRawValidOr = 0;
 };
 
 }  // namespace implementation
