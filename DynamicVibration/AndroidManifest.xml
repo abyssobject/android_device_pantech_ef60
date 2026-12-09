@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <!-- the foreground app, to pick the app the effect belongs to (as the Xperia app) -->
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
+    <!-- the package and the name of the app that plays: without it only the apps visible to
+         this one resolve (package visibility) and every other player was "uid:<number>", shown
+         as the app name on the volume panel row -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <!-- persistent: a background service of an ordinary app is stopped when the app goes idle,
          and the level has to follow what is playing all the time the switch is on -->

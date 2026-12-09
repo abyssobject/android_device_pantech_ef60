@@ -47,6 +47,7 @@ public class DynVibController {
     static final boolean ENABLED_DEFAULT = true;
     /** effect level per app, 0..3 as the Xperia media vibration stream; 0 for every app at first */
     private static final String KEY_APP_LEVEL_PREFIX = "app_level:";
+    private static final String UID_KEY_PREFIX = "uid:";
     static final int LEVEL_MIN = 0;
     static final int LEVEL_MAX = 3;
     static final int LEVEL_DEFAULT = 0;
@@ -276,9 +277,21 @@ public class DynVibController {
             if (!isMedia(config)) {
                 continue;
             }
+            // "uid:<n>" is only the key of the level of a player without a package (a system
+            // uid); it is never shown (label()).
+            String uidKey = UID_KEY_PREFIX + config.getClientUid();
             String[] pkgs = mPm.getPackagesForUid(config.getClientUid());
-            String pkg = pkgs != null && pkgs.length > 0 ? pkgs[0]
-                    : "uid:" + config.getClientUid();
+            boolean resolved = pkgs != null && pkgs.length > 0;
+            String pkg = resolved ? pkgs[0] : uidKey;
+            if (resolved && mPrefs.contains(KEY_APP_LEVEL_PREFIX + uidKey)) {
+                // a level set while the package could not be resolved belongs to the package
+                SharedPreferences.Editor e = mPrefs.edit().remove(KEY_APP_LEVEL_PREFIX + uidKey);
+                if (!mPrefs.contains(KEY_APP_LEVEL_PREFIX + pkg)) {
+                    e.putInt(KEY_APP_LEVEL_PREFIX + pkg,
+                            mPrefs.getInt(KEY_APP_LEVEL_PREFIX + uidKey, LEVEL_DEFAULT));
+                }
+                e.apply();
+            }
             if (!mPlaying.contains(pkg)) {
                 mPlaying.add(pkg);
             }
@@ -321,14 +334,14 @@ public class DynVibController {
     }
 
     private String label(String pkg) {
-        if (pkg == null) {
-            return null;
+        if (pkg == null || pkg.startsWith(UID_KEY_PREFIX)) {
+            return null;    // no app to name: the row shows no name
         }
         try {
             ApplicationInfo ai = mPm.getApplicationInfo(pkg, 0);
             return mPm.getApplicationLabel(ai).toString();
         } catch (PackageManager.NameNotFoundException e) {
-            return pkg;
+            return null;
         }
     }
 
