@@ -1,0 +1,4 @@
+# LineageOS touch HAL (IKeyDisabler) of the ef60: writes the hardware keys switches
+allow hal_lineage_touch_default ef60_sysfs_hw_keys:file rw_file_perms;
+allow hal_lineage_touch_default sysfs:dir search;
+allow vendor_init ef60_sysfs_hw_keys:file { getattr setattr };

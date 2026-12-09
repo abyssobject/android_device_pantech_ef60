@@ -59,3 +59,5 @@ genfscon sysfs /devices/platform/soc/f9928000.i2c/i2c-6/6-0028/wakeup u:object_r
 # Tap to wake: the touchscreen may wake the system (wake_gesture), and its wakeup source
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture u:object_r:ef60_sysfs_tap_to_wake:s0
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/gpio-keys/disabled_keys u:object_r:ef60_sysfs_hw_keys:s0
+genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/keys_enabled u:object_r:ef60_sysfs_hw_keys:s0

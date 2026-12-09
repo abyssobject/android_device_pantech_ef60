@@ -1,0 +1,4 @@
+service vendor.touch-hal-ef60 /vendor/bin/hw/vendor.lineage.touch-service.ef60
+    class hal
+    user system
+    group system

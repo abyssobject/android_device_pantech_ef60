@@ -46,3 +46,7 @@ type fpc1080_device, dev_type;
 
 # maXTouch touchscreen wake_gesture (Tap to wake, written by the power HAL)
 type ef60_sysfs_tap_to_wake, fs_type, sysfs_type;
+
+# The hardware keys switches written by the LineageOS touch HAL (IKeyDisabler):
+# gpio-keys/disabled_keys (Home) and the touchscreen's keys_enabled (touch keys)
+type ef60_sysfs_hw_keys, fs_type, sysfs_type;

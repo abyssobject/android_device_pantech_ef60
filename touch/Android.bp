@@ -1,0 +1,24 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// LineageOS touch HAL of the ef60: IKeyDisabler only. It is what makes the stock
+// "Enable on-screen nav bar" switch (Settings > System > Buttons) appear; the switch turns the
+// hardware keys off: Home (gpio-keys) and the two maXTouch touch keys.
+cc_binary {
+    name: "vendor.lineage.touch-service.ef60",
+    relative_install_path: "hw",
+    init_rc: ["vendor.lineage.touch-service.ef60.rc"],
+    vintf_fragments: ["vendor.lineage.touch-service.ef60.xml"],
+    vendor: true,
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "vendor.lineage.touch-V1-ndk",
+    ],
+    srcs: [
+        "KeyDisabler.cpp",
+        "service.cpp",
+    ],
+}

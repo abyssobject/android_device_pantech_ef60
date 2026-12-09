@@ -395,3 +395,7 @@ PRODUCT_COPY_FILES += \
 # Developer builds: device/pantech/ef60-dev (hooks for unattended testing, test tools) is not part
 # of the public sources; without it nothing is included.
 -include device/pantech/ef60-dev/ef60-dev.mk
+
+# LineageOS touch HAL (IKeyDisabler): the stock "Enable on-screen nav bar" switch of
+# Settings > System > Buttons turns the hardware keys (Home, Back, App switch) off
+PRODUCT_PACKAGES += vendor.lineage.touch-service.ef60
