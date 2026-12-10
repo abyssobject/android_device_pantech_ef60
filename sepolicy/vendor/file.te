@@ -41,6 +41,9 @@ type ef60_time_data_file, file_type, data_file_type;
 # /data/vendor/ef60_gpu: GPU boot markers and fallback note (ef60-gpu-gate.sh)
 type ef60_gpu_data_file, file_type, data_file_type;
 
+# /data/vendor/ef60_bl: backlight level kept for the next boot (lights HAL)
+type ef60_bl_data_file, file_type, data_file_type;
+
 # /dev/fpc1080: FPC1080 swipe fingerprint sensor (frames of one swipe)
 type fpc1080_device, dev_type;
 

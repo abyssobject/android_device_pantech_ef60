@@ -24,6 +24,9 @@ allow init firmware_file:dir mounton;
 
 # lights HAL walks /sys/class/backlight to find the panel's backlight device
 allow hal_light_default sysfs:dir r_dir_perms;
+# ... and keeps the panel's level for the next boot in /data/vendor/ef60_bl
+allow hal_light_default ef60_bl_data_file:dir rw_dir_perms;
+allow hal_light_default ef60_bl_data_file:file create_file_perms;
 
 # USB gadget HAL reads sys.usb.controller
 get_prop(hal_usb_gadget_default, usb_control_prop)
