@@ -1,6 +1,8 @@
 # LP5523 LEDs (RGB notification LED, touch key backlight) and the DSI panel backlight: lights HAL
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/leds u:object_r:sysfs_leds:s0
 genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd922800.dsi/fd922800.dsi.0/backlight u:object_r:sysfs_leds:s0
+# home key boot rainbow switch: written by init (recovery) and vendor_init (Android), see file.te
+genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow u:object_r:ef60_sysfs_boot_led:s0
 
 # 2026-11-29 policy round 1
 # Fuel gauge (MAX17058) and charger (SMB347): health HAL

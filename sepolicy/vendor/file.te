@@ -53,3 +53,11 @@ type ef60_sysfs_tap_to_wake, fs_type, sysfs_type;
 # The hardware keys switches written by the LineageOS touch HAL (IKeyDisabler):
 # gpio-keys/disabled_keys (Home) and the touchscreen's keys_enabled (touch keys)
 type ef60_sysfs_hw_keys, fs_type, sysfs_type;
+
+# leds-lp5523 boot_rainbow (home key boot rainbow, ended by init when the boot has finished).
+# Android ends it from /vendor/etc/init (vendor_init, may write any sysfs file); the recovery's
+# rc file is read by init itself, which may not write files of the generic sysfs type:
+# "avc: denied { write } comm="init" name="boot_rainbow" scontext=u:r:init:s0
+# tcontext=u:object_r:sysfs:s0" - the rainbow kept running in the recovery.
+type ef60_sysfs_boot_led, fs_type, sysfs_type;
+allow init ef60_sysfs_boot_led:file w_file_perms;
