@@ -69,6 +69,11 @@ BOARD_KERNEL_CMDLINE += log_buf_len=2M panic=10 softlockup_panic=1
 BOARD_KERNEL_CMDLINE += ef60_gx_vote.auto_ms=8000 msm.hang_debug=1
 BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.enable=1 ef60_krait_cpufreq.volt=1
 BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1
+# DRM GPU scheduler policy FAIR (2; the kernel default is FIFO, 1). The policy is part of mainline
+# 7.3, read once at boot. Measured 2026-12-10 with the ring kept full by ten clients: a client
+# with short jobs waits 28 ms in the scheduler queue instead of 82 ms (docs/GPU_SCHEDULER.md).
+# The whole line is 500 bytes; LK passes 511 (scripts/dev/cmdline_len.sh).
+BOARD_KERNEL_CMDLINE += gpu_sched.sched_policy=2
 
 # Pantech LK (CAF) takes the device tree from a QCDT block (dt_size in the boot header).
 # AOSP mkbootimg cannot write that, so mkbootimg.mk builds the image and converts it with
