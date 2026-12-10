@@ -89,11 +89,6 @@ on post-fs-data
     # runs before SurfaceFlinger (class core starts on boot); domain ef60_gpu_gate
     mkdir /data/vendor/ef60_gpu 0770 system system
     exec - system system -- /vendor/bin/ef60-gpu-gate.sh
-    # Backlight: the level the panel had before this boot, at the first moment /data can be
-    # read (the kernel lit the panel with its own start value; lights/Lights.cpp). The lights
-    # HAL itself starts later, with class hal.
-    mkdir /data/vendor/ef60_bl 0770 system system
-    exec u:r:hal_light_default:s0 system system -- /vendor/bin/hw/android.hardware.light-service.ef60 --restore
     mkdir /data/vendor/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi

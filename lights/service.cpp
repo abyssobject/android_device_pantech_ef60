@@ -6,16 +6,9 @@
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 
-#include <string.h>
-
 using aidl::android::hardware::light::Lights;
 
-int main(int argc, char** argv) {
-    // init, post-fs-data: the panel gets the level it had before this boot (see Lights.cpp)
-    if (argc > 1 && !strcmp(argv[1], "--restore")) {
-        ndk::SharedRefBase::make<Lights>(/* restoreOnly= */ true)->restoreBacklight();
-        return 0;
-    }
+int main() {
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     std::shared_ptr<Lights> lights = ndk::SharedRefBase::make<Lights>();
     const std::string instance = std::string(Lights::descriptor) + "/default";
