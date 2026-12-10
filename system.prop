@@ -2,6 +2,9 @@
 
 # Display
 ro.sf.lcd_density=480
+# The brightness setting applies during the boot too (patches/frameworks/base 0007): the lights
+# HAL restores the panel's last level before the boot animation, see lights/Lights.cpp
+ro.power.brightness_setting_during_boot=true
 
 # Dalvik (2 GB RAM)
 dalvik.vm.dex2oat-threads=4
