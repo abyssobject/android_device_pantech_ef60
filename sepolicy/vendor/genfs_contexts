@@ -22,6 +22,8 @@ genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/wakeup u:object_r:sy
 # since 2026-12-01/02: 40 denials of system_suspend per boot (p58-avc-sysfs.txt)
 genfscon sysfs /devices/platform/soc/f9a55000.usb/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/usb-cable/wakeup u:object_r:sysfs_wakeup:s0
+# USB host mode (kernel pantech-ef60-usb-host-path): held while the phone powers a USB device
+genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-host-path@1300/wakeup u:object_r:sysfs_wakeup:s0
 # more wakeup sources (suspend service): power key, RTC, charger, thermal, ADSP, gpio keys
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:pon@800/fc4cf000.spmi:pm8941@0:pon@800:pwrkey/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/wakeup u:object_r:sysfs_wakeup:s0
