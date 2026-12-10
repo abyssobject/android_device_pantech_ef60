@@ -73,6 +73,17 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.lmk.kill_heaviest_task=true \
     ro.lmk.swap_util_max=100
 
+# lmkd's kill of cached apps on "free pages below the high watermark" alone (kill reason
+# LOW_MEM) is off. lmkd compares the free pages with the sum of the zones' high watermarks plus
+# their lowmem_reserve protection; with HighMem that protection of the Normal zone is 40 MB, so
+# the limit is 95 MB while kswapd keeps about 55 MB free. Measured (2026-12-10): free memory was
+# below that limit with kswapd not scanning at all and 740 MB of file cache, and every pressure
+# event killed two or three cached processes (6 in 30 idle minutes, "Low on memory" reports
+# with no cached process left). The kills on thrashing, low swap, direct reclaim and stalls are
+# unchanged.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.lmk.lowmem_min_oom_score=1001
+
 # Permissions
 # No android.hardware.wifi.direct: mainline wcn36xx has no P2P interface types (iw phy: IBSS,
 # managed, AP, AP/VLAN, monitor), so Wi-Fi Direct cannot work; the feature is not declared.
