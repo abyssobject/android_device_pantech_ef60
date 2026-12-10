@@ -25,7 +25,6 @@
 #define PARAM_GAIN      "dynamic_vibration_audio_gain"
 #define PARAM_BT_DELAY  "dynamic_vibration_bt_delay"
 #define PARAM_PATH      "dynamic_vibration_path"
-#define PARAM_SCREEN    "screen_state"
 
 /* The motor is on the PM8941 vibrator output (mainline pm8xxx-vibrator). The vibrator HAL plays
  * its own effect on the same input device; the kernel (ff-memless) adds the effects up, so a
@@ -68,7 +67,6 @@ static struct dynvib {
     /* settings */
     bool enabled;
     int level;                 /* 0..3 */
-    bool screen_off;
     bool busy;
     float gain;
     bool gain_set;
@@ -273,15 +271,15 @@ static void deactivate(void)
     pthread_cond_signal(&g.cond);
 }
 
-/* g.lock held */
+/* g.lock held. The screen state is not a condition (2026-12-10, owner's request: music with the
+ * screen off vibrates too); the Xperia original stops on screen_state=off. */
 static bool allowed(void)
 {
-    return g.enabled && g.level > 0 && !g.screen_off && !g.busy;
+    return g.enabled && g.level > 0 && !g.busy;
 }
 
 void dynvib_set_parameters(struct str_parms *parms)
 {
-    char value[32];
     int v;
     float f;
 
@@ -311,8 +309,6 @@ void dynvib_set_parameters(struct str_parms *parms)
             v = BT_DELAY_MAX;
         g.bt_delay_ms = v;
     }
-    if (str_parms_get_str(parms, PARAM_SCREEN, value, sizeof(value)) >= 0)
-        g.screen_off = strcmp(value, "off") == 0;
     if (!allowed())
         deactivate();
     pthread_mutex_unlock(&g.lock);
@@ -433,10 +429,10 @@ void dynvib_stop(enum dynvib_source source)
 void dynvib_dump(int fd)
 {
     pthread_mutex_lock(&g.lock);
-    dprintf(fd, "  dynamic vibration: switch %d level %d screen %s busy %d gain %.4f bt offset %d ms, "
+    dprintf(fd, "  dynamic vibration: switch %d level %d busy %d gain %.4f bt offset %d ms, "
             "vibrator %s, %s (%s output, delay %u ms), hops %" PRIu64 " (on %" PRIu64
             "), uploads %" PRIu64 ", errors %" PRIu64 ", dropped %" PRIu64 ", ignored %" PRIu64 "\n",
-            g.enabled, g.level, g.screen_off ? "off" : "on", g.busy, g.gain_set ? g.gain : 1.0f,
+            g.enabled, g.level, g.busy, g.gain_set ? g.gain : 1.0f,
             g.bt_delay_ms,
             g.fd >= 0 ? "open" : (g.open_failed_at ? "not accessible" : "not opened"),
             g.active ? "active" : "idle",

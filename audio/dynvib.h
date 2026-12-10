@@ -32,7 +32,6 @@ enum dynvib_source {
  *   dynamic_vibration_audio_gain=<f>    linear gain the framework applies to media (set)
  *   dynamic_vibration_bt_delay=<ms>     0..500 (default 250), how long the vibration is delayed
  *                                       on Bluetooth outputs, as the Xperia setting (set, get)
- *   screen_state=on|off                 sent by the framework's AudioService (set)
  *   dynamic_vibration_path              1 if the vibrator can be driven and the switch is on (get)
  */
 void dynvib_set_parameters(struct str_parms *parms);
