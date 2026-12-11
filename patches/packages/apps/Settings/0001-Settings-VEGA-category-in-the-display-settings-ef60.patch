@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 12 Dec 2026 00:56:00 +0900
+Subject: [PATCH] Settings: "VEGA" category in the display settings (ef60)
+
+An empty category (key category_vega) after the last one of Settings >
+Display. Settings pages of the device that are injected as tiles name it
+with com.android.settings.group_key and are added to it by
+DashboardFragment, instead of being appended to the screen below the last
+row of "Other display controls" without a heading.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I8d7a1753a165a9936ade4f88513e407980879f81
+---
+ res/values/strings.xml       | 2 ++
+ res/xml/display_settings.xml | 7 +++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index ccc591f..971538a 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -13994,6 +13994,8 @@
+     <string name="category_name_color">Color</string>
+     <!-- Name of Other display controls category in Display Settings [CHAR LIMIT=none] -->
+     <string name="category_name_display_controls">Other display controls</string>
++    <!-- Category of the display settings with the features of the VEGA (ef60); a product name [DO NOT TRANSLATE] -->
++    <string name="category_name_vega" translatable="false">VEGA</string>
+     <!-- General category name [CHAR LIMIT=none] -->
+     <string name="category_name_general">General</string>
+     <!-- Title for Dark theme main switch preferences. [CHAR LIMIT=50] -->
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 05e7c2a..4c7d62e 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -292,4 +292,11 @@
+             android:title="@string/display_vr_pref_title"
+             android:fragment="com.android.settings.display.VrDisplayPreferencePicker"/>
+     </PreferenceCategory>
++
++    <!-- ef60: device features of the VEGA; tiles are injected with
++         com.android.settings.group_key = category_vega -->
++    <PreferenceCategory
++        android:key="category_vega"
++        android:title="@string/category_name_vega"
++        android:order="-140" />
+ </PreferenceScreen>

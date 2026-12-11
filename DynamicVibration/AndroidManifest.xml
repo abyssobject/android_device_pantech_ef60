@@ -63,6 +63,10 @@
             <meta-data
                 android:name="com.android.settings.category"
                 android:value="com.android.settings.category.ia.display" />
+            <!-- the "VEGA" category of the display settings (patches/packages/apps/Settings) -->
+            <meta-data
+                android:name="com.android.settings.group_key"
+                android:value="category_vega" />
             <meta-data
                 android:name="com.android.settings.title"
                 android:resource="@string/musicled_title" />

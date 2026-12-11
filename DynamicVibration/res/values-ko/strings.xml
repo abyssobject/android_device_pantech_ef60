@@ -24,9 +24,9 @@
     <string name="media_vibration_tips_how_to_use_description_txt">각 미디어 앱에 대해 다이나믹 진동 효과를 조정할 수 있습니다.\n앱을 시작하고 원하는 콘텐츠를 재생한 다음 볼륨 버튼을 눌러 볼륨 패널을 표시하고 효과를 선택합니다.</string>
     <string name="media_vibration_tips_how_to_use_title_txt">사용 방법</string>
     <!-- Dynamic RGB illumination (ef60) -->
-    <string name="musicled_title">다이나믹 RGB 조명</string>
+    <string name="musicled_title">V 글로우</string>
     <string name="musicled_summary">미디어에 반응하는 VEGA 홈 버튼 조명 효과</string>
-    <string name="musicled_switch_title">다이나믹 RGB 조명 사용</string>
+    <string name="musicled_switch_title">V 글로우 사용</string>
     <string name="musicled_mode_title">조명 모드</string>
     <string name="musicled_mode_rgb">RGB (음악에 따라 색상 변화)</string>
     <string name="musicled_mode_one">단일 색상</string>

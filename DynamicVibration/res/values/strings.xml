@@ -26,9 +26,9 @@
     <string name="media_vibration_tips_how_to_use_description_txt">You can adjust the Dynamic Vibration effect for each media app.\nStart an app and play the content of your choice, then press the volume buttons to display the volume panel and select an effect.</string>
     <string name="media_vibration_tips_how_to_use_title_txt">How to use</string>
     <!-- Dynamic RGB illumination (ef60, not an Xperia feature) -->
-    <string name="musicled_title">Dynamic RGB illumination</string>
+    <string name="musicled_title">V Glow</string>
     <string name="musicled_summary">VEGA home key light effect that reacts to media</string>
-    <string name="musicled_switch_title">Use Dynamic RGB illumination</string>
+    <string name="musicled_switch_title">Use V Glow</string>
     <string name="musicled_mode_title">Light mode</string>
     <string name="musicled_mode_rgb">RGB (colour follows the music)</string>
     <string name="musicled_mode_one">One colour</string>
