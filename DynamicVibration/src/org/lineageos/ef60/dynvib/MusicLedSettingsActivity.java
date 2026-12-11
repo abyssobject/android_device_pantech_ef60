@@ -11,9 +11,9 @@ import android.os.Bundle;
 
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
-import androidx.preference.PreferenceFragmentCompat;
 
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 
 public class MusicLedSettingsActivity extends CollapsingToolbarBaseActivity {
     @Override
@@ -27,7 +27,16 @@ public class MusicLedSettingsActivity extends CollapsingToolbarBaseActivity {
         }
     }
 
-    public static class SettingsFragment extends PreferenceFragmentCompat {
+    /*
+     * SettingsBasePreferenceFragment, not a plain PreferenceFragmentCompat: with the expressive
+     * design the row layouts of SettingsLib have settingslib_round_background_stateful as their
+     * background, which only gets its shape and ripple from the states that the adapter of
+     * SettingsLib (SettingsPreferenceGroupAdapter) sets on each row. Without that adapter the
+     * drawable falls back to a ripple whose colour is an AppCompat attribute the theme of the
+     * page does not have, and RippleDrawable keeps its initial colour, magenta: a long press on
+     * a list row was purple (measured 2026-12-12, tools/sineplay/ThemeProbe.java).
+     */
+    public static class SettingsFragment extends SettingsBasePreferenceFragment {
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             getPreferenceManager().setStorageDeviceProtected();

@@ -25,7 +25,7 @@
     <string name="media_vibration_tips_how_to_use_title_txt">사용 방법</string>
     <!-- Dynamic RGB illumination (ef60) -->
     <string name="musicled_title">다이나믹 RGB 조명</string>
-    <string name="musicled_summary">재생 중인 음악의 박자에 맞춰 홈 버튼 조명이 반응</string>
+    <string name="musicled_summary">미디어에 반응하는 VEGA 홈 버튼 조명 효과</string>
     <string name="musicled_switch_title">다이나믹 RGB 조명 사용</string>
     <string name="musicled_mode_title">조명 모드</string>
     <string name="musicled_mode_rgb">RGB (음악에 따라 색상 변화)</string>
