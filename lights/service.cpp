@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     const std::string instance = std::string(Lights::descriptor) + "/default";
     binder_status_t status = AServiceManager_addService(lights->asBinder().get(), instance.c_str());
     CHECK_EQ(status, STATUS_OK);
+    lights->startMusic();
     ABinderProcess_joinThreadPool();
     return 1;
 }

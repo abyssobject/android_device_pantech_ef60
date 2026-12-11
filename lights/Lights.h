@@ -22,8 +22,15 @@ class Lights : public BnLights {
     // Writes the level kept from the last boot to the panel. False: nothing kept or no backlight.
     bool restoreBacklight();
 
+    // Dynamic RGB illumination: starts the thread that takes the music colours of the audio HAL
+    // from the socket init made for this service (see Lights.cpp). Service only.
+    void startMusic();
+
   private:
     void applyRgbLocked();
+    bool musicWinsLocked() const;
+    void applyMusicLocked();
+    void musicLoop(int fd);
     void saverLoop();
     void noteBacklight(int value);
 
@@ -37,6 +44,13 @@ class Lights : public BnLights {
     HwLightState mAttention{};
     HwLightState mNotification{};
     HwLightState mBattery{};
+    // ... and the music colour: below a notification, an attention light and a blinking
+    // battery light, above a steady battery light
+    bool mMusicActive = false;      // the audio HAL holds a colour
+    int mMusic[3] = {0, 0, 0};      // red, green, blue
+    bool mMusicShown = false;       // the LED shows the music colour
+    int mMusicFd[6] = {-1, -1, -1, -1, -1, -1};
+    int mMusicLast[6] = {-1, -1, -1, -1, -1, -1};
 
     // Backlight level kept for the next boot (see Lights.cpp)
     std::mutex mSaveLock;

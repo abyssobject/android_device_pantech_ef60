@@ -2,4 +2,6 @@ service vendor.light-ef60 /vendor/bin/hw/android.hardware.light-service.ef60
     class hal
     user system
     group system
+    # dynamic RGB illumination: music colours from the audio HAL (audioserver, group audio)
+    socket ef60_musicled dgram 0660 system audio
     shutdown critical

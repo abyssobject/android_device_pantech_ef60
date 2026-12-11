@@ -2,6 +2,10 @@
 
 #include "Lights.h"
 
+#include <cutils/sockets.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/parseint.h>
@@ -185,7 +189,105 @@ Lights::Lights(bool restoreOnly) {
     }
 }
 
+/*
+ * Dynamic RGB illumination. The audio HAL converts the music it plays to colours and sends them
+ * as datagrams (8 bytes: 'E' 'L' 1, 1 = colour / 0 = release, red, green, blue, 0) to the socket
+ * init creates for this service; the LED stays with this HAL. The music colour is one more
+ * state next to the three of the framework:
+ *
+ *   attention > notification > battery light that blinks (battery low) > music >
+ *   steady battery light (charging, full)
+ *
+ * A steady battery light is below the music because it is on for as long as the phone charges;
+ * it is back the moment the music colour is released. Nothing of the framework's states is
+ * changed or dropped: they are kept as they come and shown again by applyRgbLocked().
+ * A colour that is not followed by another packet within kMusicTimeoutMs is released here (the
+ * audio HAL sends at least every 100 ms while it holds one).
+ */
+constexpr char kMusicSocket[] = "ef60_musicled";
+constexpr int kMusicTimeoutMs = 500;
+
+bool Lights::musicWinsLocked() const {
+    if (!mMusicActive || isLit(mAttention) || isLit(mNotification)) return false;
+    return !(isLit(mBattery) && mBattery.flashMode != FlashMode::NONE);
+}
+
+// Up to 50 colours per second: the six brightness files stay open and only a value that changed
+// is written (one I2C register each).
+void Lights::applyMusicLocked() {
+    const char* const leds[6] = {kRed[0], kRed[1], kGreen[0], kGreen[1], kBlue[0], kBlue[1]};
+    if (!mMusicShown) {
+        for (int i = 0; i < 6; i++) {
+            writeLed(leds[i], "trigger", "none");
+            mMusicLast[i] = -1;
+        }
+        mMusicShown = true;
+    }
+    for (int i = 0; i < 6; i++) {
+        const int value = mMusic[i / 2];
+        if (value == mMusicLast[i]) continue;
+        if (mMusicFd[i] < 0) {
+            const std::string path = std::string(kLedDir) + leds[i] + "/brightness";
+            mMusicFd[i] = open(path.c_str(), O_WRONLY | O_CLOEXEC);
+            if (mMusicFd[i] < 0) {
+                PLOG(WARNING) << "open " << path;
+                continue;
+            }
+        }
+        char text[8];
+        const int len = snprintf(text, sizeof(text), "%d", value);
+        if (pwrite(mMusicFd[i], text, len, 0) == len) mMusicLast[i] = value;
+    }
+}
+
+void Lights::musicLoop(int fd) {
+    bool held = false;
+    for (;;) {
+        struct pollfd p = {fd, POLLIN, 0};
+        // no timeout (and no wakeup) while no colour is held
+        const int n = TEMP_FAILURE_RETRY(poll(&p, 1, held ? kMusicTimeoutMs : -1));
+        uint8_t pkt[16];
+        bool colour = false;
+        if (n > 0) {
+            const ssize_t len = TEMP_FAILURE_RETRY(recv(fd, pkt, sizeof(pkt), 0));
+            if (len != 8 || pkt[0] != 'E' || pkt[1] != 'L' || pkt[2] != 1) continue;
+            colour = pkt[3] == 1;
+        } else if (n < 0) {
+            PLOG(ERROR) << "music socket";
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mLock);
+        held = colour;
+        mMusicActive = colour;
+        if (colour) {
+            mMusic[0] = pkt[4];
+            mMusic[1] = pkt[5];
+            mMusic[2] = pkt[6];
+        }
+        if (musicWinsLocked()) {
+            applyMusicLocked();
+        } else if (mMusicShown) {
+            applyRgbLocked();  // released, or something above the music came on
+        }
+    }
+}
+
+void Lights::startMusic() {
+    if (!mHasRgb) return;
+    const int fd = android_get_control_socket(kMusicSocket);
+    if (fd < 0) {
+        LOG(WARNING) << "no music socket: dynamic RGB illumination is not available";
+        return;
+    }
+    std::thread(&Lights::musicLoop, this, fd).detach();
+}
+
 void Lights::applyRgbLocked() {
+    if (musicWinsLocked()) {
+        applyMusicLocked();
+        return;
+    }
+    mMusicShown = false;
     const HwLightState* state = &mNotification;
     if (isLit(mAttention)) {
         state = &mAttention;

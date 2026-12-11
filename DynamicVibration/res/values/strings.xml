@@ -25,4 +25,22 @@
     <string name="media_vibration_tips_hint_title_txt">Tips</string>
     <string name="media_vibration_tips_how_to_use_description_txt">You can adjust the Dynamic Vibration effect for each media app.\nStart an app and play the content of your choice, then press the volume buttons to display the volume panel and select an effect.</string>
     <string name="media_vibration_tips_how_to_use_title_txt">How to use</string>
+    <!-- Dynamic RGB illumination (ef60, not an Xperia feature) -->
+    <string name="musicled_title">Dynamic RGB illumination</string>
+    <string name="musicled_summary">The home key light follows the beat of the music that is playing</string>
+    <string name="musicled_switch_title">Use Dynamic RGB illumination</string>
+    <string name="musicled_mode_title">Light mode</string>
+    <string name="musicled_mode_rgb">RGB (colour follows the music)</string>
+    <string name="musicled_mode_one">One colour</string>
+    <string name="musicled_colour_title">Colour</string>
+    <string name="musicled_colour_red">Red</string>
+    <string name="musicled_colour_orange">Orange</string>
+    <string name="musicled_colour_yellow">Yellow</string>
+    <string name="musicled_colour_green">Green</string>
+    <string name="musicled_colour_cyan">Sky blue</string>
+    <string name="musicled_colour_blue">Blue</string>
+    <string name="musicled_colour_purple">Purple</string>
+    <string name="musicled_colour_white">White</string>
+    <string name="musicled_brightness_title">Brightness</string>
+    <string name="musicled_footer">The light follows the sound of media played on this phone (music, videos, games); the microphone is not used. Notification, charging and low battery lights keep working: a notification or a low battery blink is shown instead of the music light. The light is off while the battery saver is on.</string>
 </resources>

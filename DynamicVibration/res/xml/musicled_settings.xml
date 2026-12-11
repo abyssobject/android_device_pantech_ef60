@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dynamic RGB illumination: Settings > Display. Keys and defaults: MusicLedController. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <com.android.settingslib.widget.MainSwitchPreference
+        android:key="led_enabled"
+        android:defaultValue="false"
+        android:title="@string/musicled_switch_title" />
+
+    <ListPreference
+        android:key="led_mode"
+        android:dependency="led_enabled"
+        android:defaultValue="0"
+        android:title="@string/musicled_mode_title"
+        android:entries="@array/musicled_mode_entries"
+        android:entryValues="@array/musicled_mode_values"
+        app:useSimpleSummaryProvider="true" />
+
+    <ListPreference
+        android:key="led_colour"
+        android:dependency="led_enabled"
+        android:defaultValue="00FFFF"
+        android:title="@string/musicled_colour_title"
+        android:entries="@array/musicled_colour_entries"
+        android:entryValues="@array/musicled_colour_values"
+        app:useSimpleSummaryProvider="true" />
+
+    <SeekBarPreference
+        android:key="led_brightness"
+        android:dependency="led_enabled"
+        android:defaultValue="255"
+        android:max="255"
+        app:min="25"
+        android:title="@string/musicled_brightness_title" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="led_footer"
+        android:selectable="false"
+        android:title="@string/musicled_footer" />
+</PreferenceScreen>

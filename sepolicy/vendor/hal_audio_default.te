@@ -8,3 +8,8 @@ allow hal_audio_default input_device:chr_file rw_file_perms;
 
 # Stereo speaker: the HAL keeps the switch in persist.vendor.ef60.audio.stereo_spk.
 set_prop(hal_audio_default, vendor_ef60_audio_prop)
+
+# Dynamic RGB illumination: the audio HAL sends the colour of the music it plays to the lights
+# HAL (datagrams, one way); the LED itself is only written by the lights HAL.
+allow hal_audio_default ef60_musicled_socket:sock_file write;
+allow hal_audio_default hal_light_default:unix_dgram_socket sendto;

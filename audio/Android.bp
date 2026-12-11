@@ -21,12 +21,16 @@ cc_library_shared {
 
 // Dynamic vibration: audio -> strength of the PM8941 vibrator. One instance in the audio HAL
 // service, used by the primary module and by the Bluetooth module below.
+// Dynamic RGB illumination (musicled*.c): the same buffers -> colour of the home key LED, sent
+// to the lights HAL.
 cc_library_shared {
     name: "libef60dynvib",
     vendor: true,
     srcs: [
         "dynvib.c",
         "dynvib_dsp.c",
+        "musicled.c",
+        "musicled_dsp.c",
     ],
     export_include_dirs: ["."],
     shared_libs: [

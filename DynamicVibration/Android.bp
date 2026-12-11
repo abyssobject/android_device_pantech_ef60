@@ -1,5 +1,7 @@
 // Dynamic vibration for the ef60: decides when the audio HAL may turn media sound into vibration
 // (audio/dynvib.c) and at which level, and adds the switch and the level to Settings > Sound.
+// Also the framework side of the dynamic RGB illumination (audio/musicled.c): its own switch and
+// settings under Settings > Display (MusicLedController, MusicLedSettingsActivity).
 android_app {
     name: "Ef60DynamicVibration",
     srcs: ["src/**/*.java"],

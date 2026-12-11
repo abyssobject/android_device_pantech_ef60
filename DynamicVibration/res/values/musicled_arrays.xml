@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dynamic RGB illumination: list preference entries. The colours are those the three LED
+     channels show without mixing ratios that depend on the LED (full or half channels). -->
+<resources>
+    <string-array name="musicled_mode_entries">
+        <item>@string/musicled_mode_rgb</item>
+        <item>@string/musicled_mode_one</item>
+    </string-array>
+    <string-array name="musicled_mode_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+    <string-array name="musicled_colour_entries">
+        <item>@string/musicled_colour_red</item>
+        <item>@string/musicled_colour_orange</item>
+        <item>@string/musicled_colour_yellow</item>
+        <item>@string/musicled_colour_green</item>
+        <item>@string/musicled_colour_cyan</item>
+        <item>@string/musicled_colour_blue</item>
+        <item>@string/musicled_colour_purple</item>
+        <item>@string/musicled_colour_white</item>
+    </string-array>
+    <string-array name="musicled_colour_values" translatable="false">
+        <item>FF0000</item>
+        <item>FF8000</item>
+        <item>FFFF00</item>
+        <item>00FF00</item>
+        <item>00FFFF</item>
+        <item>0000FF</item>
+        <item>FF00FF</item>
+        <item>FFFFFF</item>
+    </string-array>
+</resources>

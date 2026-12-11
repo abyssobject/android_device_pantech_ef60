@@ -3,6 +3,7 @@
 
 #include "dynvib.h"
 #include "dynvib_dsp.h"
+#include "musicled.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -283,6 +284,7 @@ void dynvib_set_parameters(struct str_parms *parms)
     int v;
     float f;
 
+    musicled_set_parameters(parms);
     pthread_mutex_lock(&g.lock);
     if (str_parms_get_int(parms, PARAM_SWITCH, &v) >= 0) {
         if (g.enabled != (v != 0))
@@ -316,6 +318,7 @@ void dynvib_set_parameters(struct str_parms *parms)
 
 void dynvib_get_parameters(struct str_parms *query, struct str_parms *reply)
 {
+    musicled_get_parameters(query, reply);
     pthread_mutex_lock(&g.lock);
     if (str_parms_has_key(query, PARAM_PATH))
         str_parms_add_int(reply, PARAM_PATH, g.enabled && ff_open());
@@ -328,6 +331,7 @@ void dynvib_get_parameters(struct str_parms *query, struct str_parms *reply)
 
 void dynvib_set_busy(bool busy)
 {
+    musicled_set_busy(busy);
     pthread_mutex_lock(&g.lock);
     g.busy = busy;
     if (busy)
@@ -345,6 +349,8 @@ void dynvib_write(enum dynvib_source source, unsigned int rate, unsigned int cha
 
     if (source >= DYNVIB_SRC_COUNT || (channels != 1 && channels != 2) || !rate)
         return;
+    /* dynamic RGB illumination: the same buffer, its own switch and conversion */
+    musicled_write((int)source, rate, channels, pcm, frames, usable, delay_ms);
     pthread_mutex_lock(&g.lock);
     now = now_ns();
 
@@ -420,6 +426,7 @@ void dynvib_write(enum dynvib_source source, unsigned int rate, unsigned int cha
 
 void dynvib_stop(enum dynvib_source source)
 {
+    musicled_stop((int)source);
     pthread_mutex_lock(&g.lock);
     if (source == g.owner)
         deactivate();
@@ -428,6 +435,7 @@ void dynvib_stop(enum dynvib_source source)
 
 void dynvib_dump(int fd)
 {
+    musicled_dump(fd);
     pthread_mutex_lock(&g.lock);
     dprintf(fd, "  dynamic vibration: switch %d level %d busy %d gain %.4f bt offset %d ms, "
             "vibrator %s, %s (%s output, delay %u ms), hops %" PRIu64 " (on %" PRIu64
