@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 11 Dec 2026 20:02:41 +0900
+Subject: [PATCH] audioflinger: playback capture buffer holds the source HAL's
+ start burst
+
+A track that is captured (screen recording with device audio, any
+AudioPlaybackCapture) is copied by interceptBuffer() into a PatchRecord
+that the remote submix output thread drains. The buffer is sized as
+"frames to be ready" (2 sink + 1 source buffer) plus two buffers of
+jitter on either side.
+
+The source mixer thread does not block while the buffer of its HAL is
+empty: when it leaves standby it writes as many buffers in a row as the
+HAL holds and is only throttled afterwards. All of them are intercepted
+before the sink thread has taken anything, so the level of the
+PatchRecord ends up near "to be ready" + the HAL buffer, and it stays
+there (both sides then run at the same rate). On ef60 the primary HAL
+buffer is 4 x 1440 frames (120 ms) and the PatchRecord 8776 frames:
+
+  mixer throttle end: throttle time(65)
+  interceptBuffer(139) PatchRecord 140 can not provide big enough
+      buffer 1388/1440, dropping 52 frames        (again after 120 ms,
+      330 ms, 1.05 s, 3.4 s)
+
+Every drop is a cut in the recorded sound. Measured with a 1 kHz sine
+played for 60 s into a screen recording: 4 breaks of the sine in the
+first 3.7 s, at the times of the "dropping" lines (the fifth drop is 49
+frames, one period of the tone), none in the 56 s after them. A
+recording of a video player showed 351 + 1440 + 1440 + 651 frames
+(81 ms) dropped at one start of playback.
+
+Add the room for what the source HAL holds (its latency) to the buffer.
+Only the capture copy is larger; nothing changes for a track that is
+not captured, and the level - the delay of the copy - is set by the
+threads as before.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I7d056f9b4e18850b48faf8b1e733f6a4f7809446
+---
+ services/audioflinger/AudioFlinger.cpp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/services/audioflinger/AudioFlinger.cpp b/services/audioflinger/AudioFlinger.cpp
+index 1c19c2b..0e3e043 100644
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -3865,6 +3865,16 @@ void AudioFlinger::updateSecondaryOutputsForTrack_l(
+         // That value should not impact latency as the secondary track is started before
+         // its buffer is full, see frameCountToBeReady.
+         size_t frameCount = frameCountToBeReady + 2 * (sourceFrameCount + sinkFrameCount);
++        // The source thread does not block either while it fills the empty buffer of its
++        // HAL: when it leaves standby, or after the HAL ran dry between two tracks, it writes
++        // as many buffers in a row as the HAL buffer holds (it is only throttled afterwards)
++        // and every one of them is intercepted into this buffer before the sink thread has
++        // taken anything. The margins above cover one source buffer of jitter, not that
++        // burst: with a HAL buffer of several source buffers interceptBuffer() dropped
++        // frames at each start of playback ("can not provide big enough buffer"), and for
++        // seconds after it, as the level stays where the burst left it. Add the room for
++        // what the source HAL holds (thread->mutex() is held by the callers).
++        frameCount += (size_t)thread->latency_l() * track->sampleRate() / 1000;
+         // The frameCount should also not be smaller than the secondary thread min frame
+         // count
+         size_t minFrameCount = AudioSystem::calculateMinFrameCount(
