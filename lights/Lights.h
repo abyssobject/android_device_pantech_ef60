@@ -46,6 +46,9 @@ class Lights : public BnLights {
     HwLightState mBattery{};
     // ... and the music colour: below a notification, an attention light and a blinking
     // battery light, above a steady battery light
+    void stopBlinkLocked();
+    bool mBlinking = false;         // the chip blinks (rgb_blink)
+    int mBlink[5] = {0, 0, 0, 0, 0};  // red, green, blue, on ms, off ms
     bool mMusicActive = false;      // the audio HAL holds a colour
     int mMusic[3] = {0, 0, 0};      // red, green, blue
     bool mMusicShown = false;       // the LED shows the music colour

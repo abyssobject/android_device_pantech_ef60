@@ -11,6 +11,7 @@
 #include <android-base/parseint.h>
 #include <android-base/strings.h>
 
+#include <algorithm>
 #include <dirent.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -58,6 +59,16 @@ constexpr const char* kRed[] = {"rgb-left-red", "rgb-right-red"};
 constexpr const char* kGreen[] = {"rgb-left-green", "rgb-right-green"};
 constexpr const char* kBlue[] = {"rgb-left-blue", "rgb-right-blue"};
 constexpr const char* kButtons[] = {"button-backlight-0", "button-backlight-1"};
+
+/*
+ * Blinking is done by the LP5523 itself (kernel: leds-lp5523 rgb_blink, "<red> <green> <blue>
+ * <on ms> <off ms>", "0" = stop): one engine per colour, started together. The timer trigger
+ * that was used before is one software timer per channel, each started when its channel is
+ * set up - the red, green and blue of a colour were lit at different times (measured
+ * 2026-12-12: a magenta light blinking 1 s / 1 s was red alone, then blue alone), and the
+ * timers stop while the phone is suspended.
+ */
+constexpr char kBlinkPath[] = "/sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/rgb_blink";
 
 int rgbToBrightness(int32_t color) {
     int r = (color >> 16) & 0xff, g = (color >> 8) & 0xff, b = color & 0xff;
@@ -217,6 +228,7 @@ bool Lights::musicWinsLocked() const {
 void Lights::applyMusicLocked() {
     const char* const leds[6] = {kRed[0], kRed[1], kGreen[0], kGreen[1], kBlue[0], kBlue[1]};
     if (!mMusicShown) {
+        stopBlinkLocked();
         for (int i = 0; i < 6; i++) {
             writeLed(leds[i], "trigger", "none");
             mMusicLast[i] = -1;
@@ -282,6 +294,13 @@ void Lights::startMusic() {
     std::thread(&Lights::musicLoop, this, fd).detach();
 }
 
+void Lights::stopBlinkLocked() {
+    if (!mBlinking) return;
+    // the channels show the brightness of their LED class devices again
+    if (!::android::base::WriteStringToFile("0", kBlinkPath)) PLOG(WARNING) << "stop " << kBlinkPath;
+    mBlinking = false;
+}
+
 void Lights::applyRgbLocked() {
     if (musicWinsLocked()) {
         applyMusicLocked();
@@ -302,6 +321,24 @@ void Lights::applyRgbLocked() {
         onMs = state->flashOnMs;
         offMs = state->flashOffMs;
     }
+    if (onMs > 0 && offMs > 0 && (r | g | b) != 0) {
+        const int want[5] = {r, g, b, onMs, offMs};
+        if (mBlinking && std::equal(want, want + 5, mBlink)) return;  // as it blinks already
+        // what the channels show when the blinking ends: nothing, until the next state
+        for (const char* led : kRed) setLed(led, 0, 0, 0);
+        for (const char* led : kGreen) setLed(led, 0, 0, 0);
+        for (const char* led : kBlue) setLed(led, 0, 0, 0);
+        char text[48];
+        snprintf(text, sizeof(text), "%d %d %d %d %d", r, g, b, onMs, offMs);
+        if (::android::base::WriteStringToFile(text, kBlinkPath)) {
+            mBlinking = true;
+            std::copy(want, want + 5, mBlink);
+            return;
+        }
+        // a kernel without rgb_blink: the timer triggers, as before
+        PLOG(WARNING) << "write " << kBlinkPath << " = " << text;
+    }
+    stopBlinkLocked();
     for (const char* led : kRed) setLed(led, r, onMs, offMs);
     for (const char* led : kGreen) setLed(led, g, onMs, offMs);
     for (const char* led : kBlue) setLed(led, b, onMs, offMs);

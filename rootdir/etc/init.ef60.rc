@@ -128,6 +128,9 @@ on boot
 
     # Touch/LED/backlight permissions
     chown system system /sys/class/backlight/fd922800.dsi.0/brightness
+    # blinking of the home key RGB LED in the LP5523: lights HAL (user system)
+    chown system system /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/rgb_blink
+    chmod 0664 /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/rgb_blink
     chmod 0664 /sys/class/backlight/fd922800.dsi.0/brightness
 
     # Remote processors (ADSP, modem, WCNSS) start after /vendor/firmware is mounted
