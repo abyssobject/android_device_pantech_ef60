@@ -25,6 +25,8 @@
 /dev/block/by-name/modem                /firmware              vfat   ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 wait
 
 /devices/platform/soc/f9a55000.usb/ci_hdrc.0/usb*   auto       auto   defaults                                                  voldmanaged=usb:auto
+# microSD slot = SDC2 (kernel: sdhc_2, host mmc1); vendor fstab.qcom: "/devices/msm_sdcc.2/mmc_host/mmc1* ... voldmanaged=sdcard1:auto"
+/devices/platform/soc/f98a4900.mmc/mmc_host*        auto       auto   defaults                                                  voldmanaged=sdcard1:auto
 
 # zRAM: 2048 MB logical size (compressed swap, lz4 — kernel default CONFIG_ZRAM_DEF_COMP="lz4")
 /dev/block/zram0                        none                   swap   defaults                                                  zramsize=2147483648,swapprio=10,notrim
