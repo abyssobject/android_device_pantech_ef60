@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 11 Dec 2026 22:34:11 +0900
+Subject: [PATCH 4/4] recovery: no misc partition: nothing to reset is not a
+ failed data wipe
+
+WipeData() resets the memtag message in the misc partition after the
+volumes are formatted and counts a failure of that as a failed wipe. A
+device without a misc partition (ef60) has no such message, so every
+factory reset ended, with /data and /cache formatted, in
+
+  Resetting memtag message...
+  Failed to reset memtag message: failed to find /misc partition
+  Data wipe failed.
+
+and PostWipeData() was skipped. As for the BCB ("no misc partition is not
+an error"), the missing partition is logged and is not an error; any
+other failure of the write still fails the wipe.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I147fad5468ce77394b82071edd3fee5ae9a34577
+---
+ install/wipe_data.cpp | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/install/wipe_data.cpp b/install/wipe_data.cpp
+index 6cce36c..66a7cc1 100644
+--- a/install/wipe_data.cpp
++++ b/install/wipe_data.cpp
+@@ -158,8 +158,14 @@ bool WipeData(Device* device, bool keep_memtag_mode, std::string_view data_fstyp
+     ui->Print("Resetting memtag message...\n");
+     std::string err;
+     if (!WriteMiscMemtagMessage({}, &err)) {
+-      ui->Print("Failed to reset memtag message: %s\n", err.c_str());
+-      success = false;
++      // A device without a misc partition has no memtag message to reset: that is not a failed
++      // wipe (the volumes were formatted, and "Data wipe failed." was shown all the same).
++      if (err.find("failed to find /misc partition") != std::string::npos) {
++        LOG(INFO) << "No misc partition, no memtag message to reset";
++      } else {
++        ui->Print("Failed to reset memtag message: %s\n", err.c_str());
++        success = false;
++      }
+     }
+   }
+   if (success) {

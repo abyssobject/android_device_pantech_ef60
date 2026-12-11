@@ -15,7 +15,11 @@
 # reservedsize: fs_mgr sets the ext4 reserve to 128 MiB for the reserved_disk group (AOSP default);
 # without it the filesystem kept mke2fs's 5 % root-only reserve (149 MiB on userdata, 411 MiB once
 # grown to Data) that no app or system service could use.
-/dev/block/by-name/Data                 /data                  f2fs   noatime,nosuid,nodev,inline_xattr                         latemount,wait,check,formattable,fileencryption=adiantum,reservedsize=128M
+# F2FS: "reservedsize=" only tunes ext4 (fs_mgr: is_extfs). The same 128 MiB for the reserved_disk
+# group (AID 1065) are the mount options reserve_root= (in 4 KiB blocks) and resgid=; without them
+# an app could fill an F2FS /data to 0 bytes and not even root could write any more (measured on
+# an image file, 2026-12-11).
+/dev/block/by-name/Data                 /data                  f2fs   noatime,nosuid,nodev,inline_xattr,reserve_root=32768,resgid=1065 latemount,wait,check,formattable,fileencryption=adiantum
 /dev/block/by-name/Data                 /data                  ext4   noatime,nosuid,nodev,barrier=1,noauto_da_alloc            latemount,wait,check,formattable,fileencryption=adiantum,fsverity,reservedsize=128M
 # persist holds per-unit calibration (sensors, Wi-Fi/BT addresses): strictly read-only here.
 # ro + noload = no journal replay and no superblock update; no "check" (e2fsck opens the device
