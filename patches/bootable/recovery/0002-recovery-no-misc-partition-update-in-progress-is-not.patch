@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 11 Dec 2026 09:08:21 +0900
+Subject: [PATCH] recovery: no misc partition: update in progress is not a
+ failed write
+
+"Apply update" writes "--reason=update_in_progress" to the bootloader control
+block, so that an install cut short by a reboot comes back to the recovery. A
+device without a misc partition has no BCB (ef60: no "misc" in the partition
+table, and its bootloader looks for that name only), and the menu showed
+
+  ERROR: recovery: Failed to WriteUpdateInProgress: failed to find /misc partition
+
+The three places that clear the BCB already treat a missing misc partition as
+the device's layout (INFO); this fourth BCB user was left out. Treat it the
+same. Any other failure is still an error. The running install is tracked by
+PromptAndWait() as before; only the note across a reboot cannot exist here.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: I9690a4234cb258514b7365e5e1c6d584ece450f2
+---
+ recovery.cpp | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/recovery.cpp b/recovery.cpp
+index 8aba08c..b1ad44c 100644
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -455,7 +455,14 @@ static void run_graphics_test(RecoveryUI* ui) {
+ static void WriteUpdateInProgress() {
+   std::string err;
+   if (!update_bootloader_message({ "--reason=update_in_progress" }, &err)) {
+-    LOG(ERROR) << "Failed to WriteUpdateInProgress: " << err;
++    // A device without a misc partition has no BCB the bootloader would read: the note cannot
++    // be kept across a reboot there (PromptAndWait() still tracks the running install itself).
++    // That is the device's layout, not a failed write to show as an error on the screen.
++    if (err.find("failed to find /misc partition") != std::string::npos) {
++      LOG(INFO) << "No misc partition, update in progress not recorded in the BCB";
++    } else {
++      LOG(ERROR) << "Failed to WriteUpdateInProgress: " << err;
++    }
+   }
+ }
+ 
+-- 
+2.34.1
+
