@@ -79,6 +79,9 @@ BOARD_KERNEL_CMDLINE += gpu_sched.sched_policy=2
 # tools/mkqcdtboot.py. Kernel and dt.img are prebuilts taken from a verified release image,
 # kept in the kernel repository (see kernel/pantech/ef60/prebuilt/VERSION).
 TARGET_PREBUILT_KERNEL := kernel/pantech/ef60/prebuilt/zImage
+# The build system wants the configuration named as soon as kernel/pantech/ef60 holds a source
+# tree; with TARGET_FORCE_PREBUILT_KERNEL it does not compile it (prebuilt/build-kernel.sh does).
+TARGET_KERNEL_CONFIG := qcom_defconfig ef60_android.config ef60_size.config ef60_audio.config
 TARGET_FORCE_PREBUILT_KERNEL := true
 BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/mkbootimg.mk
 BOARD_CUSTOM_BOOTIMG := true
