@@ -22,8 +22,7 @@ TARGET_NO_BOOTLOADER := true
 BUILD_BROKEN_DUP_RULES := true
 BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 
-# Kernel: mainline Linux 7.x built from kernel/pantech/ef60-mainline
-# (= ~/android/lineage23-ef60-linux7/kernel/linux, branch ef60-l7)
+# Kernel: mainline Linux 7.3 in kernel/pantech/ef60 (branch ef60-l7-audio), packed as a prebuilt
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_KERNEL_IMAGE_NAME := zImage
@@ -77,9 +76,9 @@ BOARD_KERNEL_CMDLINE += gpu_sched.sched_policy=2
 
 # Pantech LK (CAF) takes the device tree from a QCDT block (dt_size in the boot header).
 # AOSP mkbootimg cannot write that, so mkbootimg.mk builds the image and converts it with
-# tools/mkqcdtboot.py. Kernel and dt.img are prebuilts taken from a verified release image
-# (scripts/sync_prebuilt_kernel.sh; see device/pantech/ef60-kernel/VERSION).
-TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)-kernel/zImage
+# tools/mkqcdtboot.py. Kernel and dt.img are prebuilts taken from a verified release image,
+# kept in the kernel repository (see kernel/pantech/ef60/prebuilt/VERSION).
+TARGET_PREBUILT_KERNEL := kernel/pantech/ef60/prebuilt/zImage
 TARGET_FORCE_PREBUILT_KERNEL := true
 BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/mkbootimg.mk
 BOARD_CUSTOM_BOOTIMG := true

@@ -6,7 +6,7 @@ msm-3.4 kernel nor the KGSL/QMI proprietary userspace:
 
 | Area | Stack |
 |---|---|
-| Kernel | Linux 7.3.6 + ef60 patches (prebuilt in `device/pantech/ef60-kernel`, QCDT dt.img) |
+| Kernel | Linux 7.3.6 + ef60 patches (`kernel/pantech/ef60`, prebuilt zImage + QCDT dt.img in its `prebuilt/`) |
 | Graphics | DRM/MSM (Adreno 330) + Mesa freedreno + minigbm + drm_hwcomposer |
 | Video codecs | Venus (V4L2 stateful) + v4l2_codec2 |
 | Camera | CAMSS + IMX135 / S5K6B2YX sensor drivers, camera HAL in `camera/` |
@@ -23,9 +23,8 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 | Path | Contents |
 |---|---|
 | `device/pantech/ef60` | this tree |
-| `device/pantech/ef60-kernel` | prebuilt zImage + dt.img, `build-kernel.sh`, `VERSION` (source commit, hashes) |
+| `kernel/pantech/ef60` | Linux 7.3 source (branch `ef60-l7-audio`); `prebuilt/`: zImage + dt.img that the ROM packs, `build-kernel.sh`, `VERSION` (source commit, hashes) |
 | `vendor/pantech/ef60-mainline` | firmware and the fingerprint matcher; origin of each file in its `proprietary-files.txt` |
-| kernel source | ef60 Linux 7.3 tree (branch `ef60-l7-audio`), commit named in `ef60-kernel/VERSION` |
 
 ## Building
 
@@ -34,11 +33,13 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
        repo init -u https://github.com/LineageOS/android.git -b lineage-23.2 --git-lfs
        repo sync
 
-2. Extra projects: put this in `.repo/local_manifests/ef60.xml` (with the three ef60 repositories
-   above added as `<project>` entries from where they are published), then `repo sync` again:
+2. Extra projects: put this in `.repo/local_manifests/ef60.xml`, then `repo sync` again:
 
        <manifest>
          <remote name="linux-msm" fetch="https://github.com/linux-msm" />
+         <project path="device/pantech/ef60" name="abyssobject/android_device_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
+         <project path="kernel/pantech/ef60" name="abyssobject/android_kernel_pantech_ef60-linux7" remote="github" revision="refs/heads/ef60-l7-audio" />
+         <project path="vendor/pantech/ef60-mainline" name="abyssobject/android_vendor_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
          <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-23.2" />
          <project path="external/linux-msm/qrtr" name="qrtr" remote="linux-msm" revision="refs/heads/master" />
          <project path="external/linux-msm/rmtfs" name="rmtfs" remote="linux-msm" revision="refs/heads/master" />
@@ -86,11 +87,11 @@ not changed.
 The ROM build packs the prebuilt kernel (`mkbootimg.mk`: header v0 image with the QCDT block the
 Pantech LK expects, made by `tools/mkqcdtboot.py`). To rebuild the prebuilt from source:
 
-    device/pantech/ef60-kernel/build-kernel.sh <kernel source dir>
+    kernel/pantech/ef60/prebuilt/build-kernel.sh
 
 It merges `qcom_defconfig` + `ef60_android.config` + `ef60_size.config` + `ef60_audio.config`,
 builds the zImage and `qcom-msm8974-pantech-ef60-cam.dtb`, checks the size limit of the LK load
-layout and writes zImage + dt.img (`tools/mkqcdt.py`) into `device/pantech/ef60-kernel`.
+layout and writes zImage + dt.img (`mkqcdt.py`) into `kernel/pantech/ef60/prebuilt`.
 The kernel command line comes from `BoardConfig.mk`; the LK passes only 512 bytes of it.
 
 ## Display refresh rate

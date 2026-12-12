@@ -5,11 +5,11 @@
 # Boot / recovery images for the Pantech (CAF) LK: an AOSP header-v0 image with the QCDT
 # device-tree block appended and its size stored in the CAF dt_size header slot. AOSP mkbootimg
 # can no longer do that, so the image is built without the DT and then converted by
-# tools/mkqcdtboot.py. The kernel and dt.img are the prebuilts in device/pantech/ef60-kernel
-# (taken from a verified release boot image by scripts/sync_prebuilt_kernel.sh).
+# tools/mkqcdtboot.py. The kernel and dt.img are the prebuilts in
+# kernel/pantech/ef60/prebuilt (taken from a verified release boot image).
 
 EF60_QCDT_TOOL := device/pantech/ef60/tools/mkqcdtboot.py
-EF60_DT_IMAGE := device/pantech/ef60-kernel/dt.img
+EF60_DT_IMAGE := kernel/pantech/ef60/prebuilt/dt.img
 
 # The kernel must be a prerequisite: INTERNAL_BOOTIMAGE_FILES does not name it. Without it the
 # image could be packed before the new prebuilt kernel was copied to $(PRODUCT_OUT)/kernel
