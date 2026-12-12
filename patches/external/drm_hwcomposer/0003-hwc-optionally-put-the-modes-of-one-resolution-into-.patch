@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 12 Dec 2026 10:19:07 +0900
+Subject: [PATCH] hwc: optionally put the modes of one resolution into one
+ config group
+
+Every mode got a config group of its own, so Android never changed the
+refresh rate by itself: the display manager looks for the mode it wants
+only inside the config group of the default mode (a "minimum refresh
+rate" of 75 with a 60 Hz default mode kept 60 Hz, while SurfaceFlinger's
+debug call for a mode id switched fine).
+
+ro.vendor.hwc.drm.use_config_groups=1 gives the modes of one resolution
+(and scan type) one group. Off by default: a group promises switches
+without a visible glitch, and a KMS driver that needs a full modeset
+for a new refresh rate does not keep that promise.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Change-Id: Ieff58a5ff04c61840859b9d8501d8ab3d2c6ea26
+---
+ hwc/HwcDisplayConfigs.cpp | 21 ++++++++++++++++++++-
+ utils/properties.cpp      | 12 ++++++++++++
+ utils/properties.h        |  1 +
+ 3 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/hwc/HwcDisplayConfigs.cpp b/hwc/HwcDisplayConfigs.cpp
+index 9a1ff5a..fa8c46b 100644
+--- a/hwc/HwcDisplayConfigs.cpp
++++ b/hwc/HwcDisplayConfigs.cpp
+@@ -21,8 +21,12 @@
+ #include <cmath>
+ #include <cstring>
+ 
++#include <map>
++#include <tuple>
++
+ #include "compositor/DisplayInfo.h"
+ #include "drm/DrmConnector.h"
++#include "utils/properties.h"
+ 
+ constexpr uint32_t kHeadlessModeDisplayWidthMm = 163;
+ constexpr uint32_t kHeadlessModeDisplayHeightMm = 122;
+@@ -107,6 +111,9 @@ bool HwcDisplayConfigs::Init(DrmConnector &connector) {
+ 
+   ConfigId first_config_id = next_config_id;
+   uint32_t next_group_id = 1;
++  const bool use_config_groups = Properties::UseConfigGroups();
++  // (width, height, interlaced) -> group, when modes are grouped
++  std::map<std::tuple<uint16_t, uint16_t, bool>, uint32_t> groups;
+   for (const auto &mode : connector.GetModes()) {
+     bool disabled = false;
+     if ((mode.GetRawMode().flags & DRM_MODE_FLAG_3D_MASK) != 0) {
+@@ -116,7 +123,19 @@ bool HwcDisplayConfigs::Init(DrmConnector &connector) {
+     }
+ 
+     const ConfigId new_config_id = next_config_id++;
+-    const uint32_t new_group_id = next_group_id++;
++    uint32_t new_group_id = 0;
++    if (use_config_groups) {
++      const auto &raw = mode.GetRawMode();
++      const auto key = std::make_tuple(raw.hdisplay, raw.vdisplay,
++                                       (raw.flags & DRM_MODE_FLAG_INTERLACE) !=
++                                           0);
++      auto it = groups.find(key);
++      if (it == groups.end())
++        it = groups.emplace(key, next_group_id++).first;
++      new_group_id = it->second;
++    } else {
++      new_group_id = next_group_id++;
++    }
+     hwc_configs[new_config_id] = {
+         .id = new_config_id,
+         .group_id = new_group_id,
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index 5a874c5..ca05330 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -144,4 +144,16 @@ auto Properties::GetDevicePath() -> std::string {
+   return {path_pattern};
+ }
+ 
++/**
++ * @brief Put the modes of one resolution into one config group.
++ *
++ * Android only changes the refresh rate on its own inside the config group of
++ * the default mode (frame rate settings, battery saver, thermal limits). Off
++ * by default: a group promises switches without a visible glitch, and a KMS
++ * driver that needs a full modeset for a new refresh rate does not keep that.
++ */
++auto Properties::UseConfigGroups() -> bool {
++  return (property_get_bool("ro.vendor.hwc.drm.use_config_groups", 0) != 0);
++}
++
+ }  // namespace android
+diff --git a/utils/properties.h b/utils/properties.h
+index e127761..4647bed 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -36,6 +36,7 @@ class Properties {
+   static auto GetCtmHandling() -> CtmHandling;
+   static auto GetBackendOverride() -> std::string;
+   static auto GetDevicePath() -> std::string;
++  static auto UseConfigGroups() -> bool;
+ };
+ 
+ }  // namespace android

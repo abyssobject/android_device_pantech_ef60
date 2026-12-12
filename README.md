@@ -93,6 +93,18 @@ builds the zImage and `qcom-msm8974-pantech-ef60-cam.dtb`, checks the size limit
 layout and writes zImage + dt.img (`tools/mkqcdt.py`) into `device/pantech/ef60-kernel`.
 The kernel command line comes from `BoardConfig.mk`; the LK passes only 512 bytes of it.
 
+## Display refresh rate
+
+The panel driver offers two modes: the stock 60 Hz one (preferred: boot, recovery, charger and the
+default after a factory reset) and 75 Hz, the same picture timing with a 179.49 MHz pixel clock
+(the D-PHY timing table of the device tree is scaled with the link rate). Settings > Display >
+"Minimum refresh rate" (LineageOS, shown by `config_show_min_refresh_rate_switch`) chooses between
+them. For Android to switch, both modes have to be in one config group
+(`ro.vendor.hwc.drm.use_config_groups=1`, drm_hwcomposer patch 0003). A switch is a full modeset
+(the screen is black for about half a second), so there is no content-driven switching: the
+rate stays where the setting put it, and battery saver falls back to 60 Hz through the framework's
+own vote. `panel_pantech_ef60_r63311.max_hz=60` on the kernel command line removes the 75 Hz mode.
+
 ## Static overlays
 
 `overlay-static/` is merged at build time (not an RRO, see `device.mk`), for resources an RRO
