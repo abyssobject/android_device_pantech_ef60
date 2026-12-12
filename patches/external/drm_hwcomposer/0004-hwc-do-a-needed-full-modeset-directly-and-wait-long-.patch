@@ -1,0 +1,189 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 12 Dec 2026 14:07:48 +0900
+Subject: [PATCH] hwc: do a needed full modeset directly and wait long enough
+ for it
+
+With ro.vendor.hwc.drm.use_config_groups=1 a config group may hold modes
+the KMS driver can only change with a full modeset, and:
+
+- Every change first failed as a seamless test and commit and was then
+  retried. The seamless test of the configs at init already says which
+  pairs work: keep its result next to the group and ask for the full
+  modeset right away where it failed.
+
+- The present fence of that commit was waited for 500 ms. A DSI panel
+  that is turned off and on needs more (630 ms measured), so the wait
+  timed out and the buffers and blobs of the previous frame were
+  released before the new one was presented. Wait up to 3 s for a frame
+  with a full modeset; other frames keep 500 ms.
+
+12 changes between 60 and 75 Hz, half of them with a frame on every
+vsync: no seamless failure and no fence timeout any more (one of each
+per change before).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Iaeaca3e1da3d29a780b8e995de333ed2c01c7b01
+---
+ drm/DrmAtomicStateManager.cpp | 23 +++++++++++++++++++----
+ drm/DrmAtomicStateManager.h   |  2 ++
+ hwc/HwcDisplay.cpp            |  7 ++++++-
+ hwc/HwcDisplayConfigs.cpp     |  1 +
+ hwc/HwcDisplayConfigs.h       |  4 ++++
+ 5 files changed, 32 insertions(+), 5 deletions(-)
+
+diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
+index 2aad05f..96435cf 100644
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -35,6 +35,15 @@
+ 
+ namespace android {
+ 
++namespace {
++// When the wait for a present fence times out the resources of the frame before
++// are released, so the time must be longer than a frame can take. A frame with
++// a full modeset includes turning the panel off and on, which is several
++// hundred ms with a DSI panel (measured: 630 ms).
++constexpr int kPresentTimeoutMs = 500;
++constexpr int kModesetPresentTimeoutMs = 3000;
++}  // namespace
++
+ auto DrmAtomicStateManager::CreateInstance(DrmDisplayPipeline *pipe)
+     -> std::shared_ptr<DrmAtomicStateManager> {
+   auto dasm = std::shared_ptr<DrmAtomicStateManager>(
+@@ -53,17 +62,18 @@ DrmAtomicStateManager::~DrmAtomicStateManager() {
+ 
+ void DrmAtomicStateManager::WaitLastFrame() {
+   SharedFd present_fence;
++  int timeout_ms = 0;
+   {
+     std::lock_guard lock(mutex_);
+     present_fence = last_present_fence_;
++    timeout_ms = last_present_timeout_ms_;
+   }
+ 
+   if (present_fence) {
+     // NOLINTNEXTLINE(misc-const-correctness)
+     ATRACE_NAME("WaitPriorFramePresented");
+ 
+-    constexpr int kTimeoutMs = 500;
+-    const int err = sync_wait(*present_fence, kTimeoutMs);
++    const int err = sync_wait(*present_fence, timeout_ms);
+     if (err != 0) {
+       ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+             errno);
+@@ -130,8 +140,10 @@ bool DrmAtomicStateManager::CommitFrame(AtomicCommitArgs &args) {
+   bool nonblock = !args.blocking && !args.active;
+ 
+   flags |= nonblock ? DRM_MODE_ATOMIC_NONBLOCK : 0U;
++  bool full_modeset = args.display_mode && !args.seamless;
+   auto err = drmModeAtomicCommit(*drm->GetFd(), pset.get(), flags, drm);
+   if (err != 0 && args.seamless) {
++    full_modeset = true;
+     ALOGE(
+         "Seamless commit failed, retrying a full modeset (visual artifacts may "
+         "be observed). Error: %s",
+@@ -165,6 +177,8 @@ bool DrmAtomicStateManager::CommitFrame(AtomicCommitArgs &args) {
+     {
+       const std::lock_guard lock(mutex_);
+       last_present_fence_ = args.out_fence;
++      last_present_timeout_ms_ = full_modeset ? kModesetPresentTimeoutMs
++                                              : kPresentTimeoutMs;
+       frame_objects_.emplace(std::move(args.used_kms_objects));
+       frames_staged_++;
+     }
+@@ -491,6 +505,7 @@ void DrmAtomicStateManager::ThreadFn() {
+ 
+   for (;;) {
+     SharedFd present_fence;
++    int timeout_ms = 0;
+ 
+     {
+       std::unique_lock lk(mutex_);
+@@ -506,6 +521,7 @@ void DrmAtomicStateManager::ThreadFn() {
+       tracking_at_the_moment = frames_staged_;
+ 
+       present_fence = last_present_fence_;
++      timeout_ms = last_present_timeout_ms_;
+       if (!present_fence)
+         continue;
+     }
+@@ -513,8 +529,7 @@ void DrmAtomicStateManager::ThreadFn() {
+     {
+       // NOLINTNEXTLINE(misc-const-correctness)
+       ATRACE_NAME("AsyncWaitForBuffersSwap");
+-      constexpr int kTimeoutMs = 500;
+-      auto err = sync_wait(*present_fence, kTimeoutMs);
++      auto err = sync_wait(*present_fence, timeout_ms);
+       if (err != 0) {
+         ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+               errno);
+diff --git a/drm/DrmAtomicStateManager.h b/drm/DrmAtomicStateManager.h
+index 97390d9..b896f0b 100644
+--- a/drm/DrmAtomicStateManager.h
++++ b/drm/DrmAtomicStateManager.h
+@@ -147,6 +147,8 @@ class DrmAtomicStateManager {
+   // Objects for nonblocking frames are pushed to the back of the queue.
+   std::queue<KmsObjects> frame_objects_ GUARDED_BY(mutex_);
+   SharedFd last_present_fence_ GUARDED_BY(mutex_);
++  // How long the frame of last_present_fence_ may take to be presented.
++  int last_present_timeout_ms_ GUARDED_BY(mutex_){};
+   int frames_staged_ GUARDED_BY(mutex_){};
+   int frames_tracked_ GUARDED_BY(mutex_){};
+ };
+diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
+index 67fa00c..ade06d8 100644
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -816,7 +816,11 @@ std::optional<AtomicCommitArgs> HwcDisplay::CreateFrameUpdateCommit(
+     }
+ 
+     a_args.display_mode = staged_config->mode;
+-    a_args.seamless = true;
++    // A driver that failed the seamless test for this pair of configs fails
++    // the commit as well: ask for the full modeset right away.
++    const auto *current_config = GetCurrentConfig();
++    a_args.seamless = current_config != nullptr &&
++                      current_config->seamless_id == staged_config->seamless_id;
+   }
+ 
+   // order the layers by z-order
+@@ -1176,6 +1180,7 @@ void HwcDisplay::SetConfigGroupsForActiveConfig() {
+     commit_args.seamless = true;
+     if (pipeline_->atomic_state_manager->ExecuteAtomicCommit(commit_args)) {
+       config.group_id = active_config->group_id;
++      config.seamless_id = active_config->seamless_id;
+     }
+   }
+ 
+diff --git a/hwc/HwcDisplayConfigs.cpp b/hwc/HwcDisplayConfigs.cpp
+index fa8c46b..9ffaab5 100644
+--- a/hwc/HwcDisplayConfigs.cpp
++++ b/hwc/HwcDisplayConfigs.cpp
+@@ -139,6 +139,7 @@ bool HwcDisplayConfigs::Init(DrmConnector &connector) {
+     hwc_configs[new_config_id] = {
+         .id = new_config_id,
+         .group_id = new_group_id,
++        .seamless_id = new_config_id,
+         .mode = mode,
+         .disabled = disabled,
+         .output_type = OutputType::kSystem,
+diff --git a/hwc/HwcDisplayConfigs.h b/hwc/HwcDisplayConfigs.h
+index a4e4d12..3c29c48 100644
+--- a/hwc/HwcDisplayConfigs.h
++++ b/hwc/HwcDisplayConfigs.h
+@@ -39,6 +39,10 @@ enum class OutputType : uint32_t {
+ struct HwcDisplayConfig {
+   ConfigId id{};
+   uint32_t group_id{};
++  // Configs with the same value can be switched without a full modeset (tested
++  // on the KMS driver). With Properties::UseConfigGroups() a group may hold
++  // configs for which that is not the case.
++  ConfigId seamless_id{};
+   DrmMode mode{};
+   bool disabled{};
+   OutputType output_type{};
+-- 
+2.34.1
+
