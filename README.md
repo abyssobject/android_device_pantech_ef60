@@ -104,6 +104,11 @@ them. For Android to switch, both modes have to be in one config group
 (the screen is black for about half a second), so there is no content-driven switching: the
 rate stays where the setting put it, and battery saver falls back to 60 Hz through the framework's
 own vote. `panel_pantech_ef60_r63311.max_hz=60` on the kernel command line removes the 75 Hz mode.
+drm_hwcomposer patch 0004 does that modeset directly and waits for it long enough.
+
+The MDP core clock is 240 MHz and goes up to 266.67 or 320 MHz (`mdp_opp_table` in the kernel device
+tree) only while a plane needs it: a video scaled down vertically at 75 Hz. The state file of the DRM
+debugfs shows the rate each CRTC needs as `core_clk_rate`.
 
 ## Static overlays
 
