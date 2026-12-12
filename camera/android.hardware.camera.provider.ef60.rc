@@ -1,5 +1,5 @@
 # group camera: /dev/media*, /dev/v4l-subdev*; group media: /dev/video* (shared by name with the
-# Venus codec nodes, see ueventd.ef60.rc)
+# Venus codec nodes, see ueventd.msm8974.rc)
 service vendor.camera-provider-ef60 /vendor/bin/hw/android.hardware.camera.provider.ef60
     interface aidl android.hardware.camera.provider.ICameraProvider/internal/0
     class hal

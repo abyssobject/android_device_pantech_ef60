@@ -1,5 +1,0 @@
-service vendor.vibrator-ef60 /vendor/bin/hw/android.hardware.vibrator-service.ef60
-    class hal
-    user system
-    group system input
-    shutdown critical

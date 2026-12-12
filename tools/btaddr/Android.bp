@@ -1,7 +1,0 @@
-// ef60: program the WCNSS Bluetooth public address (see btaddr.c)
-cc_binary {
-    name: "ef60-btaddr",
-    srcs: ["btaddr.c"],
-    vendor: true,
-    cflags: ["-Wall", "-Werror"],
-}

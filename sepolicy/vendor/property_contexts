@@ -1,7 +1,2 @@
-ro.ef60.bpf_allow_arm32    u:object_r:vendor_ef60_bpf_prop:s0 exact bool
-vendor.mesa.               u:object_r:vendor_ef60_gfx_prop:s0
-vendor.minigbm.            u:object_r:vendor_ef60_gfx_prop:s0
-persist.vendor.ef60.gpu    u:object_r:vendor_ef60_gfx_prop:s0 exact string
 persist.vendor.camera.privapp.list u:object_r:vendor_ef60_camera_prop:s0 exact string
-vendor.usb.ffs.ready       u:object_r:vendor_ef60_usb_prop:s0 exact bool
 persist.vendor.ef60.audio.stereo_spk u:object_r:vendor_ef60_audio_prop:s0 exact bool

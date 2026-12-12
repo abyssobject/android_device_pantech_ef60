@@ -1,6 +1,9 @@
 # device/pantech/ef60 — VEGA Secret UP on LineageOS 23.2 + mainline Linux 7.3
 
 Android device tree for the Pantech VEGA Secret UP (IM-A900S/K/L, MSM8974) on a mainline kernel.
+What is not tied to this board - boot image format, graphics, codecs, radio, GNSS, Wi-Fi, Bluetooth,
+USB gadget, key store, thermal, fingerprint, the platform part of init and SELinux, and most of the
+platform patches - is in `device/pantech/msm8974-common`, which this tree needs.
 Unlike the downstream trees (sky-vega-dev-team device_pantech_msm8974-common), it uses neither the
 msm-3.4 kernel nor the KGSL/QMI proprietary userspace:
 
@@ -12,7 +15,7 @@ msm-3.4 kernel nor the KGSL/QMI proprietary userspace:
 | Camera | CAMSS + IMX135 / S5K6B2YX sensor drivers, camera HAL in `camera/` |
 | Audio | QDSP6 (APR/AFE/ASM, q6voice) + WCD9320 |
 | Wi-Fi / BT | wcn36xx (nl80211) / btqcomsmd + AOSP BT HAL |
-| Modem helpers | qrtr-ns, rmtfs, tqftpserv, pd-mapper; RIL in `radio/` |
+| Modem helpers | qrtr-ns, rmtfs, tqftpserv, pd-mapper; RIL in `radio/` of the common tree |
 | Keystore | software KeyMint / Gatekeeper |
 | Memory | zRAM (lz4) + PSI lmkd |
 
@@ -22,7 +25,8 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 
 | Path | Contents |
 |---|---|
-| `device/pantech/ef60` | this tree |
+| `device/pantech/ef60` | this tree: what belongs to the ef60 board (audio, camera, sensors, lights, charging, touch, display settings, partitions, kernel command line) |
+| `device/pantech/msm8974-common` | the MSM8974 platform part, included by `BoardConfig.mk` and `device.mk` |
 | `kernel/pantech/ef60` | Linux 7.3 source (branch `ef60-l7-audio`); `prebuilt/`: zImage + dt.img that the ROM packs, `build-kernel.sh`, `VERSION` (source commit, hashes) |
 | `vendor/pantech/ef60-mainline` | firmware and the fingerprint matcher; origin of each file in its `proprietary-files.txt` |
 
@@ -38,6 +42,7 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
        <manifest>
          <remote name="linux-msm" fetch="https://github.com/linux-msm" />
          <project path="device/pantech/ef60" name="abyssobject/android_device_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
+         <project path="device/pantech/msm8974-common" name="abyssobject/android_device_pantech_msm8974-common-linux7" remote="github" revision="refs/heads/lineage-23.2" />
          <project path="kernel/pantech/ef60" name="abyssobject/android_kernel_pantech_ef60-linux7" remote="github" revision="refs/heads/ef60-l7-audio" />
          <project path="vendor/pantech/ef60-mainline" name="abyssobject/android_vendor_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
          <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-23.2" />
@@ -52,6 +57,7 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 
        device/pantech/ef60/patches/apply-patches.sh --apply
 
+   This applies the patches of `device/pantech/msm8974-common` first, then those of this tree.
    Without `--apply` the script only reports which patches are applied. Run it again after each
    `repo sync` (sync resets the projects).
 
@@ -84,7 +90,7 @@ not changed.
 
 ## Kernel
 
-The ROM build packs the prebuilt kernel (`mkbootimg.mk`: header v0 image with the QCDT block the
+The ROM build packs the prebuilt kernel (`mkbootimg.mk` of the common tree: header v0 image with the QCDT block the
 Pantech LK expects, made by `tools/mkqcdtboot.py`). To rebuild the prebuilt from source:
 
     kernel/pantech/ef60/prebuilt/build-kernel.sh

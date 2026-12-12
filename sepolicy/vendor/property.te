@@ -1,22 +1,2 @@
-# ef60: device opt-in read by the platform bpfloader (pure arm32 kernel + userspace)
-vendor_public_prop(vendor_ef60_bpf_prop)
-get_prop(bpfloader, vendor_ef60_bpf_prop)
-
-# ef60 graphics switches read inside every GL process (Mesa: vendor.mesa.*, minigbm gralloc:
-# vendor.minigbm.*) and the GPU on/off request (persist.vendor.ef60.gpu)
-vendor_public_prop(vendor_ef60_gfx_prop)
-get_prop({ appdomain zygote surfaceflinger bootanim mediaswcodec system_server audioserver hal_graphics_allocator_default hal_graphics_composer_default }, vendor_ef60_gfx_prop)
-set_prop(vendor_init, vendor_ef60_gfx_prop)
-
-# vendor.usb.ffs.ready: init's copy of sys.usb.ffs.ready (adbd's FunctionFS is ready) for the
-# USB gadget HAL - vendor domains may not read the platform's ffs_control_prop.
-vendor_internal_prop(vendor_ef60_usb_prop)
-set_prop(vendor_init, vendor_ef60_usb_prop)
-get_prop(vendor_init, ffs_control_prop)
-get_prop(hal_usb_gadget_default, vendor_ef60_usb_prop)
-
-# wifi.interface / wifi.direct.interface
-get_prop(system_server, wifi_hal_prop)
-
 # Stereo speaker (Settings > Sound): the state the primary audio HAL keeps over restarts.
 vendor_internal_prop(vendor_ef60_audio_prop)

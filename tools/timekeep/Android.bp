@@ -1,8 +1,0 @@
-// ef60: wall clock across reboots from the (read-only) PM8941 RTC counter, see timekeepd.c
-cc_binary {
-    name: "ef60-timekeepd",
-    srcs: ["timekeepd.c"],
-    vendor: true,
-    shared_libs: ["liblog"],
-    cflags: ["-Wall", "-Werror"],
-}

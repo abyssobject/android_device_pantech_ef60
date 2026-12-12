@@ -1,24 +1,3 @@
-# Boot scripts of init.ef60.rc, each in its own domain (vendor shell + vendor toybox only).
-
-# ef60-rproc.sh (on boot): starts the ADSP and WCNSS remote processors, picked by device address
-# through the /sys/class/remoteproc links (the modem is left alone).
-type ef60_rproc, domain;
-type ef60_rproc_exec, exec_type, vendor_file_type, file_type;
-init_daemon_domain(ef60_rproc)
-allow ef60_rproc vendor_shell_exec:file rx_file_perms;
-allow ef60_rproc vendor_toolbox_exec:file rx_file_perms;
-allow ef60_rproc sysfs:dir r_dir_perms;
-allow ef60_rproc sysfs:lnk_file read;
-# remoteprocN/state of the ADSP and WCNSS. Not a label of their own: a genfs label covers the
-# whole subtree, and the SMD/GLINK devices (Bluetooth hci0, Wi-Fi, audio, sensors) live below
-# remoteprocN (2026-12-05 p117: ef60-btaddr could no longer reach hci0). The index changes
-# between boots, so the state files cannot be named one by one.
-allow ef60_rproc sysfs:file rw_file_perms;
-# the modem entry is only looked at (path and state), never written
-allow ef60_rproc ef60_sysfs_modem_rproc:dir r_dir_perms;
-allow ef60_rproc ef60_sysfs_modem_rproc:file getattr;
-allow ef60_rproc ef60_sysfs_modem_rproc:lnk_file read;
-
 # ef60-vibnode.sh (on boot): the PM8941 vibrator input node (found by name through
 # /sys/class/input) gets owner audioserver for dynamic vibration; group and label stay.
 type ef60_vibnode, domain;
@@ -35,19 +14,3 @@ allow ef60_vibnode self:global_capability_class_set { chown fowner };
 # chmod 0660 by a process outside the node's group (input) makes the kernel ask for CAP_FSETID
 # only to decide whether a set-gid bit may stay; 0660 has none, nothing is lost without it
 dontaudit ef60_vibnode self:global_capability_class_set fsetid;
-
-# ef60-gpu-gate.sh (post-fs-data): GPU (freedreno) or software rendering for this boot, with a
-# fallback after two GPU boots in a row that did not complete.
-type ef60_gpu_gate, domain;
-type ef60_gpu_gate_exec, exec_type, vendor_file_type, file_type;
-init_daemon_domain(ef60_gpu_gate)
-allow ef60_gpu_gate vendor_shell_exec:file rx_file_perms;
-allow ef60_gpu_gate vendor_toolbox_exec:file rx_file_perms;
-# is the Adreno node bound to its driver?
-allow ef60_gpu_gate sysfs:dir r_dir_perms;
-allow ef60_gpu_gate sysfs:lnk_file read;
-get_prop(ef60_gpu_gate, vendor_ef60_gfx_prop)
-set_prop(ef60_gpu_gate, vendor_ef60_gfx_prop)
-# boot markers and the fallback note in /data/vendor/ef60_gpu
-allow ef60_gpu_gate ef60_gpu_data_file:dir rw_dir_perms;
-allow ef60_gpu_gate ef60_gpu_data_file:file create_file_perms;

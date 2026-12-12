@@ -1,4 +1,0 @@
-service vendor.gatekeeper-ef60 /vendor/bin/hw/android.hardware.gatekeeper-service.ef60
-    class early_hal
-    user system
-    group system

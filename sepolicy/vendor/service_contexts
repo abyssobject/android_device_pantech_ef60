@@ -1,2 +1,0 @@
-# The gatekeeper's ISharedSecret instance (as on Cuttlefish): served by hal_gatekeeper_server
-android.hardware.security.sharedsecret.ISharedSecret/gatekeeper u:object_r:hal_gatekeeper_service:s0

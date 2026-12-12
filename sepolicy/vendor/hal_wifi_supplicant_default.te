@@ -1,3 +1,0 @@
-# The private driver command library (wpa_supplicant_8_lib) answers MACADDR for the station
-# interface named by wifi.interface.
-get_prop(hal_wifi_supplicant_default, wifi_hal_prop)

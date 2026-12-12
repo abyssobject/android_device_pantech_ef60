@@ -1,22 +1,4 @@
 # Pantech ef60 — vendor properties (mainline Linux 7.x)
-
-# Graphics
-ro.hardware.vulkan=
-debug.sf.latch_unsignaled=0
-ro.surface_flinger.vsync_event_phase_offset_ns=2000000
-ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000
 # The 60 Hz and 75 Hz modes of the panel are one config group: Android only picks a refresh rate
 # inside the group of the default mode (drm_hwcomposer patch 0003; a switch is a full modeset).
 ro.vendor.hwc.drm.use_config_groups=1
-
-# Bluetooth over the Linux HCI socket (btqcomsmd)
-bluetooth.core.le.vendor_capabilities.enabled=false
-persist.bluetooth.a2dp_offload.disabled=true
-
-# Wi-Fi: no wifi.direct.interface (the driver has no P2P interface types)
-
-# USB
-vendor.usb.controller=ci_hdrc.0
-
-# Fingerprint: legacy module fingerprint.fpc1080 (FPC1080 swipe sensor)
-ro.hardware.fingerprint=fpc1080

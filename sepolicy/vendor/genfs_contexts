@@ -1,67 +1,31 @@
+# Pantech ef60: devices of the board (by their place on the I2C and SPI buses)
 # LP5523 LEDs (RGB notification LED, touch key backlight) and the DSI panel backlight: lights HAL
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/leds u:object_r:sysfs_leds:s0
 # blinking of the RGB LED in the chip (all colours together): lights HAL
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/rgb_blink u:object_r:sysfs_leds:s0
-genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd922800.dsi/fd922800.dsi.0/backlight u:object_r:sysfs_leds:s0
 # home key boot rainbow switch: written by init (recovery) and vendor_init (Android), see file.te
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow u:object_r:ef60_sysfs_boot_led:s0
-
-# 2026-11-29 policy round 1
 # Fuel gauge (MAX17058) and charger (SMB347): health HAL
 genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply u:object_r:sysfs_batteryinfo:s0
-# USB cable detection (PM8941): system_server reads the extcon state
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-detect@900/extcon u:object_r:sysfs_extcon:s0
-# libdrm (in every GL process) reads the uevent file of the DRM device to find its driver
-genfscon sysfs /devices/platform/soc/fd900000.display-subsystem/fd900100.display-controller/uevent u:object_r:sysfs_gpu:s0
-# UDC of the chipidea controller: gadget state (framework gadget monitor) and speed (gadget HAL)
-genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/udc u:object_r:sysfs_udc:s0
 # wakeup sources listed by the suspend service
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-detect@900/wakeup u:object_r:sysfs_wakeup:s0
-# (no number after "wakeup": the wakeupN number changes whenever a wakeup source is added
-# before it - the USB controller became one on 2026-12-01 and wakeup8 was no longer the battery)
 genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply/battery/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/wakeup u:object_r:sysfs_wakeup:s0
-# the USB controller's glue device and the cable detection (charger SYSOK pin), wakeup sources
-# since 2026-12-01/02: 40 denials of system_suspend per boot (p58-avc-sysfs.txt)
-genfscon sysfs /devices/platform/soc/f9a55000.usb/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/usb-cable/wakeup u:object_r:sysfs_wakeup:s0
-# USB host mode (kernel pantech-ef60-usb-host-path): held while the phone powers a USB device
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:usb-host-path@1300/wakeup u:object_r:sysfs_wakeup:s0
-# more wakeup sources (suspend service): power key, RTC, charger, thermal, ADSP, gpio keys
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:pon@800/fc4cf000.spmi:pm8941@0:pon@800:pwrkey/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/rtc/rtc0/alarmtimer.0.auto/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/wakeup u:object_r:sysfs_wakeup:s0
 # the charging limit's wakeup source "smb347-limit" (since kernel 9175966af; 10 denials per boot on p102)
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/wakeup u:object_r:sysfs_wakeup:s0
-# the RTC device itself (since_epoch: ef60-timekeepd); its wakeup directories are labelled above
-genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-00/fc4cf000.spmi:pm8941@0:rtc@6000/rtc u:object_r:sysfs_rtc:s0
-genfscon sysfs /devices/platform/soc/fc4a9000.thermal-sensor/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/fe200000.remoteproc/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/queue/discard_max_bytes u:object_r:ef60_sysfs_emmc:s0
-genfscon proc /sys/kernel/firmware_config u:object_r:ef60_proc_firmware_config:s0
-genfscon proc /sys/vm/swappiness u:object_r:ef60_proc_swappiness:s0
-genfscon proc /sys/kernel/ftrace_dump_on_oops u:object_r:ef60_proc_ftrace_dump:s0
+genfscon sysfs /devices/platform/soc/f9964000.spi/spi_master/spi0/spi0.0/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/f9928000.i2c/i2c-6/6-0028/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode u:object_r:ef60_sysfs_charge_mode:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_start_threshold u:object_r:ef60_sysfs_charge_limit:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold u:object_r:ef60_sysfs_charge_limit:s0
 genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/ci_hdrc.0.ulpi/charger_type u:object_r:ef60_sysfs_usb_charger_type:s0
-genfscon sysfs /devices/virtual/thermal u:object_r:sysfs_thermal:s0
-genfscon sysfs /devices/platform/soc/fc880000.remoteproc/remoteproc u:object_r:ef60_sysfs_modem_rproc:s0
 # Camera light (PM8941 flash LED in torch mode, kernel LED white:torch): camera HAL
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-01/fc4cf000.spmi:pm8941@1:flash-led@d300/leds u:object_r:sysfs_ef60_torch:s0
 # USB cable detection (extcon-usb-gpio on the charger's SYSOK pin): system_server lists extcon devices
 genfscon sysfs /devices/platform/usb-cable/extcon u:object_r:sysfs_extcon:s0
-# eMMC statistics for the health HAL (getDiskStats / getStorageInfo -> storaged)
-genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/stat u:object_r:ef60_sysfs_emmc_stat:s0
-genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/rev u:object_r:ef60_sysfs_emmc_stat:s0
-genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/pre_eol_info u:object_r:ef60_sysfs_emmc_stat:s0
-genfscon sysfs /devices/platform/soc/f9824900.mmc/mmc_host/mmc0/mmc0:0001/life_time u:object_r:ef60_sysfs_emmc_stat:s0
 genfscon sysfs /devices/platform/soc/fda0c000.cci/i2c-4/4-0070/af_calibration u:object_r:sysfs_ef60_lens_cal:s0
-genfscon sysfs /devices/platform/soc/f9964000.spi/spi_master/spi0/spi0.0/wakeup u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/soc/f9928000.i2c/i2c-6/6-0028/wakeup u:object_r:sysfs_wakeup:s0
 # Tap to wake: the touchscreen may wake the system (wake_gesture), and its wakeup source
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture u:object_r:ef60_sysfs_tap_to_wake:s0
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wakeup u:object_r:sysfs_wakeup:s0

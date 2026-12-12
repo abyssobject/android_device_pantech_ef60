@@ -1,7 +1,0 @@
-# Needs the modem (location engine); started with it, see init.ef60.rc
-service vendor.gnss-ef60 /vendor/bin/hw/android.hardware.gnss-service.ef60
-    interface aidl android.hardware.gnss.IGnss/default
-    class hal
-    user gps
-    group system gps radio
-    disabled

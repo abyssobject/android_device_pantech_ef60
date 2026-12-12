@@ -44,14 +44,6 @@
 
     <!-- 2 GB RAM: keep fewer cached processes, rely on zRAM (2048 MB) + PSI lmkd -->
     <integer name="config_lowMemoryKillerMinFreeKbytesAdjust">-1</integer>
-    <bool name="config_enableBackgroundBlurs">false</bool>
-
-    <!-- Doze / suspend -->
-    <bool name="config_enableAutoPowerModes">true</bool>
-    <bool name="config_suspendWhenScreenOffDueToProximity">true</bool>
-
-    <!-- USB / MTP -->
-    <bool name="config_usbChargingMessage">true</bool>
 
     <!-- Wi-Fi: configured in the Wi-Fi module overlay (rro_overlays/Ef60WifiOverlay); the
          framework-res copies of those values are not read by the Wi-Fi service. -->
@@ -70,25 +62,6 @@
     <!-- Smart cover: Hall IC on gpio9 reports SW_LID (gpio-keys "smart_cover"); closing
          the cover puts the device to sleep, as in the stock msm8974-common overlay. -->
     <bool name="config_lidControlsSleep">true</bool>
-
-    <!-- Rear swipe fingerprint sensor: id 0, fingerprint (2), BIOMETRIC_WEAK (0xff).
-         The matcher runs in the normal world (no TEE), so it cannot be STRONG. -->
-    <string-array name="config_biometric_sensors" translatable="false">
-        <item>0:2:255</item>
-    </string-array>
-
-    <!-- First API level 19, but no fingerprintd store ever existed: give the vendor HAL
-         /data/vendor_de/<user>/fpdata (patches/frameworks_base-0002). -->
-    <bool name="config_fingerprintVendorDeStore">true</bool>
-
-    <!-- GNSS: Qualcomm XTRA (predicted orbits) for the MSM8974 modem's location engine, XTRA2
-         format, the servers of the msm8974 gps.conf. The GNSS HAL injects the file into the
-         modem (QMI LOC inject predicted orbits data). -->
-    <string-array name="config_gnssParameters" translatable="false">
-        <item>LONGTERM_PSDS_SERVER_1=https://xtrapath4.izatcloud.net/xtra2.bin</item>
-        <item>LONGTERM_PSDS_SERVER_2=https://xtrapath5.izatcloud.net/xtra2.bin</item>
-        <item>LONGTERM_PSDS_SERVER_3=https://xtrapath6.izatcloud.net/xtra2.bin</item>
-    </string-array>
 
     <!-- Settings > Display > Tap to wake: the maXTouch controller waits for a double tap in its
          slow idle scan while the panel is off (kernel atmel_mxt_ts, power HAL

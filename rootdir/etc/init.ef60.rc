@@ -1,107 +1,24 @@
-# Pantech VEGA Secret UP (ef60) — mainline Linux 7.x
+# Pantech VEGA Secret UP (ef60) — mainline Linux 7.x: what belongs to the ef60 board. The platform
+# part comes with the imports (device/pantech/msm8974-common). init runs the actions of this file
+# first, then those of the imported files in this order, for each trigger.
+import /vendor/etc/init/hw/init.msm8974.rc
+import /vendor/etc/init/hw/init.msm8974.usb.rc
 import /vendor/etc/init/hw/init.ef60.usb.rc
-
-on early-init
-    # Hardware watchdog (KPSS WDT): a hard hang (CPUs or bus locked, no panic possible) resets
-    # the SoC after 30 s instead of leaving the phone frozen until someone pulls the battery.
-    start watchdogd
-    mount debugfs debugfs /sys/kernel/debug mode=0755
-    # RT tasks (threaded IRQs, SurfaceFlinger, audio, binder RT) get their frequency from
-    # their utilization like every other task. The kernel default (1024) sends every RT wakeup
-    # to the top step: measured idle residency at 2265600 kHz 11-86 % with 92 % of the time in
-    # power collapse, hot idle CPUs and an early thermal cap at boot. 0: 0-2 % (12-08).
-    # The stock 3.4 kernel had no uclamp, RT work did not raise the clock either.
-    write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
-
-on init
-    # Remote processor firmware: /vendor/firmware (symlinks into the stock modem partition,
-    # mounted read-only at /firmware by fstab)
-    write /sys/module/firmware_class/parameters/path /vendor/firmware
-    # Linux 7 resolves direct firmware loads from init_task's root (nullfs/rootfs), which does
-    # not see the switched Android root, so every load fails with ENOENT. Always fall back to
-    # the sysfs loader: ueventd serves the files from firmware_directories (ueventd.ef60.rc).
-    write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
-
-    # zRAM: lz4 (fast on Krait); disksize comes from fstab zramsize=2147483648 (2048 MB)
-    # (no max_comp_streams on Linux 7: zram is always multi-stream, fs_mgr fails on that option)
-    write /sys/block/zram0/comp_algorithm lz4
-    write /proc/sys/vm/page-cluster 0
-    write /proc/sys/vm/swappiness 100
-
-    # Stall recorder. Several times (12-07, 12-08) one CPU stopped taking timer and IPI interrupts
-    # within a second of a Venus session start; the RCU stall panic restarts the phone, but a CPU
-    # that answers no backtrace IPI leaves nothing about where it stopped, and 162 decode runs
-    # with diagnostics did not reproduce it. Two small ftrace instances of their own (the global
-    # buffer belongs to atrace/Perfetto) are dumped into the kernel log by the panic and end up
-    # in pstore (console-ramoops): the buffer of the stopped CPU stays as it was at the stop.
-    #  ef60fast: what each CPU did last (context switch, interrupt, IPI, idle state)
-    #  ef60slow: what the others were doing around it (runtime PM, clocks, regulators, cpufreq)
-    # Measured 12-08: ~800 events/s idle on ef60fast, ~7/s on ef60slow. Read with
-    # scripts/dev/ftrace_dump_cpus.sh. Remove once the stall is found.
-    mkdir /sys/kernel/tracing/instances/ef60fast 0755 root root
-    write /sys/kernel/tracing/instances/ef60fast/buffer_size_kb 16
-    write /sys/kernel/tracing/instances/ef60fast/events/sched/sched_switch/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/irq/irq_handler_entry/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/irq/irq_handler_exit/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_raise/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_entry/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/ipi/ipi_exit/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/events/power/cpu_idle/enable 1
-    write /sys/kernel/tracing/instances/ef60fast/tracing_on 1
-    mkdir /sys/kernel/tracing/instances/ef60slow 0755 root root
-    write /sys/kernel/tracing/instances/ef60slow/buffer_size_kb 24
-    write /sys/kernel/tracing/instances/ef60slow/events/rpm/rpm_suspend/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/rpm/rpm_resume/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_enable/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_disable/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/clk/clk_set_rate/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_enable/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_disable/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/regulator/regulator_set_voltage/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/power/cpu_frequency/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/cpuhp/cpuhp_enter/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/events/thermal/cdev_update/enable 1
-    write /sys/kernel/tracing/instances/ef60slow/tracing_on 1
-    #  ef60venus: the steps of the venus power path that touch the hardware (runtime suspend /
-    #  resume, TZ suspend / resume, AXI halt, interrupt handler), every firmware command with the
-    #  power state it was sent in, and the legacy SCM calls (kernel: include/trace/events/ef60.h).
-    #  All four saved stalls stopped a CPU while it was running, at a session start after the 2 s
-    #  autosuspend; the last of these events in the stopped CPU's buffer names the step.
-    #  The SCM filter drops the cpuidle power collapse call (svc 1 cmd 2, tens per second).
-    mkdir /sys/kernel/tracing/instances/ef60venus 0755 root root
-    write /sys/kernel/tracing/instances/ef60venus/buffer_size_kb 8
-    write /sys/kernel/tracing/instances/ef60venus/events/ef60/ef60_scm/filter "svc != 1 || cmd != 2"
-    write /sys/kernel/tracing/instances/ef60venus/events/ef60/enable 1
-    write /sys/kernel/tracing/instances/ef60venus/tracing_on 1
-    # only these three, the more important ones last (the tail of the log survives in pstore)
-    write /proc/sys/kernel/ftrace_dump_on_oops ef60slow,ef60venus,ef60fast
 
 on fs
     mount_all /vendor/etc/fstab.ef60 --early
     # /mnt/vendor/persist is mounted read-only with a context= option (see fstab): no restorecon.
-    # /metadata (no metadata partition): init.ef60.metadata.rc in system_ext, after this action.
+    # /metadata (no metadata partition): init.msm8974.metadata.rc in system_ext, after this action.
 
 on late-fs
     mount_all /vendor/etc/fstab.ef60 --late
 
 on post-fs-data
-    # GPU (freedreno) unless the previous GPU boot did not complete (ef60-gpu-gate.sh);
-    # runs before SurfaceFlinger (class core starts on boot); domain ef60_gpu_gate
-    mkdir /data/vendor/ef60_gpu 0770 system system
-    exec - system system -- /vendor/bin/ef60-gpu-gate.sh
     # Backlight: the level the panel had before this boot, at the first moment /data can be
     # read (the kernel lit the panel with its own start value; lights/Lights.cpp). The lights
     # HAL itself starts later, with class hal.
     mkdir /data/vendor/ef60_bl 0770 system system
     exec u:r:hal_light_default:s0 system system -- /vendor/bin/hw/android.hardware.light-service.ef60 --restore
-    mkdir /data/vendor/wifi 0770 wifi wifi
-    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
-    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
-    mkdir /data/vendor/rmtfs 0770 system system
-    # wall clock from the RTC counter + saved offset, as early as /data allows (tools/timekeep)
-    mkdir /data/vendor/ef60_time 0700 system system
-    mkdir /data/vendor/nfc 0770 nfc nfc
-    start ef60-timekeepd
 
 on boot
     # Turn on zRAM swap (2048 MB) once userdata is available
@@ -133,17 +50,9 @@ on boot
     chmod 0664 /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/rgb_blink
     chmod 0664 /sys/class/backlight/fd922800.dsi.0/brightness
 
-    # Remote processors (ADSP, modem, WCNSS) start after /vendor/firmware is mounted
-    # The modem (q6v5-mss) is NOT started: it needs a combined mba.mbn while the stock
-    # partition only has split mba.mdt/b00, and every attempt crash-loops ("recovering ...").
-    # Indices follow probe order, so select ADSP/WCNSS by device address (ef60-rproc.sh,
-    # domain ef60_rproc).
-    exec - root root -- /vendor/bin/ef60-rproc.sh
     # Dynamic vibration: the audio HAL may use the vibrator input node (ef60-vibnode.sh,
     # domain ef60_vibnode); only that node, the other input devices stay root:input
     exec - root root -- /vendor/bin/ef60-vibnode.sh
-    # WCNSS Bluetooth stays "unconfigured" without a public address (see tools/btaddr)
-    start ef60-btaddr
 
 # Offline charging: the stock LK boots a cable power-on at <= 4 % battery with
 # androidboot.mode=charger (docs/OFFLINE_CHARGING.md). init then runs only the charger class
@@ -158,76 +67,6 @@ on property:sys.boot_completed=1
     # Home key boot rainbow (leds-lp5523): as on the stock phone it runs until the boot has
     # finished and the home screen is up; the kernel then applies the lights HAL's LED state.
     write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0
-    # GPU boot gate: this boot completed
-    rm /data/vendor/ef60_gpu/booting
-    rm /data/vendor/ef60_gpu/fail
-    # schedutil keeps the kernel's rate limit (150 us, from the driver's transition latency).
-    # A "rate_limit_us 2000" line used to be here with a per-policy path that does not exist
-    # (the tunables are global: cpufreq/schedutil/), so it never applied; measured 12-09 on a
-    # slow drag in Settings, 2000 us brought nothing (90th percentile frame 19 -> 26 ms).
-    write /sys/block/mmcblk0/queue/scheduler mq-deadline
-    write /sys/block/mmcblk0/queue/read_ahead_kb 512
-
-# ---- Modem helper daemons for the mainline q6v5-mss driver ----
-# EFS server of the modem. -r: read-only - the partitions are opened O_RDONLY and what the
-# modem writes stays in memory (and the SELinux policy gives rmtfs no write permission on
-# them). -P -o: the partitions by name. -s: start the modem remoteproc once the server is up.
-service rmtfs /vendor/bin/rmtfs -r -P -o /dev/block/by-name -s
-    class core
-    user root
-    group system
-    disabled
-    oneshot
-
-service watchdogd /system/bin/watchdogd 10 20
-    class core
-    user root
-    group root
-    priority -20
-    seclabel u:r:watchdogd:s0
-
-service tqftpserv /vendor/bin/tqftpserv
-    class core
-    user root
-    group system
-    disabled
-
-# base_vendor.mk adds the deprecated configstore HAL for shipping API <= 29, but it is not in the
-# FCM 6 manifest, so it aborts ("Could not register ISurfaceFlingerConfigs") in a loop.
-# This file is parsed first; the stock definition is then ignored as a duplicate.
-service vendor.configstore-hal /vendor/bin/hw/android.hardware.configstore@1.1-service
-    class hal
-    user system
-    group system
-    disabled
-
-# rmtfs/tqftpserv serve the modem only. The q6v5-mss remoteproc is disabled in the kernel DT
-# for now, so rmtfs exited with status 1 and init restarted it every ~5 s; the GPU lockups seen
-# on 11-26 came about 1 s after each of these restarts. Start them again with the modem.
-
-
-# 32-bit only device: init.boringssl.zygote32.rc and boringssl_self_test.zygote32.rc are symlinks
-# that init refuses to open (O_NOFOLLOW -> ELOOP), so run the 32-bit BoringSSL self tests here.
-on early-init && property:ro.product.cpu.abilist32=*
-    exec_start boringssl_self_test32_vendor
-
-on init && property:ro.product.cpu.abilist32=*
-    exec_start boringssl_self_test32
-
-on property:apex.all.ready=true && property:ro.product.cpu.abilist32=*
-    exec_start boringssl_self_test_apex32
-
-# Gives the WCNSS Bluetooth controller its public address (tools/btaddr). The address file in
-# persist belongs to bluetooth (0600); the mgmt and HCI user channel sockets need CAP_NET_ADMIN.
-# /dev/kmsg is root-only, so the messages reach the kernel log through stdio_to_kmsg.
-service ef60-btaddr /vendor/bin/ef60-btaddr
-    class late_start
-    user bluetooth
-    group bluetooth
-    capabilities NET_ADMIN
-    stdio_to_kmsg
-    disabled
-    oneshot
 
 # Charging policy (tools/chargerd): battery temperature zones and, when
 # persist.vendor.ef60.charger.ac=1, the high-current states for a wall charger. The property is
@@ -237,40 +76,3 @@ service ef60-chargerd /vendor/bin/ef60-chargerd
     class late_start
     user system
     group system
-
-# Wall clock across reboots (tools/timekeep): the RTC is a read-only counter, the real time is
-# counter + an offset this daemon saves. Started from post-fs-data above.
-service ef60-timekeepd /vendor/bin/ef60-timekeepd
-    class main
-    user system
-    group system
-    capabilities SYS_TIME
-    disabled
-
-# Venus video codec (docs/VIDEO_DECODER.md): the kernel probes it before /vendor is mounted, so
-# the firmware request fails then (and fw_devlink.sync_state=timeout keeps that from holding the
-# multimedia clock/power domains). Bind it again once the firmware (/vendor/firmware/venus.*) can
-# be loaded through ueventd.
-on boot
-    write /sys/bus/platform/drivers/qcom-venus/bind fdc00000.video-codec
-
-# Modem (docs/MODEM.md in the project tree) and the radio / GNSS HALs that talk to it. On by
-# default (vendor build.prop), persist.vendor.ef60.modem=0 keeps the modem off. Started during
-# boot, not after it: the telephony framework looks for the radio HALs as soon as the phone
-# process starts. The EFS partitions stay read-only (rmtfs -r).
-on property:persist.vendor.ef60.modem=1
-    start rmtfs
-    start vendor.radio-ef60
-    start vendor.gnss-ef60
-
-# Reboot and power off: no system sleep from here on. "adb reboot" takes no wake lock, and adbd -
-# with it the USB wake-up source - goes away early in the shutdown. With the deep sleep (RPM
-# assisted: only the PMIC RTC, the power key and the cable end it) a suspend in the middle of
-# the shutdown leaves the phone asleep with nothing left that would wake it.
-on shutdown
-    write /sys/power/wake_lock ef60-shutdown
-    # GPU boot gate: a shutdown or reboot that init itself carries out is not a GPU boot that
-    # hung, whether the boot had completed or not. 12-09: the framework shut the phone down
-    # for an empty battery some 50 s after each of nine boots in a row (before the boot
-    # completed), the gate counted two of them and switched the phone to softpipe for good.
-    rm /data/vendor/ef60_gpu/booting

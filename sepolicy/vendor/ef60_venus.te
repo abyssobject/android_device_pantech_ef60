@@ -1,6 +1,0 @@
-# V4L2 Codec2 service (mediacodec domain) on the Venus device nodes
-allow mediacodec video_device:chr_file rw_file_perms;
-allow mediacodec sysfs:dir r_dir_perms;
-allow mediacodec gpu_device:dir search;
-# Mesa/minigbm in the codec process read the ef60 graphics properties
-get_prop(mediacodec, vendor_ef60_gfx_prop)

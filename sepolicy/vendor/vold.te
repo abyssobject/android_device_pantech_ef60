@@ -1,5 +1,0 @@
-# vold's idle maintenance resolves the block device behind every ext4/f2fs fstab entry
-# (system/vold/IdleMaint.cpp, addFromFstab() -> Realpath(BlockDeviceForPath(mount point))),
-# which is a stat() of the partition node. AOSP allows that for userdata and metadata only;
-# /cache is a mounted ext4 partition here, labelled cache_block_device.
-allow vold cache_block_device:blk_file getattr;

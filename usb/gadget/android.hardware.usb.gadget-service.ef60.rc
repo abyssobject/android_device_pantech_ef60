@@ -1,5 +1,0 @@
-# groups: shell = configfs gadget directory and /dev/usb-ffs/adb, mtp = /dev/usb-ffs/{mtp,ptp}
-service vendor.usb_gadget_ef60 /vendor/bin/hw/android.hardware.usb.gadget-service.ef60
-    class hal
-    user system
-    group system shell mtp

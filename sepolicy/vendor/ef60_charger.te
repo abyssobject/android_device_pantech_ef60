@@ -1,16 +1,3 @@
-# Offline charging (androidboot.mode=charger): the health HAL started as "--charger"
-# (vendor.charger, domain charger_vendor).
-#
-# The charging screen (minui) draws through DRM. On this board /dev/dri is labelled gpu_device
-# (file_contexts), which the platform charger policy does not cover (it allows graphics_device).
-# 2026-12-11, first real charger boot: "avc: denied { search } name="dri" ... charger_vendor ->
-# gpu_device dir", "charger: gr_init failed". Without a screen the charger never schedules its
-# next screen update, waits with a timeout of 0 and spins (a battery update every 3 ms: the boot
-# logo stayed on, the battery went down while "charging").
-allow charger_vendor gpu_device:dir r_dir_perms;
-allow charger_vendor gpu_device:chr_file rw_file_perms;
-
-# The same binary as the normal health HAL (hal_health_default, ef60_round5.te): every battery
-# update reads the charging limit and the eMMC statistics.
-allow charger_vendor ef60_sysfs_emmc_stat:file r_file_perms;
+# The health HAL as "--charger" (offline charging) reads the charging limit of the SMB347.
+# Its other rules are in msm8974-common.
 allow charger_vendor ef60_sysfs_charge_limit:file r_file_perms;

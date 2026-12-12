@@ -7,29 +7,10 @@
 
 DEVICE_PATH := device/pantech/ef60
 
-# Architecture (MSM8974, Krait, 32-bit only)
-TARGET_ARCH := arm
-TARGET_ARCH_VARIANT := armv7-a-neon
-TARGET_CPU_ABI := armeabi-v7a
-TARGET_CPU_ABI2 := armeabi
-TARGET_CPU_VARIANT := krait
-TARGET_CPU_VARIANT_RUNTIME := krait
-
-TARGET_BOARD_PLATFORM := msm8974
-TARGET_BOOTLOADER_BOARD_NAME := MSM8974
-TARGET_NO_BOOTLOADER := true
-
-BUILD_BROKEN_DUP_RULES := true
-BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
+# MSM8974 platform
+include device/pantech/msm8974-common/BoardConfigCommon.mk
 
 # Kernel: mainline Linux 7.3 in kernel/pantech/ef60 (branch ef60-l7-audio), packed as a prebuilt
-BOARD_KERNEL_BASE := 0x00000000
-BOARD_KERNEL_PAGESIZE := 2048
-BOARD_KERNEL_IMAGE_NAME := zImage
-# Layout of the verified release images (scripts/mk_diag_boot.sh): the size-reduced kernel ends
-# at ~16 MB and the relocated zImage below 0x01e00000 (checked at every kernel build by
-# scripts/kbuild_small.sh), so the DT goes to 0x01e00000 and the ramdisk to 0x02000000.
-BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
 # The Pantech LK reads only the 512 byte cmdline field of the boot header (not extra_cmdline):
 # everything past byte 511 is dropped without a word. Until 2026-12-04 the line had grown to
 # ~560 bytes and lost "ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1" - the
@@ -74,35 +55,14 @@ BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx
 # The whole line is 500 bytes; LK passes 511 (scripts/dev/cmdline_len.sh).
 BOARD_KERNEL_CMDLINE += gpu_sched.sched_policy=2
 
-# Pantech LK (CAF) takes the device tree from a QCDT block (dt_size in the boot header).
-# AOSP mkbootimg cannot write that, so mkbootimg.mk builds the image and converts it with
-# tools/mkqcdtboot.py. Kernel and dt.img are prebuilts taken from a verified release image,
-# kept in the kernel repository (see kernel/pantech/ef60/prebuilt/VERSION).
+# Kernel and QCDT dt.img are prebuilts taken from a verified release image, kept in the kernel
+# repository (see kernel/pantech/ef60/prebuilt/VERSION); msm8974-common/mkbootimg.mk packs them.
 TARGET_PREBUILT_KERNEL := kernel/pantech/ef60/prebuilt/zImage
+BOARD_QCDT_IMAGE := kernel/pantech/ef60/prebuilt/dt.img
 # The build system wants the configuration named as soon as kernel/pantech/ef60 holds a source
 # tree; with TARGET_FORCE_PREBUILT_KERNEL it does not compile it (prebuilt/build-kernel.sh does).
 TARGET_KERNEL_CONFIG := qcom_defconfig ef60_android.config ef60_size.config ef60_audio.config
 TARGET_FORCE_PREBUILT_KERNEL := true
-BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/mkbootimg.mk
-BOARD_CUSTOM_BOOTIMG := true
-
-# Graphics: Adreno 330 via DRM/MSM + Mesa freedreno + minigbm + drm_hwcomposer
-BOARD_GPU_DRIVERS := freedreno
-BOARD_MESA3D_USES_MESON_BUILD := true
-# softpipe: CPU fallback while the Adreno 330 has no IOMMU on Linux 7 (no msm8974 GPU SMMU support
-# upstream); selected with vendor.mesa.android.no.kms.swrast=true (device.mk). No LLVM on Android.
-BOARD_MESA3D_GALLIUM_DRIVERS := freedreno softpipe
-BOARD_MESA3D_FORCE_SOFTPIPE := true
-BOARD_MESA3D_BUILD_LIBGBM := true
-TARGET_SCREEN_DENSITY := 480
-
-# /metadata mount point (aconfigd flag storage, apexd, odsign, PackageWatchdog). There is no metadata
-# partition in the stock layout, so init.ef60.metadata.rc bind-mounts /cache/metadata there.
-BOARD_USES_METADATA_PARTITION := true
-
-# /firmware: mount point for the stock modem (vfat) partition holding the ADSP/WCNSS/modem
-# images; /vendor/firmware/* symlinks point into it (firmware/Android.bp)
-BOARD_ROOT_EXTRA_FOLDERS := firmware
 
 # Partitions (stock layout — NOT modified)
 BOARD_FLASH_BLOCK_SIZE := 131072
@@ -116,13 +76,9 @@ BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 # /data = the "Data" partition (fstab.ef60): 8625569280 bytes (blockdev) on the 16 GB unit. The old
 # value (26534215680) came from the community ef60 trees and matched no partition of this unit.
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625569280
-TARGET_COPY_OUT_VENDOR := system/vendor
-TARGET_USERIMAGES_USE_EXT4 := true
-TARGET_USERIMAGES_USE_F2FS := true
 
 # Recovery
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.ef60
-TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 # DSI DCS backlight of the mainline panel driver (max_brightness 216)
 TARGET_RECOVERY_UI_BRIGHTNESS_FILE := /sys/class/backlight/fd922800.dsi.0/brightness
 TARGET_RECOVERY_UI_MAX_BRIGHTNESS_FILE := /sys/class/backlight/fd922800.dsi.0/max_brightness
@@ -130,22 +86,6 @@ TARGET_RECOVERY_UI_MAX_BRIGHTNESS_FILE := /sys/class/backlight/fd922800.dsi.0/ma
 # Properties
 TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop
 TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
-
-# VINTF: mainline kernel lacks ACK-only configs (ASHMEM, QUOTA2, ...)
-DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
-DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(DEVICE_PATH)/framework_compatibility_matrix.xml
-
-DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
-
-# Wi-Fi (wcn36xx, nl80211, no vendor HAL)
-BOARD_HOSTAPD_DRIVER := NL80211
-BOARD_WPA_SUPPLICANT_DRIVER := NL80211
-# Driver commands of the Wi-Fi service (setCountryCode -> COUNTRY xx): without a private
-# library wpa_supplicant has no handler and every command fails (wpa_supplicant_8_lib/).
-BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_ef60
-WPA_SUPPLICANT_VERSION := VER_0_8_X
-# install the AIDL supplicant init service (otherwise servicemanager retries it forever)
-WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 
 # Lineage health HAL: charging control in LIMIT mode on the smb347 thresholds (device.mk)
 $(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,false)
@@ -157,9 +97,8 @@ $(call soong_config_set,lineage_health,charging_control_limit_stop_path,/sys/cla
 # SELinux
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 
-# OTA (non-A/B device; Android 16 defaults AB_OTA_UPDATER to true)
-AB_OTA_UPDATER := false
+# OTA
 TARGET_OTA_ASSERT_DEVICE := ef60,ef60s,ef61k,ef62l,IM-A900S,IM-A900K,IM-A900L
 
-# Security patch (vendor = this build)
-VENDOR_SECURITY_PATCH := $(PLATFORM_SECURITY_PATCH)
+# Display
+TARGET_SCREEN_DENSITY := 480
