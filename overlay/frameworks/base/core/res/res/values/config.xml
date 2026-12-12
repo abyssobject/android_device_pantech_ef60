@@ -38,6 +38,14 @@
         <item>255</item>
     </integer-array>
 
+    <!-- The 60 and 75 Hz modes of the panel can only be changed with a full modeset (about half a
+         second black), so only the refresh rate setting, battery saver and the thermal limits
+         change the mode: DisplayManager.SWITCHING_TYPE_RENDER_FRAME_RATE_ONLY. With the default
+         the 60 Hz limit that the window manager gives to every app using a camera blanked the
+         screen whenever a camera was opened, changed or closed
+         (msm8974-common patches/frameworks/base/0009). -->
+    <integer name="config_defaultRefreshRateSwitchingType">3</integer>
+
     <!-- Navigation: 3-button by default; gesture nav stays selectable in Settings -->
     <integer name="config_navBarInteractionMode">0</integer>
     <bool name="config_showNavigationBar">true</bool>
