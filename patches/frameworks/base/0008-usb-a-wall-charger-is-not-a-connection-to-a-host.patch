@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 12 Dec 2026 15:00:40 +0900
+Subject: [PATCH] usb: a wall charger is not a connection to a host
+
+With the UDC sysfs state as the source, "attached" and "powered" were
+taken as CONNECTED. Both only say that there is VBUS: a wall charger
+stays in "powered", so the "USB debugging connected" and the file
+transfer notification were shown with nothing but a charger. Report
+CONNECTED from "default" on, i.e. after a host has reset the bus, which
+is also when the legacy android_usb class reported it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I50d164f15a25b0dd8d583d976826e01cb15b533e
+---
+ .../core/jni/com_android_server_UsbDeviceManager.cpp     | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/jni/com_android_server_UsbDeviceManager.cpp b/services/core/jni/com_android_server_UsbDeviceManager.cpp
+index 619fe6adc..a554ca889 100644
+--- a/services/core/jni/com_android_server_UsbDeviceManager.cpp
++++ b/services/core/jni/com_android_server_UsbDeviceManager.cpp
+@@ -288,10 +288,13 @@ class NativeGadgetMonitorThread {
+         JNIEnv *env = AndroidRuntime::getJNIEnv();
+         std::string gadgetState;
+ 
+-        if (!std::strcmp(state, "not attached\n")) {
++        // "attached" and "powered" only mean that there is power on the cable: a wall charger stays
++        // there. Only a host resets the bus ("default") and gives an address, and only then did the
++        // legacy android_usb class report CONNECTED.
++        if (!std::strcmp(state, "not attached\n") || !std::strcmp(state, "attached\n") ||
++            !std::strcmp(state, "powered\n")) {
+             gadgetState = "DISCONNECTED";
+-        } else if (!std::strcmp(state, "attached\n") || !std::strcmp(state, "powered\n") ||
+-                   !std::strcmp(state, "default\n") || !std::strcmp(state, "addressed\n")) {
++        } else if (!std::strcmp(state, "default\n") || !std::strcmp(state, "addressed\n")) {
+             gadgetState = "CONNECTED";
+         } else if (!std::strcmp(state, "configured\n")) {
+             gadgetState = "CONFIGURED";
+-- 
+2.34.1
+
