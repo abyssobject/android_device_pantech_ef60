@@ -110,7 +110,7 @@ them. For Android to switch, both modes have to be in one config group
 (`ro.vendor.hwc.drm.use_config_groups=1`, drm_hwcomposer patch 0003). A switch is a full modeset
 (the screen is black for about half a second), so there is no content-driven switching: the
 rate stays where the setting put it, and battery saver falls back to 60 Hz through the framework's
-own vote. Apps cannot cause a switch either: `config_defaultRefreshRateSwitchingType` is 3 (render frame
+own vote. The frame rate range of an app does not cause a switch either: `config_defaultRefreshRateSwitchingType` is 3 (render frame
 rate only, frameworks/base patch 0009), otherwise opening a camera at 75 Hz would go to 60 Hz. `panel_pantech_ef60_r63311.max_hz=60` on the kernel command line removes the 75 Hz mode.
 drm_hwcomposer patch 0004 does that modeset directly and waits for it long enough.
 
