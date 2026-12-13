@@ -75,6 +75,7 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0006 | wait for keystore2 |
 | | 0007 | never create encryption keys: that broke a /data whose first boot was interrupted |
 | | 0008 | continue as soon as keystore2 is ready |
+| | 0009 | do not create `/data/system/locksettings.db`: Android did not boot with the empty file |
 | vendor/twrp | 0001 | export `TW_USE_FSCRYPT_POLICY` to Soong |
 
 vold 0002 and vendor/twrp 0001 belong together. Without them libvold writes a 24 byte (v2) policy
