@@ -4,7 +4,7 @@
 OUT=/proc/self/fd/$2; ZIP=$3; DIR=/tmp/ef60-twrp; PART=/dev/block/by-name/recovery
 ui() { echo "ui_print $*" > $OUT; echo "ui_print" > $OUT; }
 fail() { ui "ERROR: $*"; rm -rf $DIR; exit 1; }
-hash() { sha256sum | cut -d' ' -f1; }
+digest() { sha256sum | cut -d' ' -f1; }
 
 ui "TWRP for the VEGA Secret UP (ef60)"
 ok=
@@ -17,7 +17,7 @@ done
 rm -rf $DIR; mkdir -p $DIR || fail "no space in /tmp"
 unzip -o -q "$ZIP" recovery.img recovery.sha256 -d $DIR || fail "cannot read the zip"
 want=$(cut -d' ' -f1 $DIR/recovery.sha256); size=$(stat -c %s $DIR/recovery.img)
-[ ${#want} = 64 ] && [ "$(hash < $DIR/recovery.img)" = "$want" ] || fail "recovery.img is damaged, nothing was written"
+[ ${#want} = 64 ] && [ "$(digest < $DIR/recovery.img)" = "$want" ] || fail "recovery.img is damaged, nothing was written"
 [ "$(head -c 8 $DIR/recovery.img)" = 'ANDROID!' ] || fail "recovery.img is not a boot image"
 [ "$size" -le "$(blockdev --getsize64 $PART)" ] || fail "recovery.img is too big, nothing was written"
 echo "set_progress 0.3" > $OUT
@@ -28,7 +28,7 @@ dd if=$DIR/recovery.img of=$PART bs=1048576 conv=fsync 2>/dev/null || fail "writ
 sync; echo 3 > /proc/sys/vm/drop_caches
 echo "set_progress 0.7" > $OUT
 ui "Reading it back..."
-[ "$(head -c $size $PART | hash)" = "$want" ] || fail "the partition differs, do not reboot to recovery before another try"
+[ "$(head -c $size $PART | digest)" = "$want" ] || fail "the partition differs, do not reboot to recovery before another try"
 rm -rf $DIR
 echo "set_progress 1.0" > $OUT
 ui "Done: $want"
