@@ -6,14 +6,17 @@ Subject: [PATCH] partition: keep /data decrypted when it is mounted again
 The encryption keys are lost when /data is unmounted. Add them after every mount
 and forget them after a format.
 
+Do not stack the bind mounts of the internal storage: Mount() and Post_Decrypt()
+both made one, UnMount() removed one, and the format failed with "is mounted".
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- partition.cpp  | 18 ++++++++++++++++++
+ partition.cpp  | 21 +++++++++++++++++++++
  partitions.hpp |  1 +
- 2 files changed, 19 insertions(+)
+ 2 files changed, 22 insertions(+)
 
 diff --git a/partition.cpp b/partition.cpp
-index 3b04d85..c94fde0 100755
+index 3b04d85..c184555 100755
 --- a/partition.cpp
 +++ b/partition.cpp
 @@ -1558,11 +1558,23 @@ bool TWPartition::Is_File_System_Writable(void) {
@@ -49,7 +52,17 @@ index 3b04d85..c94fde0 100755
  	if (Removable)
  		Update_Size(Display_Error);
  
-@@ -1820,6 +1834,10 @@ bool TWPartition::Wipe(string New_File_System) {
+@@ -1702,6 +1716,9 @@ bool TWPartition::Mount(bool Display_Error) {
+ 
+ bool TWPartition::Bind_Mount(bool Display_Error) {
+ 	if (TWFunc::Path_Exists(Symlink_Path)) {
++		// Replace an earlier one. A second mount on top would also show up on Symlink_Path, because
++		// the mounts are shared, and keep the partition busy after UnMount().
++		while (umount(Symlink_Mount_Point.c_str()) == 0) {}
+ 		if (mount(Symlink_Path.c_str(), Symlink_Mount_Point.c_str(), "", MS_BIND, NULL) < 0) {
+ 			return false;
+ 		}
+@@ -1820,6 +1837,10 @@ bool TWPartition::Wipe(string New_File_System) {
  		}
  		update_crypt = wiped;
  		update_crypt = false;

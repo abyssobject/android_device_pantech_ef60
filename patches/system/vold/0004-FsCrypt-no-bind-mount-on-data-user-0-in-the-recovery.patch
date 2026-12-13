@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ef60 <ef60@localhost>
 Date: Sun, 13 Dec 2026 16:58:09 +0900
-Subject: [PATCH 4/4] FsCrypt: no bind mount on /data/user/0 in the recovery
+Subject: [PATCH 4/5] FsCrypt: no bind mount on /data/user/0 in the recovery
 
 With this mount /data could not be unmounted, which a format or a change of the
 file system needs. A backup of /data contained /data/data a second time, and the
@@ -10,7 +10,8 @@ restore failed there: wiping /data had removed the source of the mount.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  FsCrypt.cpp | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ Utils.cpp   | 2 ++
+ 2 files changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/FsCrypt.cpp b/FsCrypt.cpp
 index 5fb9c83..4a82362 100644
@@ -26,3 +27,16 @@ index 5fb9c83..4a82362 100644
  
      // If /data/media/obb doesn't exist, create it and encrypt it with the
      // device policy.  Normally, device-policy-encrypted directories are created
+diff --git a/Utils.cpp b/Utils.cpp
+index 0adb9ac..7966530 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -1152,6 +1152,8 @@ std::string BuildDataMiscDePath(const std::string& volumeUuid, userid_t userId)
+ std::string BuildDataUserCePath(const std::string& volumeUuid, userid_t userId) {
+     // TODO: unify with installd path generation logic
+     std::string data(BuildDataPath(volumeUuid));
++    // The recovery has no bind mount of /data/data on /data/user/0, name the real directory
++    if (volumeUuid.empty() && userId == 0) return data + "/data";
+     return StringPrintf("%s/user/%u", data.c_str(), userId);
+ }
+ 
