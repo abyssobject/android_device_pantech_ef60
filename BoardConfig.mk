@@ -91,6 +91,8 @@ TW_SKIP_ADDITIONAL_FSTAB := true
 TW_NO_EXFAT_FUSE := true
 TW_INCLUDE_NTFS_3G := true
 TW_INCLUDE_FB2PNG := true
+# The RTC is a read-only counter. The ROM (ef60-timekeepd) saves the seconds to add to it.
+TW_RTC_OFFSET_FILE := /data/vendor/ef60_time/offset
 # recovery/root has its own init.recovery.usb.rc (configfs)
 TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_USE_TOOLBOX := true

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:27:32 +0900
+Subject: [PATCH 5/6] Set the clock from an offset file in seconds
+
+Adds TW_RTC_OFFSET_FILE for devices whose RTC is a read-only counter and whose ROM
+saves the difference to the real time as text. Without it the clock was in 1970:
+names of backups and screenshots, time stamps of every file written.
+---
+ Android.mk         |  3 +++
+ twrp-functions.cpp | 22 ++++++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/Android.mk b/Android.mk
+index 69e52e9..4dba559 100755
+--- a/Android.mk
++++ b/Android.mk
+@@ -431,6 +431,9 @@ endif
+ ifneq ($(TW_QCOM_ATS_OFFSET),)
+ 	LOCAL_CFLAGS += -DTW_QCOM_ATS_OFFSET=$(TW_QCOM_ATS_OFFSET)
+ endif
++ifneq ($(TW_RTC_OFFSET_FILE),)
++	LOCAL_CFLAGS += -DTW_RTC_OFFSET_FILE='"$(TW_RTC_OFFSET_FILE)"'
++endif
+ ifneq ($(TW_CLOCK_OFFSET),)
+ 	LOCAL_CFLAGS += -DTW_CLOCK_OFFSET=$(TW_CLOCK_OFFSET)
+ endif
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index cccb1e7..2aa32dd 100644
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -986,6 +986,28 @@ void TWFunc::Fixup_Time_On_Boot(const string& time_paths /* = "" */)
+ 
+ 	}
+ 
++#ifdef TW_RTC_OFFSET_FILE
++	// The RTC is a counter that cannot be set, and the ROM keeps "time - RTC" in seconds in a text
++	// file. The system time is the RTC counter at this point (set above).
++	if (time_paths.empty()) {
++		int64_t seconds = 0;
++		if (PartitionManager.Mount_By_Path(TW_RTC_OFFSET_FILE, false)) {
++			std::ifstream file(TW_RTC_OFFSET_FILE);
++			if (file >> seconds) {
++				gettimeofday(&tv, NULL);
++				if (tv.tv_sec + seconds > 1517600000) {
++					tv.tv_sec += seconds;
++					settimeofday(&tv, NULL);
++					fixed = true;
++					LOGINFO("TWFunc::Fixup_Time: Date and time corrected with %s: %s\n", TW_RTC_OFFSET_FILE, TWFunc::Get_Current_Date().c_str());
++					return;
++				}
++			}
++		}
++		LOGINFO("TWFunc::Fixup_Time: no usable offset in %s\n", TW_RTC_OFFSET_FILE);
++	}
++#endif
++
+ 	LOGINFO("TWFunc::Fixup_Time: will attempt to use the ats files now.\n");
+ 
+ 	// Devices with Qualcomm Snapdragon 800 do some shenanigans with RTC.

@@ -1,0 +1,2 @@
+# leds-lp5523 boot_rainbow (home key boot rainbow, ended by init.recovery.ef60.rc)
+type ef60_sysfs_boot_led, fs_type, sysfs_type;

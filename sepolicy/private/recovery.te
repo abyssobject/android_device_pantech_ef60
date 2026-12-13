@@ -43,6 +43,8 @@ recovery_only(`
   # Properties: ro.twrp.*, ro.crypto.*, sys.usb.*, ctl.*
   allow recovery property_type:property_service set;
   allow recovery property_type:file { getattr open read map };
+  # libresetprop: TWRP overrides ro.build.date.utc, so that an older ROM can be installed
+  allow recovery property_type:file { write setattr };
 
   # Decryption: servicemanager, keystore2, KeyMint, Gatekeeper and vold code run as recovery
   allow recovery self:binder *;
@@ -57,4 +59,10 @@ recovery_only(`
   allow recovery selinuxfs:dir { getattr open read search };
   allow recovery selinuxfs:file { getattr open read write map };
   allow recovery kernel:security { compute_av check_context compute_create compute_member };
+
+  # All ciphers are built in, the kernel only tries to load a module with a faster one
+  dontaudit recovery kernel:system module_request;
+
+  # The boot LED switch: init.recovery.ef60.rc is read by init itself
+  allow init ef60_sysfs_boot_led:file w_file_perms;
 ')
