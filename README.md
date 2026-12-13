@@ -26,7 +26,13 @@ JOBS=4 ~/twrp14/device/pantech/ef60/tools/build.sh ~/twrp14
 
 The result is `out/target/product/ef60/recovery.img`. `sync.sh` uses the fixed revisions of
 `manifest/twrp-14.1-pinned.xml`; `build.sh` applies the patches first.
-These three scripts have not been run from an empty directory yet.
+A second build in a separate directory with an empty `out`, from the same pinned sources (657 projects),
+has the same 3628 files. Three of them differ: `prop.default` (build time), `system/bin/recovery` (it
+contains the commit id of the patched sources, which moves strings) and the list of checksums.
+`sync.sh` was not tested with a download into an empty directory.
+
+`tools/mkzip.sh <source directory> <recovery.img> <output.zip>` packs the image into a zip for TWRP or
+the Lineage Recovery. It is signed with the public AOSP test key.
 
 ## Patches
 
@@ -51,6 +57,7 @@ These three scripts have not been run from an empty directory yet.
 | | 0017 | add the encryption keys again when /data is mounted again |
 | | 0018 | do not lose a `twrp` command that follows another one |
 | | 0019 | ignore the touchscreen while the screen is off |
+| | 0020 | keep the log after a reboot (`/cache/recovery/last_log.gz`) |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -107,7 +114,8 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Damaged backup | refused, the existing data is kept |
 | File manager, terminal, log copy, language | works |
 | Start from the recovery partition | works (test build) |
-| Reboot menu, settings after a restart | not verified |
+| Reboot menu: System, Recovery, Bootloader | works |
+| Settings after a restart | kept |
 | Power Off | not verified; with a cable connected the boot loader is expected to start the charging mode |
 | First start of Android after Factory Reset or Format Data | not tested |
 | Decryption with PIN, pattern or password | not tested |

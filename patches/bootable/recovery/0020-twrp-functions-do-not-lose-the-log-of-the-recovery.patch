@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 21:17:44 +0900
+Subject: [PATCH] twrp-functions: do not lose the log of the recovery
+
+Copy_Log() did not wait for pigz. A reboot saved the log twice in a row: the
+second call found the empty file of the first one, copied it to last_log.gz
+and dropped the older log. The reboot could also come before the end of pigz.
+
+Wait for pigz, save the log once and write last_log.gz at the end of the
+session. Android keeps only the files that begin with last_ when it boots.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ twrp-functions.cpp | 22 ++++++++--------------
+ twrp.cpp           |  1 -
+ 2 files changed, 8 insertions(+), 15 deletions(-)
+
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index 5046955..913f0d6 100644
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -544,20 +544,15 @@ void TWFunc::Copy_Log(string Source, string Destination) {
+ 			_exit(-1);
+ 		}
+ 	} else {
++		int status = 0;
++
+ 		close(logPipe[0]);
+-		if (write(logPipe[1], destLogBuffer.c_str(), destLogBuffer.size()) < 0) {
+-			LOGINFO("Unable to append to persistent log: %s\n", Destination.c_str());
+-			close(logPipe[1]);
+-			close(destination_fd);
+-			return;
+-		}
+-		if (write(logPipe[1], srcLogBuffer.c_str(), srcLogBuffer.size()) < 0) {
++		if (write(logPipe[1], destLogBuffer.c_str(), destLogBuffer.size()) < 0 ||
++			write(logPipe[1], srcLogBuffer.c_str(), srcLogBuffer.size()) < 0)
+ 			LOGINFO("Unable to append to persistent log: %s\n", Destination.c_str());
+-			close(logPipe[1]);
+-			close(destination_fd);
+-			return;
+-		}
+ 		close(logPipe[1]);
++		// The file is empty until pigz is done: do not read it or reboot before that.
++		Wait_For_Child(pigz_pid, &status, "pigz", false);
+ 	}
+ 	close(destination_fd);
+ }
+@@ -579,12 +574,9 @@ void TWFunc::Update_Log_File(void) {
+ 	}
+ 
+ 	std::string logCopy = recoveryDir + "log.gz";
+-	std::string lastLogCopy = recoveryDir + "last_log.gz";
+-	copy_file(logCopy, lastLogCopy, 0600);
+ 	Copy_Log(TMP_LOG_FILE, logCopy);
+ 	chown(logCopy.c_str(), 1000, 1000);
+ 	chmod(logCopy.c_str(), 0600);
+-	chmod(lastLogCopy.c_str(), 0640);
+ 
+ 	if (get_log_dir() == CACHE_LOGS_DIR) {
+ 		if (PartitionManager.Mount_By_Path("/cache", false)) {
+@@ -614,6 +606,8 @@ int TWFunc::tw_reboot(RebootCommand command)
+ {
+ 	DataManager::Flush();
+ 	Update_Log_File();
++	// Android deletes everything in /cache/recovery that does not begin with last_
++	copy_file(get_log_dir() + "recovery/log.gz", get_log_dir() + "recovery/last_log.gz", 0640);
+ 
+ 	// Always force a sync before we reboot
+ 	sync();
+diff --git a/twrp.cpp b/twrp.cpp
+index b257780..bf3716a 100644
+--- a/twrp.cpp
++++ b/twrp.cpp
+@@ -324,7 +324,6 @@ static void process_recovery_mode(twrpAdbBuFifo* adb_bu_fifo, bool skip_decrypti
+ 
+ static void reboot() {
+ 	gui_msg(Msg("rebooting=Rebooting..."));
+-	TWFunc::Update_Log_File();
+ 	string Reboot_Arg;
+ 	DataManager::GetValue("tw_reboot_arg", Reboot_Arg);
+ 	if (Reboot_Arg == "recovery")
