@@ -106,6 +106,16 @@ After Format Data TWRP does not create /data/media: the ROM has to create it, wi
 TWRP clears the read-only flag of **all** block devices, SD card included, when it starts and around
 installations (`Unlock_Block_Partitions()`). `blockdev --setro` does not protect a device from it.
 
+## Start
+
+The boot loader loads the ramdisk at 0x02000000 and ignores the address in the header. Its logo is on the
+screen from 0x03200000, so the ramdisk may have 18 MiB at most; the build fails if it is larger. A larger
+one is written over the picture and shows up as garbage before TWRP starts.
+
+The ramdisk is compressed with zstd: the kernel shows nothing until it is unpacked, which takes until 2.7 s
+after the start of the kernel (15.5 s with lzma). The start page appears at 6.3 s and the main page at 9.8 s.
+The command line, with the voltage, GPU and clock parameters, is the one of the ROM.
+
 ## Test results
 
 Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the real partitions: the
@@ -114,7 +124,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Function | Result |
 |---|---|
 | Display, official interface, brightness, screen off and on | works |
-| Decryption of /data, no screen lock | works |
+| Decryption of /data, no screen lock | worked before patches 0006-0008 of system/vold; not tested again with them |
 | ADB, MTP with Windows | works; a 20 MB file is identical after a copy in both directions |
 | Size and free space in Windows (MTP) | equal to the file system, also after writing, deleting and mounting again |
 | Clock, battery level, CPU temperature, screenshot | works |
@@ -137,6 +147,9 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Reboot menu: System, Recovery, Bootloader | works |
 | Settings after a restart | kept |
 | Log after a restart (`/cache/recovery/last_log.gz`) | kept, also after Android was started |
+| Discard of 2 GB on the eMMC as in Format Data, with writes to /cache at the same time | the longest write waits 0.24 s; with the secure discard of before 14.75 s for 256 MB (the kernel reboots at 15 s) |
+| Format Data of the real /data with the fixed image | not tested |
+| /data whose first boot was interrupted (image file) | no encryption keys are created |
 | Power Off | not verified; with a cable connected the boot loader is expected to start the charging mode |
 | First start of Android after Factory Reset or Format Data | not tested |
 | Decryption with PIN, pattern or password | not tested |
