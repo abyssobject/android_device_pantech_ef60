@@ -40,6 +40,8 @@ These three scripts have not been run from an empty directory yet.
 | | 0007 | no crash when something is drawn while the screen is off |
 | | 0008 | keep the command FIFO between the start page and the main page |
 | | 0009 | restore adb when the MTP server dies |
+| | 0010 | convert the binary XML files of Android on a 32 bit device |
+| | 0011 | title of a restore started from the command line |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -62,6 +64,8 @@ into the 12 byte (v1) structure of libtar, and file backups abort with a corrupt
 /data is the partition named `Data` (mmcblk0p28). `userdata` (mmcblk0p27) is not used by the ROM. It is
 not offered by TWRP, and neither are persist, modem, modemst1/2, fsg, rawdata, phoneinfo and the boot loader.
 
+After Format Data TWRP does not create /data/media: the ROM has to create it, with its encryption policy.
+
 TWRP clears the read-only flag of **all** block devices, SD card included, when it starts and around
 installations (`Unlock_Block_Partitions()`). `blockdev --setro` does not protect a device from it.
 
@@ -73,12 +77,15 @@ Tested on an IM-A900L, started from RAM.
 |---|---|
 | Display, official interface, brightness, screen off and on | works |
 | Decryption of /data, no screen lock | works |
-| ADB, MTP with Windows | works, see the known issue |
+| ADB, MTP with Windows | works |
 | Clock, battery level, CPU temperature, screenshot | works |
 | `twrp` commands while the screen is off | works |
 | Compressed backup of Boot and Cache, with digests | works; Boot is identical to the partition |
-| Restore | not tested |
-| Format Data, Factory Reset, Wipe, EXT4/F2FS change and repair | not tested |
+| ADB while the recovery process is stopped or restarts | works |
+| Backup and restore of Data and Cache, EXT4 and F2FS (all 4 combinations, image files) | works; contents, modes, owners, labels and links are identical |
+| Backup and restore of Boot (image file) | works |
+| Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
+| EXT4/F2FS change and repair from the menu | not tested |
 | Zip installation, signature with the release key, image installation, sideload | not tested |
 | Decryption with PIN, pattern or password | not tested |
 | USB OTG, vibrator, terminal, reboot menu, power off | not tested |
@@ -86,10 +93,6 @@ Tested on an IM-A900L, started from RAM.
 
 ### Known issues
 
-- **USB can disappear when TWRP restarts adbd.** This was seen twice: after a restart of the recovery
-  process, and at the start of a test that unmounts /data. After the first one the new adbd failed for
-  at least 36 seconds with `failed to write USB descriptors: No such process`: FunctionFS was still
-  active. What keeps it open is not known. Not fixed.
 - A 32 GB microSD card was damaged during the tests (unreadable sectors in both FATs) after about 6 GB
   were written to it. It is not known whether the card, the contacts or the driver of the SD host is
   the cause. Do not rely on microSD for a backup until this is clear.
