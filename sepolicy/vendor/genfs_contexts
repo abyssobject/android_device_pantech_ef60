@@ -20,7 +20,6 @@ genfscon sysfs /devices/platform/soc/f9928000.i2c/i2c-6/6-0028/wakeup u:object_r
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode u:object_r:ef60_sysfs_charge_mode:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_start_threshold u:object_r:ef60_sysfs_charge_limit:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold u:object_r:ef60_sysfs_charge_limit:s0
-genfscon sysfs /devices/platform/soc/f9a55000.usb/ci_hdrc.0/ci_hdrc.0.ulpi/charger_type u:object_r:ef60_sysfs_usb_charger_type:s0
 # Camera light (PM8941 flash LED in torch mode, kernel LED white:torch): camera HAL
 genfscon sysfs /devices/platform/soc/fc4cf000.spmi/spmi-0/0-01/fc4cf000.spmi:pm8941@1:flash-led@d300/leds u:object_r:sysfs_ef60_torch:s0
 # USB cable detection (extcon-usb-gpio on the charger's SYSOK pin): system_server lists extcon devices
