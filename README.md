@@ -48,6 +48,7 @@ These three scripts have not been run from an empty directory yet.
 | | 0015 | a factory reset drops the restorecon digests, so that Android labels new directories |
 | | 0016 | restore of an encrypted /data: extended headers of libtar with binary data |
 | | 0017 | add the encryption keys again when /data is mounted again |
+| | 0018 | do not lose a `twrp` command that follows another one |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
