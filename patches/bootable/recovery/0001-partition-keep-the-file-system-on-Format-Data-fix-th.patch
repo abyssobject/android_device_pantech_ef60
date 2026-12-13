@@ -1,8 +1,8 @@
-From e761a208d4b28a4253a9a3b7b2a5314f9a7b6de9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:00:44 +0900
-Subject: [PATCH] partition: keep the file system on Format Data, fix the f2fs
- format
+Subject: [PATCH 1/2] partition: keep the file system on Format Data, fix the
+ f2fs format
 
 Format Data formatted with the fstab type, so an f2fs /data became ext4. Use the
 file system that is on the partition; the fstab type is only for a blank one.
@@ -71,6 +71,3 @@ index 8c53567..f170dc2 100755
  		Recreate_AndSec_Folder();
  		gui_msg("done=Done.");
  		return true;
--- 
-2.34.1
-
