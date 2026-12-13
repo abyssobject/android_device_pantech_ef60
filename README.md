@@ -125,7 +125,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Function | Result |
 |---|---|
 | Display, official interface, brightness, screen off and on | works |
-| Decryption of /data, no screen lock | worked before patches 0006-0008 of system/vold; not tested again with them |
+| Decryption of /data, no screen lock | works |
 | ADB, MTP with Windows | works; a 20 MB file is identical after a copy in both directions |
 | Size and free space in Windows (MTP) | equal to the file system, also after writing, deleting and mounting again |
 | Clock, battery level, CPU temperature, screenshot | works |
@@ -137,7 +137,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Backup and restore of Boot (image file) | works |
 | Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
 | EXT4/F2FS change (both directions) and repair from the menu, Data and Cache (image files) | works |
-| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore |
+| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 124 entries identical, readable after the restore |
 | Zip installation | a correctly signed zip is installed; unsigned, modified and foreign ones are refused |
 | Image installation, Boot and Recovery (image files) | works |
 | Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
@@ -150,13 +150,21 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Log after a restart (`/cache/recovery/last_log.gz`) | kept, also after Android was started |
 | Discard of 2 GB on the eMMC as in Format Data, with writes to /cache at the same time | the longest write waits 0.24 s; with the secure discard of before 14.75 s for 256 MB (the kernel reboots at 15 s) |
 | Format Data of the real /data with the fixed image | not tested |
-| /data whose first boot was interrupted (image file) | no encryption keys are created |
+| /data whose first boot was interrupted (image file) | TWRP creates no encryption keys and no files in /data/system |
+| Android after TWRP decrypted /data | starts |
 | Power Off | not verified; with a cable connected the boot loader is expected to start the charging mode |
 | First start of Android after Factory Reset or Format Data | not tested |
 | Decryption with PIN, pattern or password | not tested |
 | USB OTG, vibrator, multi-touch | not tested |
 
 ### Known issues
+
+- A /data that an older build of this TWRP (before patches 0007 and 0009 of system/vold) opened before Android
+  had finished its first boot does not start Android: the keys in `/data/misc/vold/user_keys` are not usable
+  by Android, and `/data/system/locksettings.db` is empty and owned by root. Format Data with the current
+  build, then start Android. The current build does neither.
+- Files that are copied to the internal storage between Format Data and the first start of Android are
+  deleted by Android, which creates this directory with its encryption. A zip can be installed from there before.
 
 - A 32 GB microSD card was damaged during the tests (unreadable sectors in both FATs) after about 6 GB
   were written to it. It is not known whether the card, the contacts or the driver of the SD host is
