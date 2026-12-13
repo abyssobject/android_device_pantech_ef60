@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:10:26 +0900
+Subject: [PATCH] init: reboot to recovery without a misc partition
+
+When the bootloader message cannot be written (no misc partition), go on
+with the reboot: the bootloader takes the recovery request from the
+restart reason (reboot-mode "recovery").
+---
+ init/reboot.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/init/reboot.cpp b/init/reboot.cpp
+index a9c1e36..17f5a31 100644
+--- a/init/reboot.cpp
++++ b/init/reboot.cpp
+@@ -1080,8 +1080,12 @@ void HandlePowerctlMessage(const std::string& command) {
+                 if (!CommandIsPresent(&boot)) {
+                     strlcpy(boot.command, "boot-recovery", sizeof(boot.command));
+                     if (std::string err; !write_bootloader_message(boot, &err)) {
+-                        LOG(ERROR) << "Failed to set bootloader message: " << err;
+-                        return;
++                        // ef60: there is no misc partition on this device. The bootloader
++                        // takes the recovery request from the restart reason the kernel
++                        // writes (reboot-mode "recovery"), so go on with the reboot instead
++                        // of silently dropping it.
++                        LOG(WARNING) << "Failed to set bootloader message: " << err
++                                     << "; rebooting to recovery by restart reason only";
+                     }
+                 }
+             } else if (reboot_target == "quiescent") {
