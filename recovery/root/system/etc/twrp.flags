@@ -1,8 +1,13 @@
-# TWRP-only entries. persist, modem, modemst1/2, fsg, rawdata, phoneinfo, the boot loader
-# partitions and the unused "userdata" are left out on purpose: they hold per-unit data or
-# firmware and must not be offered for wipe, backup or restore.
+# TWRP-only entries. persist, modem, fsg, the boot loader partitions and the unused "userdata" are
+# left out on purpose: they must not be offered for wipe, backup or restore.
+# rawdata, modemst1/2 and phoneinfo hold the IMEI and the factory data of this one phone. They can be
+# backed up and restored, nothing else: no wipe, no image installation.
 /boot          emmc   /dev/block/by-name/boot       flags=display="Boot";backup=1;flashimg=1
 /recovery      emmc   /dev/block/by-name/recovery   flags=display="Recovery";backup=1;flashimg=1
 /system_image  emmc   /dev/block/by-name/system     flags=display="System Image";backup=1;flashimg=1
+/rawdata       emmc   /dev/block/by-name/rawdata    flags=display="IMEI / Serial (EFS)";backup=1
+/modemst1      emmc   /dev/block/by-name/modemst1   flags=backup=1;subpartitionof=/rawdata
+/modemst2      emmc   /dev/block/by-name/modemst2   flags=backup=1;subpartitionof=/rawdata
+/phoneinfo     emmc   /dev/block/by-name/phoneinfo  flags=display="Phone Info";backup=1
 /external_sd   auto   /dev/block/mmcblk1p1          /dev/block/mmcblk1   flags=display="Micro SD";storage;wipeingui;removable
 /usb-otg       auto   /dev/block/sda1               /dev/block/sda       flags=display="USB OTG";storage;wipeingui;removable

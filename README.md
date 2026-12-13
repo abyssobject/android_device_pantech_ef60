@@ -57,6 +57,8 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0018 | do not lose a `twrp` command that follows another one |
 | | 0019 | ignore the touchscreen while the screen is off |
 | | 0020 | keep the log after a reboot (`/cache/recovery/last_log.gz`) |
+| | 0021 | MTP: tell the PC when the free space changes, no wrong size for a missing path |
+| | 0022 | MTP: add the storage again after an operation that unmounted it |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -80,7 +82,13 @@ into the 12 byte (v1) structure of libtar, and file backups abort with a corrupt
 ## Partitions
 
 /data is the partition named `Data` (mmcblk0p28). `userdata` (mmcblk0p27) is not used by the ROM. It is
-not offered by TWRP, and neither are persist, modem, modemst1/2, fsg, rawdata, phoneinfo and the boot loader.
+not offered by TWRP, and neither are persist, modem, fsg and the boot loader.
+
+"IMEI / Serial (EFS)" (rawdata, modemst1, modemst2) and "Phone Info" (phoneinfo) can only be backed up and
+restored. They belong to one phone: never restore them on another one, and do not publish the backup. They
+are not selected by default for a backup, but **a restore selects everything that the backup contains**:
+clear them unless the IMEI is lost. The serial number that adb shows is the one of the eMMC chip; it is in no
+partition and cannot be lost.
 
 After Format Data TWRP does not create /data/media: the ROM has to create it, with its encryption policy.
 
