@@ -9,7 +9,9 @@ cd "$HERE/patches"
 find . -name '*.patch' | sort | while read -r p; do
   p=${p#./}; project=$(dirname "$p")
   subject=$(git mailinfo /dev/null /dev/null < "$p" | sed -n 's/^Subject: //p')
-  if git -C "$TOP/$project" log -30 --format=%s | grep -qxF "$subject"; then
+  # No pipe: grep -q ends at the first match, git gets SIGPIPE and pipefail reports "not found"
+  have=$(git -C "$TOP/$project" log -100 --format=%s)
+  if grep -qxF -e "$subject" <<< "$have"; then
     echo "have    $project: $subject"; continue
   fi
   git -C "$TOP/$project" -c user.name=ef60 -c user.email=ef60@localhost am -q "$PWD/$p" ||
