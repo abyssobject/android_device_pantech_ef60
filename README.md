@@ -42,6 +42,9 @@ These three scripts have not been run from an empty directory yet.
 | | 0009 | restore adb when the MTP server dies |
 | | 0010 | convert the binary XML files of Android on a 32 bit device |
 | | 0011 | title of a restore started from the command line |
+| | 0012 | a tap on the same pixel as the last one is not lost |
+| | 0013 | no endless redraw of pages with a console (one CPU core, heat) |
+| | 0014 | the user interface sleeps between two frames |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -85,7 +88,7 @@ Tested on an IM-A900L, started from RAM.
 | Backup and restore of Data and Cache, EXT4 and F2FS (all 4 combinations, image files) | works; contents, modes, owners, labels and links are identical |
 | Backup and restore of Boot (image file) | works |
 | Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
-| EXT4/F2FS change and repair from the menu | not tested |
+| EXT4/F2FS change (both directions) and repair from the menu, Data and Cache (image files) | works |
 | Zip installation, signature with the release key, image installation, sideload | not tested |
 | Decryption with PIN, pattern or password | not tested |
 | USB OTG, vibrator, terminal, reboot menu, power off | not tested |

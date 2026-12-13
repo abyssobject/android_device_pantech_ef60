@@ -1,0 +1,35 @@
+From 1621200c288e9b112089cac06785fd4f04b80bed Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 15:25:23 +0900
+Subject: [PATCH 14/14] gui: wait for the next frame instead of spinning
+
+Between two frames loopTimer() asked for input without a timeout until the time
+was over, a CPU core was busy for as long as anything on the screen changed. Give
+the remaining time to poll(): input still ends the wait.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 32b57c9..e07a021 100755
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -545,10 +545,9 @@ static void loopTimer(int input_timeout_ms)
+ 			return;
+ 		}
+ 
+-		// We need to sleep some period time microseconds
+-		//unsigned int sleepTime = 33333 -(diff.tv_nsec / 1000);
+-		//usleep(sleepTime); // removed so we can scan for input
+-		input_timeout_ms = 0;
++		// Wait for the rest of the frame in poll(), it returns at once when there is input.
++		// After an event look for the next one without waiting.
++		input_timeout_ms = got_event ? 0 : (timeout - diff.tv_nsec) / 1000000 + 1;
+ 	} while (1);
+ }
+ 
+-- 
+2.34.1
+

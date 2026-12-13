@@ -1,0 +1,35 @@
+From 1d8a303eeb6babe85a71cae14be00815b231ad8a Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 15:25:23 +0900
+Subject: [PATCH 13/14] gui: console: do not redraw the screen when nothing
+ changed
+
+SetVisibleListLocation() always asks for an update and the console calls it for
+every frame: each page with a console was drawn 30 times per second, for as long
+as it was open. That took a whole CPU core, also during a backup or an install.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/console.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/gui/console.cpp b/gui/console.cpp
+index 7872344..887a386 100755
+--- a/gui/console.cpp
++++ b/gui/console.cpp
+@@ -333,8 +333,11 @@ int GUIConsole::Update(void)
+ 	}
+ 
+ 	if (scrollToEnd) {
+-		// keep the last line in view
++		// keep the last line in view, there is nothing to draw if it already is
++		int oldItem = firstDisplayedItem, oldOffset = y_offset, oldUpdate = mUpdate;
+ 		SetVisibleListLocation(rConsole.size() - 1);
++		if (firstDisplayedItem == oldItem && y_offset == oldOffset)
++			mUpdate = oldUpdate;
+ 	}
+ 
+ 	GUIScrollList::Update();
+-- 
+2.34.1
+
