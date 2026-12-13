@@ -9,11 +9,25 @@ switching the crypto type to block after a failure of file based encryption.
 
 libtar links libvold, add the libraries that needs.
 ---
+ Android.mk           |  2 ++
  libtar/Android.mk    |  5 ++++-
  partition.cpp        | 21 ++++--------------
  partitionmanager.cpp | 53 +++++---------------------------------------
- 3 files changed, 14 insertions(+), 65 deletions(-)
+ 4 files changed, 16 insertions(+), 65 deletions(-)
 
+diff --git a/Android.mk b/Android.mk
+index 223f046..69e52e9 100755
+--- a/Android.mk
++++ b/Android.mk
+@@ -342,6 +342,8 @@ ifeq ($(TW_INCLUDE_CRYPTO), true)
+ 	android.security.authorization-ndk \
+         android.hardware.oemlock@1.0 libf2fs_sparseblock \
+         libandroidicu.recovery \
++        android.hardware.gatekeeper-V1-ndk \
++        libsysutils \
+         android.hardware.gatekeeper@1.0 \
+         android.hardware.weaver@1.0 \
+         android.frameworks.stats@1.0 \
 diff --git a/libtar/Android.mk b/libtar/Android.mk
 index 199d044..9607389 100755
 --- a/libtar/Android.mk
