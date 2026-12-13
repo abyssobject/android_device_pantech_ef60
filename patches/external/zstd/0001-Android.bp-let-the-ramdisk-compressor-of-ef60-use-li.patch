@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Mon, 14 Dec 2026 02:08:24 +0900
+Subject: [PATCH] Android.bp: let the ramdisk compressor of ef60 use libzstd
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Android.bp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Android.bp b/Android.bp
+index 0ec604c..663d14e 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -54,6 +54,7 @@ cc_library {
+     visibility: [
+         "//bootable/recovery:__subpackages__",
+         "//device/google/contexthub/util/nanoapp_postprocess:__subpackages__",
++        "//device/pantech/ef60/tools/zstd:__subpackages__",
+         "//external/bcc/libbpf-tools:__subpackages__",
+         "//external/bpftool:__subpackages__",
+         "//external/dwarves:__subpackages__",

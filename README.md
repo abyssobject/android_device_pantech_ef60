@@ -64,6 +64,7 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0025 | `twrp restore`: verify the digest unless the option M is given |
 | | 0026 | Format Data: purge the encryption keys |
 | external/f2fs-tools | 0001 | fast discard in steps: a format took minutes and the kernel rebooted |
+| external/zstd | 0001 | visibility for `tools/zstd`, which compresses the ramdisk |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
