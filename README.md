@@ -59,6 +59,7 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0020 | keep the log after a reboot (`/cache/recovery/last_log.gz`) |
 | | 0021 | MTP: tell the PC when the free space changes, no wrong size for a missing path |
 | | 0022 | MTP: add the storage again after an operation that unmounted it |
+| | 0023 | right name in the log after the restore of a partition group |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -105,6 +106,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Display, official interface, brightness, screen off and on | works |
 | Decryption of /data, no screen lock | works |
 | ADB, MTP with Windows | works; a 20 MB file is identical after a copy in both directions |
+| Size and free space in Windows (MTP) | equal to the file system, also after writing, deleting and mounting again |
 | Clock, battery level, CPU temperature, screenshot | works |
 | `twrp` commands while the screen is off, 40 commands in a row | works |
 | Touches while the screen is off | ignored, as intended |
@@ -118,6 +120,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Zip installation | a correctly signed zip is installed; unsigned, modified and foreign ones are refused |
 | Image installation, Boot and Recovery (image files) | works |
 | Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
+| Backup and restore of "IMEI / Serial (EFS)" and "Phone Info" | backup of the real data works; restore works on copies (identical), it was not written to the real partitions |
 | Damaged backup | refused, the existing data is kept |
 | File manager, terminal, log copy, language | works |
 | Start from the recovery partition | works |
