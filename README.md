@@ -45,9 +45,11 @@ These three scripts have not been run from an empty directory yet.
 | | 0012 | a tap on the same pixel as the last one is not lost |
 | | 0013 | no endless redraw of pages with a console (one CPU core, heat) |
 | | 0014 | the user interface sleeps between two frames |
+| | 0015 | a factory reset drops the restorecon digests, so that Android labels new directories |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
+| | 0003 | decryption works when a factory reset has removed the directories that init creates |
 | vendor/twrp | 0001 | export `TW_USE_FSCRYPT_POLICY` to Soong |
 
 vold 0002 and vendor/twrp 0001 belong together. Without them libvold writes a 24 byte (v2) policy

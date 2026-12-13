@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 16:22:00 +0900
+Subject: [PATCH] partition: drop the restorecon digests in a factory reset
+
+The directories that stay keep security.sehash. With the digest of /data
+"restorecon --recursive /data" in init skips all of /data, and what vold has
+created before it keeps the label of its parent.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partition.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/partition.cpp b/partition.cpp
+index 4579cab..3b04d85 100755
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -2612,6 +2612,10 @@ bool TWPartition::Wipe_Data_Without_Wiping_Media_Func(const string& parent __unu
+ 	d = opendir(parent.c_str());
+ 	if (d != NULL) {
+ 		struct dirent* de;
++		// restorecon of Android skips a whole tree while this digest of its top directory is
++		// current. The directories that stay get new content in the next boot: remove it.
++		if (removexattr(parent.c_str(), "security.sehash") != 0 && errno != ENODATA)
++			LOGINFO("Unable to remove the restorecon digest of '%s': %s\n", parent.c_str(), strerror(errno));
+ 		while ((de = readdir(d)) != NULL) {
+ 			if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)	 continue;
+ 
