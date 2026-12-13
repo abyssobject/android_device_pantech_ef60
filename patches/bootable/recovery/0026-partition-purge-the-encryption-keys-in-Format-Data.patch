@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 62 insertions(+)
 
 diff --git a/partition.cpp b/partition.cpp
-index 6712f32..c349ab8 100755
+index 6712f32..05ef4cf 100755
 --- a/partition.cpp
 +++ b/partition.cpp
 @@ -22,6 +22,9 @@
@@ -25,7 +25,7 @@ index 6712f32..c349ab8 100755
  #include <sys/stat.h>
  #include <sys/types.h>
  #include <sys/vfs.h>
-@@ -2150,6 +2153,48 @@ bool TWPartition::Decrypt(string Password) {
+@@ -2150,10 +2153,53 @@ bool TWPartition::Decrypt(string Password) {
  	return 1;
  }
  
@@ -74,13 +74,17 @@ index 6712f32..c349ab8 100755
  bool TWPartition::Wipe_Encryption() {
  	bool Save_Data_Media = Has_Data_Media;
  	bool ret = false;
-@@ -2166,8 +2211,25 @@ bool TWPartition::Wipe_Encryption() {
+ 	BasePartition* base_partition = make_partition();
++	Block_List key_blocks;
+ 
+ 	if (!base_partition->PreWipeEncryption())
+ 		goto exit;
+@@ -2166,8 +2212,24 @@ bool TWPartition::Wipe_Encryption() {
  	}
  
  #ifdef TW_INCLUDE_CRYPTO
 +	// The format discards the partition, but the eMMC may keep the old content for a while. Without
 +	// the keys it is worthless, so purge their blocks, like vold does when it deletes a key.
-+	Block_List key_blocks;
 +	if (Mount_Point == "/data" && Decrypted_Block_Device.empty() && Mount(false)) {
 +		for (const char* dir : {"/data/unencrypted", "/data/misc/vold", "/data/misc/keystore"})
 +			Get_File_Blocks(dir, &key_blocks);
