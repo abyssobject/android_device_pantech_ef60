@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 16:58:09 +0900
+Subject: [PATCH 4/4] FsCrypt: no bind mount on /data/user/0 in the recovery
+
+With this mount /data could not be unmounted, which a format or a change of the
+file system needs. A backup of /data contained /data/data a second time, and the
+restore failed there: wiping /data had removed the source of the mount.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ FsCrypt.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/FsCrypt.cpp b/FsCrypt.cpp
+index 5fb9c83..4a82362 100644
+--- a/FsCrypt.cpp
++++ b/FsCrypt.cpp
+@@ -575,7 +575,8 @@ static bool prepare_special_dirs() {
+         // EnsurePolicy() will have to happen later, in fscrypt_prepare_user_storage().
+     }
+     if (!prepare_dir(data_user_0_dir, 0700, AID_SYSTEM, AID_SYSTEM)) return false;
+-    if (android::vold::BindMount(data_data_dir, data_user_0_dir) != 0) return false;
++    // No bind mount of /data/data in the recovery: it is there for zygote. Here it kept /data busy, so
++    // that it could not be unmounted to format it, and every backup contained the app data twice.
+ 
+     // If /data/media/obb doesn't exist, create it and encrypt it with the
+     // device policy.  Normally, device-policy-encrypted directories are created

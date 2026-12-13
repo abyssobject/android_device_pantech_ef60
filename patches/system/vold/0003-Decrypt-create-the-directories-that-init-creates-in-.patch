@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ef60 <ef60@localhost>
 Date: Sun, 13 Dec 2026 16:22:00 +0900
-Subject: [PATCH] Decrypt: create the directories that init creates in Android
+Subject: [PATCH 3/4] Decrypt: create the directories that init creates in
+ Android
 
 After a factory reset only the keys are left on /data. fscrypt_init_user0()
 fails without /data/user and the other parents, so that /data/media/0 was
@@ -14,9 +15,9 @@ label of their parent, which init may not change. Bring both back.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  Decrypt.cpp | 58 +++++++++++++++++++++++++++++++++++++++++++++++++++++
- FsCrypt.cpp |  2 +-
+ FsCrypt.cpp |  6 +++---
  Utils.cpp   |  8 ++++++++
- 3 files changed, 67 insertions(+), 1 deletion(-)
+ 3 files changed, 69 insertions(+), 3 deletions(-)
 
 diff --git a/Decrypt.cpp b/Decrypt.cpp
 index 494d134..7a71644 100755
@@ -101,23 +102,28 @@ index 494d134..7a71644 100755
  		printf("fscrypt_init_user0 returned fail\n");
  		return false;
 diff --git a/FsCrypt.cpp b/FsCrypt.cpp
-index 71bdbe3..8aa0a7c 100644
+index 71bdbe3..5fb9c83 100644
 --- a/FsCrypt.cpp
 +++ b/FsCrypt.cpp
-@@ -106,12 +106,12 @@ std::map<userid_t, KeyBuffer> s_new_ce_keys;
+@@ -105,15 +105,15 @@ std::map<userid_t, KeyBuffer> s_new_ce_keys;
+ // CE key fixation operations that have been deferred to checkpoint commit
  std::map<std::string, std::string> s_deferred_fixations;
  
- // The system DE encryption policy
+-// The system DE encryption policy
 -EncryptionPolicy s_device_policy;
- 
+-
  }  // namespace
  
  // The currently installed CE and DE keys for each user.  Protected by VolumeManager::mCryptLock.
  std::map<userid_t, UserPolicies> s_ce_policies;
-+EncryptionPolicy s_device_policy;
  std::map<userid_t, UserPolicies> s_de_policies;
  
++// The system DE encryption policy
++EncryptionPolicy s_device_policy;
++
  std::string de_key_raw_ref;
+ bool retry = true;
+ 
 diff --git a/Utils.cpp b/Utils.cpp
 index ba1f2ce..0adb9ac 100644
 --- a/Utils.cpp
