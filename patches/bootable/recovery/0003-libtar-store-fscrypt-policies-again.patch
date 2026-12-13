@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:35:57 +0900
+Subject: [PATCH 3/3] libtar: store fscrypt policies again
+
+libtar used helpers for both policy versions that system/vold does not have, so a
+build with TW_INCLUDE_CRYPTO stopped. Use the interface vold offers, with the
+policy version of the build (TW_USE_FSCRYPT_POLICY).
+
+The names of the keys ("0CE", "2DE", ...) already start with the version. It was
+written twice, into buffers that are too small for it, and the comparison could
+never match, so no policy would have been stored in a backup.
+---
+ Android.mk       |  5 +++++
+ libtar/append.c  | 20 +++++++++-----------
+ libtar/block.c   | 28 +++++++++++++++-------------
+ libtar/extract.c | 18 +++++++++---------
+ libtar/libtar.h  | 14 +++++++++++++-
+ libtar/output.c  |  4 ++--
+ 6 files changed, 53 insertions(+), 36 deletions(-)
+
+diff --git a/Android.mk b/Android.mk
+index b94f983..223f046 100755
+--- a/Android.mk
++++ b/Android.mk
+@@ -329,6 +329,11 @@ ifneq ($(TW_LOAD_VENDOR_MODULES),)
+ endif
+ ifeq ($(TW_INCLUDE_CRYPTO), true)
+     LOCAL_CFLAGS += -DTW_INCLUDE_CRYPTO -DUSE_FSCRYPT -Wno-macro-redefined
++    ifeq ($(TW_USE_FSCRYPT_POLICY), 1)
++        LOCAL_CFLAGS += -DUSE_FSCRYPT_POLICY_V1
++    else
++        LOCAL_CFLAGS += -DUSE_FSCRYPT_POLICY_V2
++    endif
+     LOCAL_SHARED_LIBRARIES += libgpt_twrp
+     LOCAL_C_INCLUDES += external/boringssl/src/include bootable/recovery/crypto
+     TW_INCLUDE_CRYPTO_FBE := true
+diff --git a/libtar/append.c b/libtar/append.c
+index 225ae1a..691e1e6 100755
+--- a/libtar/append.c
++++ b/libtar/append.c
+@@ -143,26 +143,24 @@ tar_append_file(TAR *t, const char *realname, const char *savename)
+ 			free(t->th_buf.fep);
+ 			t->th_buf.fep = NULL;
+ 		}
+-		t->th_buf.fep = (fscrypt_policy *)malloc(sizeof(fscrypt_policy));
++		t->th_buf.fep = (tar_fscrypt_policy *)malloc(sizeof(tar_fscrypt_policy));
+ 		if (!t->th_buf.fep) {
+ 			LOG("malloc fs_encryption_policy\n");
+ 			return -1;
+ 		}
+ 
+ 		if (fscrypt_policy_get_struct(realname, t->th_buf.fep)) {
+-			uint8_t size, hex_size, *descriptor;
+-			size = get_policy_size(t->th_buf.fep, false);
+-			hex_size = get_policy_size(t->th_buf.fep, true);
+-			descriptor = get_policy_descriptor(t->th_buf.fep);
+-			char user_ce[4], user_de[4], system_de[4];
+-			sprintf(user_ce,"%u%s", t->th_buf.fep->version, USER_CE_FSCRYPT_POLICY);
+-			sprintf(user_de,"%u%s", t->th_buf.fep->version, USER_DE_FSCRYPT_POLICY);
+-			sprintf(system_de,"%u%s", t->th_buf.fep->version, SYSTEM_DE_FSCRYPT_POLICY);
++			uint8_t *descriptor = TAR_FSCRYPT_KEY_REF(t->th_buf.fep);
++			const size_t size = TAR_FSCRYPT_KEY_REF_SIZE;
++			/* these strings start with the policy version */
++			const char user_ce[] = USER_CE_FSCRYPT_POLICY;
++			const char user_de[] = USER_DE_FSCRYPT_POLICY;
++			const char system_de[] = SYSTEM_DE_FSCRYPT_POLICY;
+ #ifdef DEBUG
+ 			LOG("version: %u\n", t->th_buf.fep->version);
+ #endif
+-			uint8_t tar_policy[size];
+-			char policy_hex[hex_size];
++			uint8_t tar_policy[TAR_FSCRYPT_KEY_REF_SIZE + 1];
++			char policy_hex[2 * TAR_FSCRYPT_KEY_REF_SIZE + 1];
+ 			memset(tar_policy, 0, sizeof(tar_policy));
+ 			bytes_to_hex(descriptor, size, policy_hex);
+ 			if (lookup_ref_key(t->th_buf.fep,  &tar_policy[0])) {
+diff --git a/libtar/block.c b/libtar/block.c
+index aaedc8e..817ff1b 100755
+--- a/libtar/block.c
++++ b/libtar/block.c
+@@ -354,7 +354,13 @@ th_read(TAR *t)
+ #ifdef USE_FSCRYPT
+ 			start = strstr(buf, FSCRYPT_TAG);
+ 			if (start && start+FSCRYPT_TAG_LEN < buf+len) {
+-				t->th_buf.fep = (fscrypt_policy*)malloc(sizeof(fscrypt_policy));
++				free(t->th_buf.fep);
++				t->th_buf.fep = NULL;
++				if (start + FSCRYPT_TAG_LEN + 1 + sizeof(tar_fscrypt_policy) > buf + len) {
++					LOG("truncated fscrypt header\n");
++					return -1;
++				}
++				t->th_buf.fep = (tar_fscrypt_policy*)calloc(1, sizeof(tar_fscrypt_policy));
+ 				if (!t->th_buf.fep) {
+ 					LOG("malloc failed for fscrypt policy\n");
+ 					return -1;
+@@ -362,18 +368,16 @@ th_read(TAR *t)
+ 				start += FSCRYPT_TAG_LEN;
+ 				if (*start == '0') {
+ 					start++;
+-					memcpy(get_policy(t->th_buf.fep), start, fscrypt_policy_size(t->th_buf.fep));
++					memcpy(t->th_buf.fep, start, sizeof(tar_fscrypt_policy));
+ #ifdef DEBUG
+-					uint8_t version;
+-					char content[50];
+-					memcpy(&version, start, sizeof(version));
+-					get_policy_content(t->th_buf.fep, content);
+-					LOG("version: %u\n", version);
+-					LOG("    th_read(): FSCrypt policy detected: %s\n", content);
++					LOG("    th_read(): FSCrypt policy detected: version %u, %.*s\n", t->th_buf.fep->version,
++						TAR_FSCRYPT_KEY_REF_SIZE, (char *)TAR_FSCRYPT_KEY_REF(t->th_buf.fep));
+ #endif
+ 				}
+ 				else {
+ 					LOG("     invalid fscrypt header found\n");
++					free(t->th_buf.fep);
++					t->th_buf.fep = NULL;
+ 				}
+ 			}
+ #endif // USE_FSCRYPT
+@@ -580,11 +584,9 @@ th_write(TAR *t)
+ 	{
+ 		/* setup size - EXT header has format "*size of this whole tag as ascii numbers* *space* *version code* *content* *newline* */
+ 		//                                                       size   newline
+-		uint8_t size, *descriptor;
+-		size = fscrypt_policy_size(t->th_buf.fep);
+-		descriptor = get_policy_descriptor(t->th_buf.fep);
++		const int size = sizeof(tar_fscrypt_policy);
+ #ifdef DEBUG
+-		LOG("th_write(): using fscrypt_policy %s\n", descriptor);
++		LOG("th_write(): using fscrypt_policy %.*s\n", TAR_FSCRYPT_KEY_REF_SIZE, (char *)TAR_FSCRYPT_KEY_REF(t->th_buf.fep));
+ #endif
+ 		sz = FSCRYPT_TAG_LEN + size + 1 + 3  +    1;
+ 		if(sz >= 100) // another ascci digit for size
+@@ -601,7 +603,7 @@ th_write(TAR *t)
+ 			total_sz += sz;
+ 
+ 		snprintf(ptr, T_BLOCKSIZE, "%d "FSCRYPT_TAG"0", (int)sz);
+-		memcpy(ptr + sz - size - 1, get_policy(t->th_buf.fep), size);
++		memcpy(ptr + sz - size - 1, t->th_buf.fep, size);
+ 		char *nlptr = ptr + sz - 1;
+ 		*nlptr = '\n';
+ 		ptr += sz;
+diff --git a/libtar/extract.c b/libtar/extract.c
+index be989b0..eb86c3c 100755
+--- a/libtar/extract.c
++++ b/libtar/extract.c
+@@ -557,21 +557,21 @@ tar_extract_dir(TAR *t, const char *realname)
+ #ifdef USE_FSCRYPT
+ 	if(t->th_buf.fep != NULL)
+ 	{
+-		uint8_t hex_size, size, *descriptor;
+-		hex_size = get_policy_size(t->th_buf.fep, true);
+-		size = get_policy_size(t->th_buf.fep, false);
+-		descriptor = get_policy_descriptor(t->th_buf.fep);
+-		char policy_hex[hex_size];
++		uint8_t *descriptor = TAR_FSCRYPT_KEY_REF(t->th_buf.fep);
++		const size_t size = TAR_FSCRYPT_KEY_REF_SIZE;
++		char policy_hex[2 * TAR_FSCRYPT_KEY_REF_SIZE + 1];
+ #ifdef DEBUG
+ 		bytes_to_hex(descriptor, size, policy_hex);
+ 		LOG("tar_extract_dir(): restoring fscrypt policy %s to dir %s\n", (char *)policy_hex, realname);
+ #endif
+ 		bool policy_lookup_error = false;
+-		uint8_t binary_policy[size];
+-		memset(&binary_policy, 0, size);
++		uint8_t binary_policy[TAR_FSCRYPT_KEY_REF_SIZE] = { 0 };
++		/* what append.c stored in place of the key: policy version, key type and user */
++		uint8_t tar_policy[TAR_FSCRYPT_KEY_REF_SIZE + 1] = { 0 };
++		memcpy(tar_policy, descriptor, size);
+ 
+-		if (!lookup_ref_tar(t->th_buf.fep, &binary_policy[0])) {
+-			LOG("error looking up fscrypt policy for '%s' - %s\n", realname, descriptor);
++		if (!lookup_ref_tar(tar_policy, &binary_policy[0])) {
++			LOG("error looking up fscrypt policy for '%s' - %s\n", realname, tar_policy);
+ 			policy_lookup_error = true;
+ 		}
+ 		memcpy(descriptor, binary_policy, size);
+diff --git a/libtar/libtar.h b/libtar/libtar.h
+index f42b201..a507c4c 100755
+--- a/libtar/libtar.h
++++ b/libtar/libtar.h
+@@ -22,6 +22,18 @@
+ 
+ #ifdef USE_FSCRYPT
+ #include "fscrypt_policy.h"
++#include <linux/fscrypt.h>
++
++/* The policy version is a build time choice (TW_USE_FSCRYPT_POLICY), as in system/vold */
++#ifdef USE_FSCRYPT_POLICY_V1
++typedef struct fscrypt_policy_v1 tar_fscrypt_policy;
++#define TAR_FSCRYPT_KEY_REF(fep) ((fep)->master_key_descriptor)
++#define TAR_FSCRYPT_KEY_REF_SIZE FSCRYPT_KEY_DESCRIPTOR_SIZE
++#else
++typedef struct fscrypt_policy_v2 tar_fscrypt_policy;
++#define TAR_FSCRYPT_KEY_REF(fep) ((fep)->master_key_identifier)
++#define TAR_FSCRYPT_KEY_REF_SIZE FSCRYPT_KEY_IDENTIFIER_SIZE
++#endif
+ #endif
+ 
+ #ifdef __cplusplus
+@@ -71,7 +83,7 @@ struct tar_header
+ 	char *gnu_longlink;
+ 	char *selinux_context;
+ #ifdef USE_FSCRYPT
+-	fscrypt_policy  *fep;
++	tar_fscrypt_policy  *fep;
+ #endif
+ 	int has_cap_data;
+ 	struct vfs_cap_data cap_data;
+diff --git a/libtar/output.c b/libtar/output.c
+index 3f57c83..a6aa80a 100755
+--- a/libtar/output.c
++++ b/libtar/output.c
+@@ -61,8 +61,8 @@ th_print(TAR *t)
+ 	LOG("  gnu_longlink = \"%s\"\n",
+ 	       (t->th_buf.gnu_longlink ? t->th_buf.gnu_longlink : "[NULL]"));
+ #ifdef USE_FSCRYPT
+-	LOG("  fep = \"%s\"\n",
+-		(t->th_buf.fep ? get_policy_descriptor(t->th_buf.fep) : (uint8_t*) "[NULL]"));
++	LOG("  fep = \"%.*s\"\n", TAR_FSCRYPT_KEY_REF_SIZE,
++		(t->th_buf.fep ? (char *)TAR_FSCRYPT_KEY_REF(t->th_buf.fep) : "[NULL]"));
+ #endif
+ }
+ 
