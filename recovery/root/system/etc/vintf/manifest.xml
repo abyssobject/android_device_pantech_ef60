@@ -1,0 +1,2 @@
+<!-- Without this file libvintf ignores manifest/*.xml, and servicemanager refuses keystore2 -->
+<manifest version="1.0" type="framework"/>
