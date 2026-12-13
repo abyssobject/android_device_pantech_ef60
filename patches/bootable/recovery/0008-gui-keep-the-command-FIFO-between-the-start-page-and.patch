@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:45:22 +0900
+Subject: [PATCH 8/8] gui: keep the command FIFO between the start page and the
+ main page
+
+The first "twrp" command ends the start page (system read only). The FIFO was then
+made again, and a second command that was already sent waited forever.
+---
+ gui/gui.cpp | 22 ++++++++++++----------
+ 1 file changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 874cdd9..32b57c9 100755
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -442,13 +442,11 @@ static void ors_command_done()
+ 	fclose(orsout);
+ 	orsout = NULL;
+ 
+-	if (DataManager::GetIntValue("tw_page_done") == 0) {
+-		// The select function will return ready to read and the
+-		// read function will return errno 19 no such device unless
+-		// we set everything up all over again.
+-		close(ors_read_fd);
+-		setup_ors_command();
+-	}
++	// The select function will return ready to read and the
++	// read function will return errno 19 no such device unless
++	// we set everything up all over again.
++	close(ors_read_fd);
++	setup_ors_command();
+ }
+ 
+ static void ors_command_read()
+@@ -659,9 +657,13 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ 			break;
+ 		}
+ 	}
+-	if (ors_read_fd > 0)
+-		close(ors_read_fd);
+-	ors_read_fd = -1;
++	// A start page (stop_on_page_done) is followed by the main page. Leave the command FIFO open for
++	// it: a client that already wrote its command would wait forever for the output of a new FIFO.
++	if (!stop_on_page_done || DataManager::GetIntValue("tw_gui_done") != 0) {
++		if (ors_read_fd > 0)
++			close(ors_read_fd);
++		ors_read_fd = -1;
++	}
+ 	set_select_fd();
+ 	gGuiRunning = 0;
+ 	return 0;
