@@ -5,3 +5,20 @@ on init
 # The kernel starts the home key boot rainbow (leds-lp5523); end it once recovery is up
 on boot
     write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0
+
+# KeyMint and Gatekeeper of the ROM: keystore2 needs them to decrypt /data
+on late-init
+    start ef60-keymint
+    start ef60-gatekeeper
+
+service ef60-keymint /system/bin/ef60.keymint.recovery
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+service ef60-gatekeeper /system/bin/ef60.gatekeeper.recovery
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0

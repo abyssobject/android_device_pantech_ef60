@@ -1,0 +1,19 @@
+rust_binary {
+    name: "ef60.keymint.recovery",
+    edition: "2021",
+    srcs: ["main.rs"],
+    // One file in the ramdisk instead of a dozen Rust dylibs
+    prefer_rlib: true,
+    rustlibs: [
+        "libandroid_logger",
+        "libbinder_rs",
+        "libhex",
+        "libkmr_common",
+        "libkmr_crypto_boring",
+        "libkmr_hal",
+        "libkmr_ta",
+        "libkmr_wire",
+        "liblibc",
+        "liblog_rust",
+    ],
+}

@@ -95,3 +95,12 @@ TW_EXCLUDE_LPTOOLS := true
 TW_INCLUDE_CRYPTO := true
 TW_INCLUDE_CRYPTO_FBE := true
 TW_USE_FSCRYPT_POLICY := 1
+TARGET_RECOVERY_DEVICE_MODULES += \
+    ef60.keymint.recovery \
+    ef60.gatekeeper.recovery
+TW_RECOVERY_ADDITIONAL_RELINK_BINARY_FILES += \
+    $(TARGET_OUT_EXECUTABLES)/ef60.keymint.recovery \
+    $(TARGET_OUT_EXECUTABLES)/ef60.gatekeeper.recovery
+TW_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES += \
+    $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.gatekeeper-V1-ndk.so \
+    $(TARGET_OUT_SHARED_LIBRARIES)/libkeymaster_portable.so
