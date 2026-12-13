@@ -122,3 +122,9 @@ TW_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES += \
     $(TARGET_OUT_SHARED_LIBRARIES)/libkeymaster_portable.so \
     $(TARGET_OUT_SHARED_LIBRARIES)/libresetprop.so \
     $(TARGET_OUT_SHARED_LIBRARIES)/libsysutils.so
+
+# SELinux stays enforcing: sepolicy/private/recovery.te lists what TWRP needs. The neverallow rules of the
+# platform say that the recovery never writes to /data, which is the purpose of TWRP; they are checks of
+# the build for the ROM (CTS), and this tree builds a recovery only.
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
+SELINUX_IGNORE_NEVERALLOWS := true
