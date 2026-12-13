@@ -9,5 +9,8 @@ cd "$TOP"
 export ALLOW_MISSING_DEPENDENCIES=true
 source build/envsetup.sh
 lunch twrp_ef60-ap2a-eng
+# TWRP copies the libraries into the ramdisk with a rule without dependencies: a second build keeps
+# the old ones. Start from an empty ramdisk, the compiled files stay.
+m installclean
 m -j"${JOBS:-$(nproc)}" recoveryimage
 sha256sum "$TOP/out/target/product/ef60/recovery.img"
