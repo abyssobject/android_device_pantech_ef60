@@ -7,31 +7,33 @@ After a factory reset only the keys are left on /data. fscrypt_init_user0()
 fails without /data/user and the other parents, so that /data/media/0 was
 locked when the recovery was started again before Android.
 
+PrepareDir() had lost the lines of AOSP that label a new directory, and nothing
+set the sehandle of Utils.cpp: /data/media/0, /data/user_de/0, ... got the
+label of their parent, which init may not change. Bring both back.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- Decrypt.cpp | 62 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ Decrypt.cpp | 58 +++++++++++++++++++++++++++++++++++++++++++++++++++++
  FsCrypt.cpp |  2 +-
- 2 files changed, 63 insertions(+), 1 deletion(-)
+ Utils.cpp   |  8 ++++++++
+ 3 files changed, 67 insertions(+), 1 deletion(-)
 
 diff --git a/Decrypt.cpp b/Decrypt.cpp
-index 494d134..7a8fb5c 100755
+index 494d134..7a71644 100755
 --- a/Decrypt.cpp
 +++ b/Decrypt.cpp
-@@ -80,6 +80,13 @@ extern "C" {
+@@ -80,6 +80,10 @@ extern "C" {
  #include "crypto_scrypt.h"
  }
  
-+#include <cutils/fs.h>
 +#include <fscrypt/fscrypt.h>
 +#include <private/android_filesystem_config.h>
 +#include <selinux/android.h>
-+#include <selinux/label.h>
-+#include <selinux/selinux.h>
 +
  #include "fscrypt_policy.h"
  #include "HashPassword.h"
  #include "KeystoreInfo.hpp"
-@@ -222,12 +229,67 @@ extern "C" bool lookup_ref_tar(const uint8_t* policy_type, uint8_t* policy) {
+@@ -222,12 +226,66 @@ extern "C" bool lookup_ref_tar(const uint8_t* policy_type, uint8_t* policy) {
      return true;
  }
  
@@ -39,6 +41,11 @@ index 494d134..7a8fb5c 100755
 +// Android init creates them before it calls vold (system/core/rootdir/init.rc). They are missing
 +// after a factory reset that kept the keys, and /data/media/0 stays locked then.
 +extern android::fscrypt::EncryptionPolicy s_device_policy;  // FsCrypt.cpp
++namespace android {
++namespace vold {
++extern struct selabel_handle* sehandle;  // Utils.cpp; the recovery has another one in the global namespace
++}  // namespace vold
++}  // namespace android
 +
 +struct DataDir {
 +	const char* path;
@@ -62,31 +69,20 @@ index 494d134..7a8fb5c 100755
 +	{"/data/user_de", 0511, AID_SYSTEM, AID_SYSTEM, false},
 +	{"/data/vendor_ce", 0551, AID_ROOT, AID_ROOT, false},
 +	{"/data/vendor_de", 0551, AID_ROOT, AID_ROOT, false},
-+	// created by vold, which sets its CE policy later; here only for the label
-+	{"/data/data", 0771, AID_SYSTEM, AID_SYSTEM, false},
 +};
 +
 +static bool prepare_data_dirs() {
-+	struct selabel_handle* sehandle = selinux_android_file_context_handle();
-+	bool ok = true;
 +	for (const auto& dir : kDataDirs) {
 +		if (android::vold::pathExists(dir.path)) continue;
-+		char* context = nullptr;
-+		if (!sehandle || selabel_lookup(sehandle, &context, dir.path, S_IFDIR) != 0 ||
-+			setfscreatecon(context) != 0)
-+			printf("no SELinux context for '%s': %s\n", dir.path, strerror(errno));
-+		ok = fs_prepare_dir(dir.path, dir.mode, dir.uid, dir.gid) == 0;
-+		setfscreatecon(nullptr);
-+		freecon(context);
++		bool ok = android::vold::PrepareDir(dir.path, dir.mode, dir.uid, dir.gid) == 0;
 +		if (ok && dir.encrypted && !android::fscrypt::EnsurePolicy(s_device_policy, dir.path)) {
 +			rmdir(dir.path);  // init refuses a directory without its policy
 +			ok = false;
 +		}
 +		printf("%s '%s'\n", ok ? "created" : "failed to create", dir.path);
-+		if (!ok) break;
++		if (!ok) return false;
 +	}
-+	if (sehandle) selabel_close(sehandle);
-+	return ok;
++	return true;
 +}
 +
  extern "C" bool Decrypt_DE() {
@@ -95,6 +91,11 @@ index 494d134..7a8fb5c 100755
  		printf("fscrypt_initialize_systemwide_keys returned fail\n");
  		return false;
  	}
++	// main() of vold does this; PrepareDir() labels new directories with it
++	if (!android::vold::sehandle) {
++		android::vold::sehandle = selinux_android_file_context_handle();
++		if (!android::vold::sehandle) printf("no SELinux file contexts\n");
++	}
 +	if (!prepare_data_dirs()) return false;
  	if (!fscrypt_init_user0()) {
  		printf("fscrypt_init_user0 returned fail\n");
@@ -117,3 +118,22 @@ index 71bdbe3..8aa0a7c 100644
  std::map<userid_t, UserPolicies> s_de_policies;
  
  std::string de_key_raw_ref;
+diff --git a/Utils.cpp b/Utils.cpp
+index ba1f2ce..0adb9ac 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -457,6 +457,14 @@ status_t PrepareDir(const std::string& path, mode_t mode, uid_t uid, gid_t gid,
+     auto secontext = std::unique_ptr<char, void (*)(char*)>(nullptr, freecon);
+     char* tmp_secontext;
+ 
++    if (sehandle && selabel_lookup(sehandle, &tmp_secontext, cpath, S_IFDIR) == 0) {
++        secontext.reset(tmp_secontext);
++        if (setfscreatecon(secontext.get()) != 0) {
++            LOG(ERROR) << "Failed to setfscreatecon for directory " << path;
++            return -EINVAL;
++        }
++    }
++
+     if (fs_prepare_dir(cpath, mode, uid, gid) != 0) return -errno;
+     if (attrs && SetAttrs(path, attrs) != 0) return -errno;
+     return OK;
