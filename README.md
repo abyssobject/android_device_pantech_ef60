@@ -3,9 +3,8 @@
 Device tree for TWRP on the IM-A900S, IM-A900K and IM-A900L (MSM8974, arm32). It is for the
 LineageOS 23.2 (Android 16) ROM of the device and uses the mainline kernel of that ROM.
 
-**Status: in development.** Most tests were done from RAM (`fastboot boot`). A test build was written to
-the recovery partition and started from it once; the release image was not installed yet.
-See [Test results](#test-results) before you use it.
+**Status:** installed in the recovery partition of an IM-A900L and started from it. Some functions were not
+tested. See [Test results](#test-results) before you use it.
 
 | | |
 |---|---|
@@ -107,15 +106,16 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Backup and restore of Boot (image file) | works |
 | Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
 | EXT4/F2FS change (both directions) and repair from the menu, Data and Cache (image files) | works |
-| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore |
+| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore (tested before patches 0018 to 0020 were added) |
 | Zip installation | a correctly signed zip is installed; unsigned, modified and foreign ones are refused |
 | Image installation, Boot and Recovery (image files) | works |
 | Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
 | Damaged backup | refused, the existing data is kept |
 | File manager, terminal, log copy, language | works |
-| Start from the recovery partition | works (test build) |
+| Start from the recovery partition | works |
 | Reboot menu: System, Recovery, Bootloader | works |
 | Settings after a restart | kept |
+| Log after a restart (`/cache/recovery/last_log.gz`) | kept, also after Android was started |
 | Power Off | not verified; with a cable connected the boot loader is expected to start the charging mode |
 | First start of Android after Factory Reset or Format Data | not tested |
 | Decryption with PIN, pattern or password | not tested |
