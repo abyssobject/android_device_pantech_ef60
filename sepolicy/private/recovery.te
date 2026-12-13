@@ -30,7 +30,8 @@ recovery_only(`
 
   # Terminal and process list
   allow recovery domain:process { getattr getsched setsched signal sigkill sigstop signull getpgid };
-  allow recovery domain:{ dir file lnk_file } { getattr open read search ioctl lock };
+  allow recovery domain:dir { getattr open read search ioctl lock };
+  allow recovery domain:{ file lnk_file } { getattr open read ioctl lock };
   allow recovery domain:fd use;
   allow recovery domain:{ fifo_file unix_stream_socket } { read write getattr ioctl };
   allow recovery domain:unix_stream_socket connectto;
