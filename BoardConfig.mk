@@ -64,6 +64,9 @@ TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 RECOVERY_SDCARD_ON_DATA := true
 BOARD_HAS_NO_SELECT_BUTTON := true
 BOARD_RAMDISK_USE_LZMA := true
+# Empty on purpose: no text images of the AOSP recovery screen (set automatically for xxhdpi). TWRP
+# has its own theme, and the Java tool that draws them needs sources the TWRP manifest lacks.
+TARGET_RECOVERY_UI_SCREEN_WIDTH :=
 
 # Build
 ALLOW_MISSING_DEPENDENCIES := true
