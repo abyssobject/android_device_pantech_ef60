@@ -106,7 +106,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Backup and restore of Boot (image file) | works |
 | Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
 | EXT4/F2FS change (both directions) and repair from the menu, Data and Cache (image files) | works |
-| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore (tested before patches 0018 to 0020 were added) |
+| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore |
 | Zip installation | a correctly signed zip is installed; unsigned, modified and foreign ones are refused |
 | Image installation, Boot and Recovery (image files) | works |
 | Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
