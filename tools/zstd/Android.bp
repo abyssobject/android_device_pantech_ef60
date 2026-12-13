@@ -1,0 +1,7 @@
+// Compresses the ramdisk. The TWRP sources have the zstd library but not the command.
+cc_binary_host {
+    name: "ef60_zstd",
+    srcs: ["zstd.c"],
+    static_libs: ["libzstd"],
+    cflags: ["-Wall", "-Werror"],
+}

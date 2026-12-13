@@ -62,6 +62,8 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0023 | right name in the log after the restore of a partition group |
 | | 0024 | restore: verify the digest of every file of a partition group, not only the first |
 | | 0025 | `twrp restore`: verify the digest unless the option M is given |
+| | 0026 | Format Data: purge the encryption keys |
+| external/f2fs-tools | 0001 | fast discard in steps: a format took minutes and the kernel rebooted |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |

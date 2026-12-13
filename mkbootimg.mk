@@ -21,9 +21,16 @@ $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(call bootimage-to-kernel,$(INSTALL
 	rm -f $@.nodt
 	$(call assert-max-image-size,$@,$(BOARD_BOOTIMAGE_PARTITION_SIZE))
 
-$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(recoveryimage-deps) $(EF60_DT_IMAGE) $(EF60_QCDT_TOOL)
+# The build system can only do gzip (too large for the partition), lz4 (larger) and lzma. The kernel
+# needs 14 s to unpack lzma, and shows nothing until it is done: the display driver waits for it.
+EF60_ZSTD := $(HOST_OUT_EXECUTABLES)/ef60_zstd
+EF60_RECOVERY_RAMDISK := $(PRODUCT_OUT)/ramdisk-recovery.zst
+$(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD)
+	$(EF60_ZSTD) $< $@
+
+$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(filter-out $(recovery_ramdisk),$(recoveryimage-deps)) $(EF60_RECOVERY_RAMDISK) $(EF60_DT_IMAGE) $(EF60_QCDT_TOOL)
 	$(call pretty,"Target recovery image (QCDT): $@")
-	$(MKBOOTIMG) $(INTERNAL_RECOVERYIMAGE_ARGS) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(BOARD_MKBOOTIMG_ARGS) --output $@.nodt
+	$(MKBOOTIMG) $(patsubst $(recovery_ramdisk),$(EF60_RECOVERY_RAMDISK),$(INTERNAL_RECOVERYIMAGE_ARGS)) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(BOARD_MKBOOTIMG_ARGS) --output $@.nodt
 	prebuilts/build-tools/path/linux-x86/python3 $(EF60_QCDT_TOOL) $@.nodt $(EF60_DT_IMAGE) $@
 	rm -f $@.nodt
 	$(call assert-max-image-size,$@,$(BOARD_RECOVERYIMAGE_PARTITION_SIZE))
