@@ -90,7 +90,8 @@ not offered by TWRP, and neither are persist, modem, fsg and the boot loader.
 "IMEI / Serial (EFS)" (rawdata, modemst1, modemst2) and "Phone Info" (phoneinfo) can only be backed up and
 restored. They belong to one phone: never restore them on another one, and do not publish the backup. They
 are not selected by default for a backup, but **a restore selects everything that the backup contains**:
-clear them unless the IMEI is lost. The serial number that adb shows is the one of the eMMC chip; it is in no
+clear them unless the IMEI is lost. The boot loader writes one 4 KiB block of rawdata at every boot, so two backups of it
+are never identical. Check "Enable Digest Verification" when you restore them. The serial number that adb shows is the one of the eMMC chip; it is in no
 partition and cannot be lost.
 
 After Format Data TWRP does not create /data/media: the ROM has to create it, with its encryption policy.
