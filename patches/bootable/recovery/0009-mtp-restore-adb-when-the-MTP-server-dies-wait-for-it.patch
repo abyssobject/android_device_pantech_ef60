@@ -1,0 +1,88 @@
+From acdd85d51d610fc5163eb0a53582104dcafb2b48 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 14:45:37 +0900
+Subject: [PATCH] mtp: restore adb when the MTP server dies, wait for its pid
+
+With FunctionFS the gadget is unbound when the MTP server goes away, and it
+cannot be bound again while the configuration still has the MTP function: adb is
+lost until MTP is switched off by hand. Watch the process and switch MTP off when
+it ends by itself.
+
+Disable_MTP() cleared mtppid before waitpid(mtppid), which waits for any child of
+the process group.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partitionmanager.cpp | 20 ++++++++++++++++++--
+ partitions.hpp       |  1 +
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 155b5ee..de2c6df 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -22,6 +22,7 @@
+ #include <sys/stat.h>
+ #include <sys/vfs.h>
+ #include <unistd.h>
++#include <thread>
+ #include <map>
+ #include <vector>
+ #include <dirent.h>
+@@ -2754,6 +2755,13 @@ bool TWPartitionManager::Enable_MTP(void) {
+ 		close(mtppipe[0]); // Host closes read side
+ 		mtp_write_fd = mtppipe[1];
+ 		DataManager::SetValue("tw_mtp_enabled", 1);
++		// The USB gadget cannot be bound without the MTP function: if the server dies, adb goes with
++		// it. WNOWAIT leaves the process to Disable_MTP(), so its pid is not used again before that.
++		std::thread([](pid_t pid) {
++			siginfo_t info;
++			if (TEMP_FAILURE_RETRY(waitid(P_PID, pid, &info, WEXITED | WNOWAIT)) == 0)
++				PartitionManager.MTP_Exited(pid);
++		}, mtppid).detach();
+ 		Add_All_MTP_Storage();
+ 		return true;
+ 	} else {
+@@ -2785,6 +2793,13 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
+ #endif
+ }
+ 
++void TWPartitionManager::MTP_Exited(pid_t pid) {
++	if (mtppid != pid)
++		return; // Disable_MTP() stopped it
++	LOGINFO("MTP server (pid %d) has exited\n", pid);
++	Disable_MTP();
++}
++
+ bool TWPartitionManager::Disable_MTP(void) {
+ 	char old_value[PROPERTY_VALUE_MAX];
+ 	property_set("sys.usb.ffs.mtp.ready", "0");
+@@ -2805,10 +2820,11 @@ bool TWPartitionManager::Disable_MTP(void) {
+ 	if (mtppid) {
+ 		LOGINFO("Disabling MTP\n");
+ 		int status;
+-		kill(mtppid, SIGKILL);
++		pid_t pid = mtppid;
+ 		mtppid = 0;
++		kill(pid, SIGKILL);
+ 		// We don't care about the exit value, but this prevents a zombie process
+-		waitpid(mtppid, &status, 0);
++		waitpid(pid, &status, 0);
+ 		close(mtp_write_fd);
+ 		mtp_write_fd = -1;
+ 	}
+diff --git a/partitions.hpp b/partitions.hpp
+index 8c686ed..8205fbe 100755
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -370,6 +370,7 @@ public:
+ 	bool Enable_MTP();                                                        // Enables MTP
+ 	void Add_All_MTP_Storage();                                               // Adds all storage objects for MTP
+ 	bool Disable_MTP();                                                       // Disables MTP
++	void MTP_Exited(pid_t pid);                                               // Cleans up after an MTP server that died
+ 	bool Add_MTP_Storage(string Mount_Point);                                 // Adds or removes an MTP Storage partition
+ 	bool Add_MTP_Storage(unsigned int Storage_ID);                            // Adds or removes an MTP Storage partition
+ 	bool Remove_MTP_Storage(string Mount_Point);                              // Adds or removes an MTP Storage partition
+-- 
+2.34.1
+

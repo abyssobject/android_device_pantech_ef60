@@ -32,3 +32,16 @@ on property:sys.usb.config=mtp,adb && property:sys.usb.ffs.ready=1 && property:s
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
     setprop sys.usb.state ${sys.usb.config}
+
+# The MTP server is a child of the recovery and dies with it. Nothing else clears its ready flag:
+# init then tries to bind a gadget with an empty MTP function each time adbd is ready (-ENODEV), and
+# adb is gone until the recovery runs again.
+on property:init.svc.recovery=restarting && property:sys.usb.config=mtp,adb
+    setprop sys.usb.ffs.mtp.ready 0
+    setprop sys.usb.config none
+    setprop sys.usb.config adb
+
+on property:init.svc.recovery=stopped && property:sys.usb.config=mtp,adb
+    setprop sys.usb.ffs.mtp.ready 0
+    setprop sys.usb.config none
+    setprop sys.usb.config adb

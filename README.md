@@ -39,6 +39,7 @@ These three scripts have not been run from an empty directory yet.
 | | 0006 | vibrator through input force feedback |
 | | 0007 | no crash when something is drawn while the screen is off |
 | | 0008 | keep the command FIFO between the start page and the main page |
+| | 0009 | restore adb when the MTP server dies |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
