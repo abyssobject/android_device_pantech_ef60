@@ -16,9 +16,10 @@ on fs
     write /config/usb_gadget/g1/os_desc/use 1
 
 # init.rc writes "none" to unbind, an extension of the Android kernels. Mainline unbinds on an
-# empty string and refuses any other name while bound.
+# empty string and refuses any other name while bound. No quotes: init does not handle escapes
+# inside of them.
 on property:sys.usb.config=none && property:sys.usb.configfs=1
-    write /config/usb_gadget/g1/UDC "\n"
+    write /config/usb_gadget/g1/UDC \n
     rm /config/usb_gadget/g1/configs/b.1/f2
 
 on property:sys.usb.config=mtp,adb

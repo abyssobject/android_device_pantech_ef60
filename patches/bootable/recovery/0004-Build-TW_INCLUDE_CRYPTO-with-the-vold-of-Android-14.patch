@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:44:53 +0900
-Subject: [PATCH 4/6] Build TW_INCLUDE_CRYPTO with the vold of Android 14
+Subject: [PATCH 4/7] Build TW_INCLUDE_CRYPTO with the vold of Android 14
 
 system/vold has no full disk encryption code any more (removed in Android 13).
 Drop the calls to it and report such a device as not supported, instead of

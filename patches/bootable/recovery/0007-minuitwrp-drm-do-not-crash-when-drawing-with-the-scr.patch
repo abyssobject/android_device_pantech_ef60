@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:29:59 +0900
+Subject: [PATCH 7/7] minuitwrp: drm: do not crash when drawing with the screen
+ off
+
+A page flip fails while the CRTC is disabled. drm_flip() then returned nullptr, which
+gr_flip() dereferences: "twrp backup" with the screen off killed the recovery
+(SIGSEGV, fault addr 0x10 = GRSurface::data).
+---
+ minuitwrp/graphics_drm.cpp | 31 +++++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/minuitwrp/graphics_drm.cpp b/minuitwrp/graphics_drm.cpp
+index a02613f..d7078dc 100644
+--- a/minuitwrp/graphics_drm.cpp
++++ b/minuitwrp/graphics_drm.cpp
+@@ -29,6 +29,8 @@
+ #include <xf86drm.h>
+ #include <xf86drmMode.h>
+ 
++#include <mutex>
++
+ #include "minuitwrp/minui.h"
+ #include "graphics.h"
+ #include <pixelflinger/pixelflinger.h>
+@@ -50,6 +52,10 @@ static drmModeConnector *main_monitor_connector;
+ 
+ static int drm_fd = -1;
+ 
++// The screen is blanked and unblanked by other threads than the one that renders
++static std::mutex drm_lock;
++static bool drm_blanked = false;
++
+ static void drm_disable_crtc(int drm_fd, drmModeCrtc *crtc) {
+     if (crtc) {
+         drmModeSetCrtc(drm_fd, crtc->crtc_id,
+@@ -77,11 +83,20 @@ static void drm_enable_crtc(int drm_fd, drmModeCrtc *crtc,
+ }
+ 
+ static void drm_blank(minui_backend* backend __unused, bool blank) {
+-    if (blank)
++    std::lock_guard<std::mutex> guard(drm_lock);
++
++    if (blank) {
+         drm_disable_crtc(drm_fd, main_monitor_crtc);
+-    else
++    } else {
++        // Show what was drawn while the screen was off. This surface is on the screen from now
++        // on, the next flip draws to the other one.
++        memcpy(drm_surfaces[current_buffer]->base.data,
++                draw_buf->data, draw_buf->height * draw_buf->row_bytes);
+         drm_enable_crtc(drm_fd, main_monitor_crtc,
+                         drm_surfaces[current_buffer]);
++        current_buffer = 1 - current_buffer;
++    }
++    drm_blanked = blank;
+ }
+ 
+ static void drm_destroy_surface(struct drm_surface *surface) {
+@@ -491,6 +506,13 @@ static void page_flip_complete(__unused int fd,
+ }
+ 
+ static GRSurface* drm_flip(minui_backend* backend __unused) {
++    std::lock_guard<std::mutex> guard(drm_lock);
++
++    // A disabled CRTC cannot flip. The page still changes while the screen is off (an OpenRecoveryScript
++    // command, the end of an action), drm_blank() shows it when the screen is on again.
++    if (drm_blanked)
++        return draw_buf;
++
+     bool ongoing_flip = true;
+     memcpy(drm_surfaces[current_buffer]->base.data,
+             draw_buf->data, draw_buf->height * draw_buf->row_bytes);
+@@ -498,8 +520,9 @@ static GRSurface* drm_flip(minui_backend* backend __unused) {
+ 
+     if (drmModePageFlip(drm_fd, main_monitor_crtc->crtc_id,
+                           drm_surfaces[current_buffer]->fb_id, DRM_MODE_PAGE_FLIP_EVENT, &ongoing_flip)) {
+-        printf("Failed to drmModePageFlip");
+-        return nullptr;
++        // gr_flip() uses the surface without a check: skip this frame, not the surface
++        perror("Failed to drmModePageFlip");
++        return draw_buf;
+     }
+ 
+     while (ongoing_flip) {
