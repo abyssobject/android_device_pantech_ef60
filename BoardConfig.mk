@@ -86,6 +86,8 @@ TW_SKIP_ADDITIONAL_FSTAB := true
 TW_NO_EXFAT_FUSE := true
 TW_INCLUDE_NTFS_3G := true
 TW_INCLUDE_FB2PNG := true
+# recovery/root has its own init.recovery.usb.rc (configfs)
+TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_USE_TOOLBOX := true
 TW_EXCLUDE_APEX := true
 TW_EXCLUDE_PYTHON := true
