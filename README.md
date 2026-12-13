@@ -47,11 +47,13 @@ These three scripts have not been run from an empty directory yet.
 | | 0014 | the user interface sleeps between two frames |
 | | 0015 | a factory reset drops the restorecon digests, so that Android labels new directories |
 | | 0016 | restore of an encrypted /data: extended headers of libtar with binary data |
+| | 0017 | add the encryption keys again when /data is mounted again |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
 | | 0003 | create the directories that init creates (needed after a factory reset), with their SELinux labels |
 | | 0004 | no bind mount below /data: it blocked the format and doubled the app data in backups |
+| | 0005 | remember the installed keys for 0017 of bootable/recovery |
 | vendor/twrp | 0001 | export `TW_USE_FSCRYPT_POLICY` to Soong |
 
 vold 0002 and vendor/twrp 0001 belong together. Without them libvold writes a 24 byte (v2) policy

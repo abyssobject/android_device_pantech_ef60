@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 17:11:35 +0900
+Subject: [PATCH] partition: keep /data decrypted when it is mounted again
+
+The encryption keys are lost when /data is unmounted. Add them after every mount
+and forget them after a format.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partition.cpp  | 18 ++++++++++++++++++
+ partitions.hpp |  1 +
+ 2 files changed, 19 insertions(+)
+
+diff --git a/partition.cpp b/partition.cpp
+index 3b04d85..c94fde0 100755
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -1558,11 +1558,23 @@ bool TWPartition::Is_File_System_Writable(void) {
+ 	return (access(test_path.c_str(), W_OK) == 0);
+ }
+ 
++bool TWPartition::Reinstall_FBE_Keys() {
++#ifdef TW_INCLUDE_FBE
++	// The kernel drops the keys of a file system when it is unmounted
++	if (Mount_Point == "/data" && !android::keystore::Reinstall_Keys()) {
++		LOGINFO("Unable to add the encryption keys to '%s' again\n", Mount_Point.c_str());
++		return false;
++	}
++#endif
++	return true;
++}
++
+ bool TWPartition::Mount(bool Display_Error) {
+ 	int exfat_mounted = 0;
+ 	unsigned int flags = Mount_Flags;
+ 
+ 	if (Is_Mounted()) {
++		Reinstall_FBE_Keys(); // the script of a zip may have mounted it
+ 		return true;
+ 	} else if (!Can_Be_Mounted) {
+ 		return false;
+@@ -1690,6 +1702,8 @@ bool TWPartition::Mount(bool Display_Error) {
+ #endif
+ 	}
+ 
++	Reinstall_FBE_Keys();
++
+ 	if (Removable)
+ 		Update_Size(Display_Error);
+ 
+@@ -1820,6 +1834,10 @@ bool TWPartition::Wipe(string New_File_System) {
+ 		}
+ 		update_crypt = wiped;
+ 		update_crypt = false;
++#ifdef TW_INCLUDE_FBE
++		if (wiped && Mount_Point == "/data")
++			android::keystore::Forget_Keys(); // they were stored on /data
++#endif
+ 	}
+ 
+ 	if (wiped) {
+diff --git a/partitions.hpp b/partitions.hpp
+index 8205fbe..5305834 100755
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -158,6 +158,7 @@ public:
+ 	void Set_Backup_FileName(string fname);                                   // Set backup filename for partition
+ 	std::string Get_Backup_FileName();                                        // Get the backup filename for the partition
+ 	string Get_Backup_Name();                                                 // Get Backup_Name for partition
++	bool Reinstall_FBE_Keys();                                                // Adds the encryption keys again after /data was mounted
+ 	bool Decrypt_FBE_DE();                                                    // If FBE is present, backup exclusions are set up and DE decrypt is attempted
+ 	string Get_Mount_Point();												  // Return Mount_Point or directory the current partition is mounted on
+ 	bool Get_Super_Status();												  // Returns true if partition is a super volume mounted partitions

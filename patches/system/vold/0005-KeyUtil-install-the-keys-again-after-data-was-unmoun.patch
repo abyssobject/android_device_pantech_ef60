@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 17:11:35 +0900
+Subject: [PATCH] KeyUtil: install the keys again after /data was unmounted
+
+fscrypt keys belong to the mounted file system. TWRP unmounts and mounts /data
+many times, already while it starts, and the files were locked after the first
+real unmount. So far this was hidden by the bind mount on /data/user/0, which
+made every unmount of /data fail.
+
+Remember the keys that were installed and add the missing ones on request.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Decrypt.cpp |  9 +++++++
+ Decrypt.h   |  4 +++
+ KeyUtil.cpp | 70 ++++++++++++++++++++++++++++++++++++++++++++++++++---
+ KeyUtil.h   |  6 +++++
+ 4 files changed, 86 insertions(+), 3 deletions(-)
+
+diff --git a/Decrypt.cpp b/Decrypt.cpp
+index 7a71644..69e1494 100755
+--- a/Decrypt.cpp
++++ b/Decrypt.cpp
+@@ -14,6 +14,7 @@
+  * limitations under the License.
+  */
+ 
++#include "KeyUtil.h"
+ #include "Decrypt.h"
+ #include "FsCrypt.h"
+ #include <fscrypt/fscrypt.h>
+@@ -293,6 +294,14 @@ extern "C" bool Decrypt_DE() {
+ 	return true;
+ }
+ 
++extern "C" bool Reinstall_Keys() {
++	return android::vold::reinstallKeys("/data");
++}
++
++extern "C" void Forget_Keys() {
++	android::vold::forgetKeys("/data");
++}
++
+ // Crappy functions for debugging, please ignore unless you need to debug
+ // void output_hex(const std::string& in) {
+ // 	const char *buf = in.data();
+diff --git a/Decrypt.h b/Decrypt.h
+index ff926dc..1913378 100755
+--- a/Decrypt.h
++++ b/Decrypt.h
+@@ -37,6 +37,10 @@ namespace keystore {
+     void copySqliteDb();
+     int Get_Password_Type(const userid_t user_id, std::string& filename);
+     bool Decrypt_DE();
++    // Call after mounting /data again: the kernel dropped the keys when it was unmounted
++    bool Reinstall_Keys();
++    // Call after formatting /data
++    void Forget_Keys();
+     bool Decrypt_User(const userid_t user_id, const std::string& Password);
+ }
+ }
+diff --git a/KeyUtil.cpp b/KeyUtil.cpp
+index 5a3ed0b..cd1d6e5 100644
+--- a/KeyUtil.cpp
++++ b/KeyUtil.cpp
+@@ -20,6 +20,7 @@
+ #include <sstream>
+ #include <string>
+ #include <thread>
++#include <vector>
+ 
+ #include <fcntl.h>
+ #include <linux/fscrypt.h>
+@@ -42,6 +43,15 @@ using android::fscrypt::EncryptionPolicy;
+ // This prevents race conditions between evicting and reinstalling keys.
+ static std::mutex fscrypt_keyring_mutex;
+ 
++// The keys that installKey() added, for reinstallKeys(). Protected by fscrypt_keyring_mutex.
++struct InstalledKey {
++    std::string mountpoint;
++    EncryptionOptions options;
++    KeyBuffer key;
++    EncryptionPolicy policy;
++};
++static std::vector<InstalledKey> s_installed_keys;
++
+ const KeyGeneration neverGen() {
+     return KeyGeneration{0, false, false};
+ }
+@@ -128,9 +138,9 @@ static bool buildKeySpecifier(fscrypt_key_specifier* spec, const EncryptionPolic
+     }
+ }
+ 
+-bool installKey(const std::string& mountpoint, const EncryptionOptions& options,
+-                const KeyBuffer& key, EncryptionPolicy* policy) {
+-    const std::lock_guard<std::mutex> lock(fscrypt_keyring_mutex);
++// fscrypt_keyring_mutex must be held.
++static bool addKey(const std::string& mountpoint, const EncryptionOptions& options,
++                   const KeyBuffer& key, EncryptionPolicy* policy) {
+     policy->options = options;
+     // Put the fscrypt_add_key_arg in an automatically-zeroing buffer, since we
+     // have to copy the raw key into it.
+@@ -194,6 +204,59 @@ bool installKey(const std::string& mountpoint, const EncryptionOptions& options,
+     return true;
+ }
+ 
++static void forgetKey(const std::string& mountpoint, const std::string& raw_ref) {
++    for (auto it = s_installed_keys.begin(); it != s_installed_keys.end();) {
++        if (it->mountpoint == mountpoint && it->policy.key_raw_ref == raw_ref)
++            it = s_installed_keys.erase(it);
++        else
++            ++it;
++    }
++}
++
++bool installKey(const std::string& mountpoint, const EncryptionOptions& options,
++                const KeyBuffer& key, EncryptionPolicy* policy) {
++    const std::lock_guard<std::mutex> lock(fscrypt_keyring_mutex);
++    if (!addKey(mountpoint, options, key, policy)) return false;
++    forgetKey(mountpoint, policy->key_raw_ref);
++    s_installed_keys.push_back({mountpoint, options, key, *policy});
++    return true;
++}
++
++bool reinstallKeys(const std::string& mountpoint) {
++    const std::lock_guard<std::mutex> lock(fscrypt_keyring_mutex);
++    bool success = true;
++    for (const auto& installed : s_installed_keys) {
++        if (installed.mountpoint != mountpoint) continue;
++        android::base::unique_fd fd(open(mountpoint.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++        if (fd == -1) {
++            PLOG(ERROR) << "Failed to open " << mountpoint << " to reinstall keys";
++            return false;
++        }
++        struct fscrypt_get_key_status_arg arg;
++        memset(&arg, 0, sizeof(arg));
++        if (!buildKeySpecifier(&arg.key_spec, installed.policy)) {
++            success = false;
++            continue;
++        }
++        if (ioctl(fd, FS_IOC_GET_ENCRYPTION_KEY_STATUS, &arg) == 0 &&
++            arg.status == FSCRYPT_KEY_STATUS_PRESENT)
++            continue;
++        EncryptionPolicy policy;
++        success &= addKey(mountpoint, installed.options, installed.key, &policy);
++    }
++    return success;
++}
++
++void forgetKeys(const std::string& mountpoint) {
++    const std::lock_guard<std::mutex> lock(fscrypt_keyring_mutex);
++    for (auto it = s_installed_keys.begin(); it != s_installed_keys.end();) {
++        if (it->mountpoint == mountpoint)
++            it = s_installed_keys.erase(it);
++        else
++            ++it;
++    }
++}
++
+ static void waitForBusyFiles(const struct fscrypt_key_specifier key_spec, const std::string ref,
+                              const std::string mountpoint) {
+     android::base::unique_fd fd(open(mountpoint.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+@@ -254,6 +317,7 @@ static void waitForBusyFiles(const struct fscrypt_key_specifier key_spec, const
+ 
+ bool evictKey(const std::string& mountpoint, const EncryptionPolicy& policy) {
+     const std::lock_guard<std::mutex> lock(fscrypt_keyring_mutex);
++    forgetKey(mountpoint, policy.key_raw_ref);
+ 
+     android::base::unique_fd fd(open(mountpoint.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+     if (fd == -1) {
+diff --git a/KeyUtil.h b/KeyUtil.h
+index cc1a1f9..8245851 100644
+--- a/KeyUtil.h
++++ b/KeyUtil.h
+@@ -54,6 +54,12 @@ bool installKey(const std::string& mountpoint, const android::fscrypt::Encryptio
+ // Evict a file-based encryption key from the kernel.
+ bool evictKey(const std::string& mountpoint, const android::fscrypt::EncryptionPolicy& policy);
+ 
++// The kernel keeps the keys with the mounted file system, they are gone after an unmount. These
++// functions are for a recovery that unmounts and mounts /data again: add the keys that installKey()
++// added to this mountpoint before and that are missing now, or forget them after a format.
++bool reinstallKeys(const std::string& mountpoint);
++void forgetKeys(const std::string& mountpoint);
++
+ // Retrieves the key from the named directory, or generates it if it doesn't
+ // exist.
+ bool retrieveOrGenerateKey(const std::string& key_path, const std::string& tmp_path,
