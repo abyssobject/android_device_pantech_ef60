@@ -1,0 +1,76 @@
+From e761a208d4b28a4253a9a3b7b2a5314f9a7b6de9 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:00:44 +0900
+Subject: [PATCH] partition: keep the file system on Format Data, fix the f2fs
+ format
+
+Format Data formatted with the fstab type, so an f2fs /data became ext4. Use the
+file system that is on the partition; the fstab type is only for a blank one.
+
+Wipe_F2FS subtracted the crypto footer before it checked whether there is one,
+labelled every partition as /data in sload_f2fs and left Current_File_System at
+the former type.
+---
+ partition.cpp | 26 ++++++++++++++++----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/partition.cpp b/partition.cpp
+index 8c53567..f170dc2 100755
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -2169,7 +2169,11 @@ bool TWPartition::Wipe_Encryption() {
+ 	Decrypted_Block_Device = "";
+ 	Is_Decrypted = false;
+ 	Is_Encrypted = false;
+-	if (Wipe(Fstab_File_System)) {
++	// Format Data removes the encryption, it is not a request for another file system: keep the
++	// one that is on the partition (ext4 or f2fs) and use the fstab type only when there is none.
++	Check_FS_Type();
++	if (Wipe(Current_File_System == "ext4" || Current_File_System == "f2fs" ?
++			Current_File_System : Fstab_File_System)) {
+ 		Has_Data_Media = Save_Data_Media;
+ 		DataManager::SetValue(TW_IS_ENCRYPTED, 0);
+ #ifndef TW_OEM_BUILD
+@@ -2520,6 +2524,15 @@ bool TWPartition::Wipe_F2FS() {
+ 		needs_casefold = android::base::GetBoolProperty("external_storage.casefold.enabled", false);
+ 	}
+ 
++	/**
++	 * On decrypted devices, IOCTL_Get_Block_Size calculates size on device mapper,
++	 * so there's no need to preserve footer.
++	 */
++	if ((Is_Decrypted && !Decrypted_Block_Device.empty()) ||
++			Crypto_Key_Location != "footer") {
++		NeedPreserveFooter = false;
++	}
++
+ 	unsigned long long dev_sz = TWFunc::IOCTL_Get_Block_Size(Actual_Block_Device.c_str());
+ 	if (!dev_sz)
+ 		return false;
+@@ -2541,21 +2554,14 @@ bool TWPartition::Wipe_F2FS() {
+ 	f2fs_command += " " + Actual_Block_Device + " " + dev_sz_str;
+ 
+ 	if (TWFunc::Path_Exists("/system/bin/sload_f2fs")) {
+-		f2fs_command += " && sload_f2fs -t /data " + Actual_Block_Device;
++		f2fs_command += " && sload_f2fs -t " + Mount_Point + " " + Actual_Block_Device;
+ 	}
+ 
+-	/**
+-	 * On decrypted devices, IOCTL_Get_Block_Size calculates size on device mapper,
+-	 * so there's no need to preserve footer.
+-	 */
+-	if ((Is_Decrypted && !Decrypted_Block_Device.empty()) ||
+-			Crypto_Key_Location != "footer") {
+-		NeedPreserveFooter = false;
+-	}
+ 	LOGINFO("make_f2fs command: %s\n", f2fs_command.c_str());
+ 	if (TWFunc::Exec_Cmd(f2fs_command) == 0) {
+ 		if (NeedPreserveFooter)
+ 			Wipe_Crypto_Key();
++		Current_File_System = "f2fs";
+ 		Recreate_AndSec_Folder();
+ 		gui_msg("done=Done.");
+ 		return true;
+-- 
+2.34.1
+

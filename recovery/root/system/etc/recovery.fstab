@@ -1,0 +1,11 @@
+# ef60 (IM-A900S/K/L), mainline Linux 7.x, TWRP.
+# One line per mount point: TWRP keeps one partition object per line, so a second line for the
+# other filesystem would make a factory reset wipe the partition twice. The filesystem in use
+# (ext4 or f2fs) is detected at run time; only options that both filesystems accept are listed.
+# <src>                         <mnt>      <type> <options>              <fs_mgr flags>
+/dev/block/by-name/system       /system    ext4   ro,barrier=1           wait,first_stage_mount
+/dev/block/by-name/boot         /boot      emmc   defaults               defaults
+/dev/block/by-name/recovery     /recovery  emmc   defaults               defaults
+/dev/block/by-name/cache        /cache     ext4   noatime,nosuid,nodev   wait,check,formattable
+# /data is the partition named "Data" (mmcblk0p28), not "userdata" (see the ROM's fstab.ef60)
+/dev/block/by-name/Data         /data      ext4   noatime,nosuid,nodev   latemount,wait,check,formattable,fileencryption=adiantum
