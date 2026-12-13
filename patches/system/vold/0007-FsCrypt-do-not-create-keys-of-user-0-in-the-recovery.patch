@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Mon, 14 Dec 2026 02:27:02 +0900
+Subject: [PATCH] FsCrypt: do not create keys of user 0 in the recovery
+
+When the first boot of Android after a format was interrupted and TWRP ran,
+TWRP made a DE key, a CE key that it never stored, and directories encrypted
+with that lost key. The next boot of Android found directories that it could not
+use.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Decrypt.cpp |  4 ++++
+ FsCrypt.cpp | 12 +++++++-----
+ FsCrypt.h   |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/Decrypt.cpp b/Decrypt.cpp
+index e7df5f7..2d82778 100755
+--- a/Decrypt.cpp
++++ b/Decrypt.cpp
+@@ -286,6 +286,10 @@ extern "C" bool Decrypt_DE() {
+ 		android::vold::sehandle = selinux_android_file_context_handle();
+ 		if (!android::vold::sehandle) printf("no SELinux file contexts\n");
+ 	}
++	if (!fscrypt_user0_has_keys()) {
++		printf("No keys of user 0: the first boot of Android is not complete, /data stays as it is\n");
++		return true;
++	}
+ 	if (!prepare_data_dirs()) return false;
+ 	if (!fscrypt_init_user0()) {
+ 		printf("fscrypt_init_user0 returned fail\n");
+diff --git a/FsCrypt.cpp b/FsCrypt.cpp
+index 4a82362..4d71f3d 100644
+--- a/FsCrypt.cpp
++++ b/FsCrypt.cpp
+@@ -599,6 +599,10 @@ static bool prepare_special_dirs() {
+ 
+ bool fscrypt_init_user0_done;
+ 
++bool fscrypt_user0_has_keys() {
++    return !IsFbeEnabled() || (de_key_exists(0) && ce_key_exists(0));
++}
++
+ bool fscrypt_init_user0() {
+     LOG(INFO) << "fscrypt_init_user0";
+ 
+@@ -607,11 +611,9 @@ bool fscrypt_init_user0() {
+         if (!prepare_dir(user_key_dir + "/ce", 0700, AID_ROOT, AID_ROOT)) return false;
+         if (!prepare_dir(user_key_dir + "/de", 0700, AID_ROOT, AID_ROOT)) return false;
+ 
+-        // Create user 0's DE and CE keys if they don't already exist.  Check
+-        // each key independently, since if the first boot was interrupted it is
+-        // possible that the DE key exists but the CE key does not.
+-        if (!de_key_exists(0) && !create_de_key(0, false)) return false;
+-        if (!ce_key_exists(0) && !create_ce_key(0, false)) return false;
++        // Creating the keys of user 0 is up to Android.  The CE key would only be in the memory of
++        // the recovery, and the directories made with it unusable after a reboot.
++        if (!fscrypt_user0_has_keys()) return false;
+ 
+         // TODO: switch to loading only DE_0 here once framework makes
+         // explicit calls to install DE keys for secondary users
+diff --git a/FsCrypt.h b/FsCrypt.h
+index 23a7396..5fd1b78 100644
+--- a/FsCrypt.h
++++ b/FsCrypt.h
+@@ -24,6 +24,7 @@ using namespace android::fscrypt;
+ 
+ bool fscrypt_initialize_systemwide_keys();
+ 
++bool fscrypt_user0_has_keys();
+ bool fscrypt_init_user0();
+ extern bool fscrypt_init_user0_done;
+ bool fscrypt_create_user_keys(userid_t user_id, bool ephemeral);
