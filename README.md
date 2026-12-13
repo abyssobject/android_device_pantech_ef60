@@ -3,8 +3,9 @@
 Device tree for TWRP on the IM-A900S, IM-A900K and IM-A900L (MSM8974, arm32). It is for the
 LineageOS 23.2 (Android 16) ROM of the device and uses the mainline kernel of that ROM.
 
-**Status: in development.** It was only started from RAM (`fastboot boot`); it was never written to
-the recovery partition. See [Test results](#test-results) before you use it.
+**Status: in development.** Most tests were done from RAM (`fastboot boot`). A test build was written to
+the recovery partition and started from it once; the release image was not installed yet.
+See [Test results](#test-results) before you use it.
 
 | | |
 |---|---|
@@ -82,25 +83,35 @@ installations (`Unlock_Block_Partitions()`). `blockdev --setro` does not protect
 
 ## Test results
 
-Tested on an IM-A900L, started from RAM.
+Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the real partitions: the
+/data of the test phone holds user data and was never wiped, formatted or restored.
 
 | Function | Result |
 |---|---|
 | Display, official interface, brightness, screen off and on | works |
 | Decryption of /data, no screen lock | works |
-| ADB, MTP with Windows | works |
+| ADB, MTP with Windows | works; a 20 MB file is identical after a copy in both directions |
 | Clock, battery level, CPU temperature, screenshot | works |
-| `twrp` commands while the screen is off | works |
+| `twrp` commands while the screen is off, 40 commands in a row | works |
+| Touches while the screen is off | ignored, as intended |
 | Compressed backup of Boot and Cache, with digests | works; Boot is identical to the partition |
 | ADB while the recovery process is stopped or restarts | works |
 | Backup and restore of Data and Cache, EXT4 and F2FS (all 4 combinations, image files) | works; contents, modes, owners, labels and links are identical |
 | Backup and restore of Boot (image file) | works |
 | Wipe Cache, Factory Reset, Format Data (all 4 combinations, image files) | works; the file system in use is kept |
 | EXT4/F2FS change (both directions) and repair from the menu, Data and Cache (image files) | works |
-| Zip installation, signature with the release key, image installation, sideload | not tested |
+| Backup, factory reset, restore and format of an encrypted Data (image file) | works; 115 entries identical, readable after the restore |
+| Zip installation | a correctly signed zip is installed; unsigned, modified and foreign ones are refused |
+| Image installation, Boot and Recovery (image files) | works |
+| Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
+| Damaged backup | refused, the existing data is kept |
+| File manager, terminal, log copy, language | works |
+| Start from the recovery partition | works (test build) |
+| Reboot menu, settings after a restart | not verified |
+| Power Off | not verified; with a cable connected the boot loader is expected to start the charging mode |
+| First start of Android after Factory Reset or Format Data | not tested |
 | Decryption with PIN, pattern or password | not tested |
-| USB OTG, vibrator, terminal, reboot menu, power off | not tested |
-| Installation to the recovery partition | not done |
+| USB OTG, vibrator, multi-touch | not tested |
 
 ### Known issues
 
