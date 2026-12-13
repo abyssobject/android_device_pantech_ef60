@@ -60,6 +60,8 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0021 | MTP: tell the PC when the free space changes, no wrong size for a missing path |
 | | 0022 | MTP: add the storage again after an operation that unmounted it |
 | | 0023 | right name in the log after the restore of a partition group |
+| | 0024 | restore: verify the digest of every file of a partition group, not only the first |
+| | 0025 | `twrp restore`: verify the digest unless the option M is given |
 | system/core | 0001 | reboot to recovery without a misc partition |
 | system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
 | | 0002 | read the Soong variables of TWRP |
@@ -121,7 +123,7 @@ Tested on an IM-A900L. "Image files" means loop devices in RAM in place of the r
 | Image installation, Boot and Recovery (image files) | works |
 | Sideload of the ROM zip (image files) | works; the signature is checked and the file system in use is kept |
 | Backup and restore of "IMEI / Serial (EFS)" and "Phone Info" | backup of the real data works; restore works on copies (identical), it was not written to the real partitions |
-| Damaged backup | refused, the existing data is kept |
+| Damaged backup | refused, the existing data is kept, if "Enable Digest Verification" is checked on the restore page (it is not by default, as in every TWRP) |
 | File manager, terminal, log copy, language | works |
 | Start from the recovery partition | works |
 | Reboot menu: System, Recovery, Bootloader | works |

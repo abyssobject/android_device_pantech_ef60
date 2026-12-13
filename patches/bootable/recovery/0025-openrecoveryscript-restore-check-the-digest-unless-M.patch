@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Mon, 14 Dec 2026 01:14:15 +0900
+Subject: [PATCH 25/25] openrecoveryscript: restore: check the digest unless M
+ is given
+
+The variable enables the check when it is 1. The command used it the other way
+round: no check by default, and a check after "Digest check skip is on".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ openrecoveryscript.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/openrecoveryscript.cpp b/openrecoveryscript.cpp
+index 1ecd1df..feee6d4 100755
+--- a/openrecoveryscript.cpp
++++ b/openrecoveryscript.cpp
+@@ -207,7 +207,8 @@ int OpenRecoveryScript::run_script_file(void) {
+ 				// Restore
+ 				DataManager::SetValue("tw_action_text2", gui_parse_text("{@restoring_hdr}"));
+ 				PartitionManager.Mount_All_Storage();
+-				DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 0);
++				// In spite of its name, 1 enables the check
++				DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 1);
+ 				char folder_path[512], partitions[512];
+ 
+ 				string val = value, restore_folder, restore_partitions;
+@@ -290,7 +291,7 @@ int OpenRecoveryScript::run_script_file(void) {
+ 							Restore_List += "/sd-ext;";
+ 							gui_msg("sdext=SD-EXT");
+ 						} else if (value2[i] == 'M' || value2[i] == 'm') {
+-							DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 1);
++							DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 0);
+ 							gui_msg("digest_check_skip=Digest check skip is on");
+ 						}
+ 					}
