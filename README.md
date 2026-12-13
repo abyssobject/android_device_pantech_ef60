@@ -1,0 +1,102 @@
+# TWRP for the Pantech VEGA Secret UP (ef60), mainline Linux 7.x
+
+Device tree for TWRP on the IM-A900S, IM-A900K and IM-A900L (MSM8974, arm32). It is for the
+LineageOS 23.2 (Android 16) ROM of the device and uses the mainline kernel of that ROM.
+
+**Status: in development.** It was only started from RAM (`fastboot boot`); it was never written to
+the recovery partition. See [Test results](#test-results) before you use it.
+
+| | |
+|---|---|
+| TWRP | 3.7.1_14, TeamWin `android-14.1`, commit `426b747737e7ce9e9e17da5b4d2ba883f296aec7` |
+| Base | minimal manifest `twrp-14.1`, AOSP `android-14.0.0_r67` |
+| Product | `twrp_ef60-ap2a-eng` |
+| Kernel | prebuilt of the ROM; `prebuilt/VERSION` names the source commit |
+| Image | boot header v0 with a QCDT block, at most 32 MiB |
+
+## Build
+
+```
+git clone <this repository> tree
+tree/tools/sync.sh ~/twrp14
+mkdir -p ~/twrp14/device/pantech && cp -a tree ~/twrp14/device/pantech/ef60
+JOBS=4 ~/twrp14/device/pantech/ef60/tools/build.sh ~/twrp14
+```
+
+The result is `out/target/product/ef60/recovery.img`. `sync.sh` uses the fixed revisions of
+`manifest/twrp-14.1-pinned.xml`; `build.sh` applies the patches first.
+These three scripts have not been run from an empty directory yet.
+
+## Patches
+
+| Project | Patch | Purpose |
+|---|---|---|
+| bootable/recovery | 0001 | Format Data keeps the file system in use (EXT4 or F2FS) |
+| | 0002 | names of the AIDL libraries in Android 14 |
+| | 0003 | fscrypt policies in backups |
+| | 0004 | build the decryption with the vold of Android 14 |
+| | 0005 | set the clock from the offset file of the ROM (`TW_RTC_OFFSET_FILE`) |
+| | 0006 | vibrator through input force feedback |
+| | 0007 | no crash when something is drawn while the screen is off |
+| | 0008 | keep the command FIFO between the start page and the main page |
+| system/core | 0001 | reboot to recovery without a misc partition |
+| system/vold | 0001 | AIDL Gatekeeper, zero padding of the default password |
+| | 0002 | read the Soong variables of TWRP |
+| vendor/twrp | 0001 | export `TW_USE_FSCRYPT_POLICY` to Soong |
+
+vold 0002 and vendor/twrp 0001 belong together. Without them libvold writes a 24 byte (v2) policy
+into the 12 byte (v1) structure of libtar, and file backups abort with a corrupted heap.
+
+## Security
+
+- SELinux is enforcing. `sepolicy/private/recovery.te` lists what TWRP needs.
+  `SELINUX_IGNORE_NEVERALLOWS` is set, because the platform forbids a recovery to write to /data.
+- /data uses file based encryption (Adiantum, policy v1). It is decrypted with keystore2, a software
+  KeyMint and a software Gatekeeper. This was tested without a screen lock only.
+- Zip signature verification accepts the AOSP test key, the LineageOS key and the release key of the
+  ef60 ROM. `security/ef60-releasekey.x509.pem` is the public certificate, not the key.
+
+## Partitions
+
+/data is the partition named `Data` (mmcblk0p28). `userdata` (mmcblk0p27) is not used by the ROM. It is
+not offered by TWRP, and neither are persist, modem, modemst1/2, fsg, rawdata, phoneinfo and the boot loader.
+
+TWRP clears the read-only flag of **all** block devices, SD card included, when it starts and around
+installations (`Unlock_Block_Partitions()`). `blockdev --setro` does not protect a device from it.
+
+## Test results
+
+Tested on an IM-A900L, started from RAM.
+
+| Function | Result |
+|---|---|
+| Display, official interface, brightness, screen off and on | works |
+| Decryption of /data, no screen lock | works |
+| ADB, MTP with Windows | works, see the known issue |
+| Clock, battery level, CPU temperature, screenshot | works |
+| `twrp` commands while the screen is off | works |
+| Compressed backup of Boot and Cache, with digests | works; Boot is identical to the partition |
+| Restore | not tested |
+| Format Data, Factory Reset, Wipe, EXT4/F2FS change and repair | not tested |
+| Zip installation, signature with the release key, image installation, sideload | not tested |
+| Decryption with PIN, pattern or password | not tested |
+| USB OTG, vibrator, terminal, reboot menu, power off | not tested |
+| Installation to the recovery partition | not done |
+
+### Known issues
+
+- **USB can disappear when TWRP restarts adbd.** This was seen twice: after a restart of the recovery
+  process, and at the start of a test that unmounts /data. After the first one the new adbd failed for
+  at least 36 seconds with `failed to write USB descriptors: No such process`: FunctionFS was still
+  active. What keeps it open is not known. Not fixed.
+- A 32 GB microSD card was damaged during the tests (unreadable sectors in both FATs) after about 6 GB
+  were written to it. It is not known whether the card, the contacts or the driver of the SD host is
+  the cause. Do not rely on microSD for a backup until this is clear.
+
+## Sources
+
+- https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp (`twrp-14.1`)
+- https://github.com/TeamWin/android_bootable_recovery (`android-14.1`)
+- https://github.com/abyssobject/android_device_pantech_ef60 (`lineage-23.2/7.x`)
+- https://github.com/abyssobject/device_pantech_msm8974-common (`lineage-23.2/7.x`)
+- https://github.com/abyssobject/android_kernel_pantech_ef60 (`lineage-23.2-7.x`)
