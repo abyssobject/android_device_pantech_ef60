@@ -1,0 +1,7 @@
+# Mainline kernel: the USB device controller (ci_hdrc.0) is driven through configfs
+on init
+    setprop sys.usb.configfs 1
+
+# The kernel starts the home key boot rainbow (leds-lp5523); end it once recovery is up
+on boot
+    write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0

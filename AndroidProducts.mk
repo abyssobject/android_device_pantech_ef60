@@ -1,0 +1,2 @@
+PRODUCT_MAKEFILES := $(LOCAL_DIR)/twrp_ef60.mk
+COMMON_LUNCH_CHOICES := twrp_ef60-ap2a-eng
