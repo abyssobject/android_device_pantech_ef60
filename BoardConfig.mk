@@ -52,7 +52,9 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625569280
-TARGET_COPY_OUT_VENDOR := system/vendor
+# The ROM has no vendor partition (/vendor is a link to /system/vendor). No system image is built here,
+# and TWRP installs files into a real /vendor directory of the ramdisk, a link would collide with it.
+TARGET_COPY_OUT_VENDOR := vendor
 TARGET_USERIMAGES_USE_EXT4 := true
 TARGET_USERIMAGES_USE_F2FS := true
 AB_OTA_UPDATER := false
