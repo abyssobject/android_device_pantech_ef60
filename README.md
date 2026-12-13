@@ -63,6 +63,7 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0024 | restore: verify the digest of every file of a partition group, not only the first |
 | | 0025 | `twrp restore`: verify the digest unless the option M is given |
 | | 0026 | Format Data: purge the encryption keys |
+| | 0027 | no fixed delays in the decryption |
 | external/f2fs-tools | 0001 | fast discard in steps: a format took minutes and the kernel rebooted |
 | external/zstd | 0001 | visibility for `tools/zstd`, which compresses the ramdisk |
 | system/core | 0001 | reboot to recovery without a misc partition |
@@ -71,6 +72,7 @@ the Lineage Recovery. It is signed with the public AOSP test key.
 | | 0003 | create the directories that init creates (needed after a factory reset), with their SELinux labels |
 | | 0004 | no bind mount below /data: it blocked the format and doubled the app data in backups |
 | | 0005 | remember the installed keys for 0017 of bootable/recovery |
+| | 0006 | wait for keystore2 |
 | vendor/twrp | 0001 | export `TW_USE_FSCRYPT_POLICY` to Soong |
 
 vold 0002 and vendor/twrp 0001 belong together. Without them libvold writes a 24 byte (v2) policy

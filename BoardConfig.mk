@@ -36,10 +36,12 @@ BOARD_KERNEL_CMDLINE += fw_devlink.sync_state=timeout
 BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
 BOARD_KERNEL_CMDLINE += mem_sleep_default=deep cpuidle_qcom_spm.deep_l2=2 cpuidle_qcom_spm.deep_wake_s=900
 BOARD_KERNEL_CMDLINE += log_buf_len=2M panic=10 softlockup_panic=1
-BOARD_KERNEL_CMDLINE += ef60_gx_vote.auto_ms=8000 msm.hang_debug=1
+# The voltage votes must follow the takeover of the display, the CPU clocks must follow the votes (see
+# ef60_gx_vote.c and ef60-krait-cpufreq.c). The ROM waits 8 s and 12 s; until then the CPUs stay at
+# 960 MHz, all of the start of a recovery. The takeover is at 3.6 s here: votes at 4.3 s, clocks at 4.9 s.
+BOARD_KERNEL_CMDLINE += ef60_gx_vote.auto_ms=3500 ef60_krait_cpufreq.start_ms=1000
 BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.enable=1 ef60_krait_cpufreq.volt=1
 BOARD_KERNEL_CMDLINE += ef60_krait_cpufreq.max_khz=2265600 ef60_krait_cpufreq.cx_turbo=1
-BOARD_KERNEL_CMDLINE += gpu_sched.sched_policy=2
 
 # The Pantech boot loader takes the device tree from a QCDT block (mkbootimg.mk)
 BOARD_CUSTOM_BOOTIMG := true
