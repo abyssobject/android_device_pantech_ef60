@@ -25,8 +25,12 @@ $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(call bootimage-to-kernel,$(INSTALL
 # needs 14 s to unpack lzma, and shows nothing until it is done: the display driver waits for it.
 EF60_ZSTD := $(HOST_OUT_EXECUTABLES)/ef60_zstd
 EF60_RECOVERY_RAMDISK := $(PRODUCT_OUT)/ramdisk-recovery.zst
-$(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD)
-	$(EF60_ZSTD) $< $@
+EF60_CPIOSTRIP := device/pantech/ef60/tools/cpiostrip.py
+$(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD) $(EF60_CPIOSTRIP)
+	prebuilts/build-tools/path/linux-x86/python3 $(EF60_CPIOSTRIP) $(LLVM_STRIP) $< $@.cpio
+	$(EF60_ZSTD) $@.cpio $@
+	rm -f $@.cpio
+	$(call assert-max-image-size,$@,$(EF60_RAMDISK_MAX_SIZE))
 
 $(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(filter-out $(recovery_ramdisk),$(recoveryimage-deps)) $(EF60_RECOVERY_RAMDISK) $(EF60_DT_IMAGE) $(EF60_QCDT_TOOL)
 	$(call pretty,"Target recovery image (QCDT): $@")

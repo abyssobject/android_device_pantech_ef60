@@ -25,8 +25,9 @@ int main(int argc, char** argv) {
 
     ZSTD_CCtx* ctx = ZSTD_createCCtx();
     ZSTD_CCtx_setParameter(ctx, ZSTD_c_compressionLevel, 19);
-    /* The kernel allocates the window in one piece */
-    ZSTD_CCtx_setParameter(ctx, ZSTD_c_windowLog, 23);
+    /* The kernel allocates the window with vmalloc() and frees it after unpacking: 32 MB of 240 MB */
+    ZSTD_CCtx_setParameter(ctx, ZSTD_c_windowLog, 25);
+    ZSTD_CCtx_setParameter(ctx, ZSTD_c_enableLongDistanceMatching, 1);
     ZSTD_CCtx_setParameter(ctx, ZSTD_c_checksumFlag, 1);
     size_t n = ZSTD_compress2(ctx, out, bound, in, size);
     if (ZSTD_isError(n)) {

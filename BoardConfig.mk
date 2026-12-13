@@ -25,9 +25,11 @@ TARGET_FORCE_PREBUILT_KERNEL := true
 BOARD_KERNEL_IMAGE_NAME := zImage
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 2048
-# The ROM uses 0x02000000 for its small ramdisk. This one would reach the frame buffer of the boot
-# loader (0x03200000-0x05000000) while its logo is on the screen. Behind it there are 43 MB.
-BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x05000000 --tags_offset 0x01e00000
+# The boot loader puts the ramdisk at 0x02000000, whatever address the header has. The frame buffer with
+# its logo is at 0x03200000: a larger ramdisk is written over the picture on the screen, and the kernel
+# cannot reserve the frame buffer any more. mkbootimg.mk checks the size.
+BOARD_MKBOOTIMG_ARGS := --kernel_offset 0x00008000 --ramdisk_offset 0x02000000 --tags_offset 0x01e00000
+EF60_RAMDISK_MAX_SIZE := 18874368
 # The same command line as the ROM. The boot loader passes 511 bytes of it, no more.
 BOARD_KERNEL_CMDLINE := androidboot.boot_devices=soc/f9824900.mmc
 BOARD_KERNEL_CMDLINE += androidboot.usbcontroller=ci_hdrc.0
