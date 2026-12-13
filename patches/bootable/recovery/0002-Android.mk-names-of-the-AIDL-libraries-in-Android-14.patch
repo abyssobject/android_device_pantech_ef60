@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:16:35 +0900
-Subject: [PATCH 2/3] Android.mk: names of the AIDL libraries in Android 14
+Subject: [PATCH 2/4] Android.mk: names of the AIDL libraries in Android 14
 
 The ndk_platform variants are gone, the build stopped when TW_INCLUDE_CRYPTO was
 set. Use the same keystore2 version as system/vold.

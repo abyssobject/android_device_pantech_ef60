@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:35:57 +0900
-Subject: [PATCH 3/3] libtar: store fscrypt policies again
+Subject: [PATCH 3/4] libtar: store fscrypt policies again
 
 libtar used helpers for both policy versions that system/vold does not have, so a
 build with TW_INCLUDE_CRYPTO stopped. Use the interface vold offers, with the

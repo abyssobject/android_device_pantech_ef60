@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//
-// KeyMint of the ef60 for the recovery. The ROM runs the AOSP non-secure Rust KeyMint
-// (hardware/interfaces/security/keymint/aidl/default); this is the part of it that is needed to
-// use the keys the ROM created. Attestation and remote provisioning are left out.
-//
-// The key material, the root of trust and the clock must stay the same as in the ROM, or its key
-// blobs do not decrypt.
 
-use binder::Interface as _;
+//! KeyMint of the ef60 for the recovery. The ROM runs the AOSP non-secure Rust KeyMint
+//! (hardware/interfaces/security/keymint/aidl/default); this is the part of it that is needed to
+//! use the keys the ROM created. Attestation and remote provisioning are left out.
+//!
+//! The key material, the root of trust and the clock must stay the same as in the ROM, or its key
+//! blobs do not decrypt.
+
 use kmr_common::{crypto, Error};
 use kmr_crypto_boring::{
     aes::BoringAes, aes_cmac::BoringAesCmac, des::BoringDes, ec::BoringEc, eq::BoringEq,
