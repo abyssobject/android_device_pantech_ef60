@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Sun, 13 Dec 2026 18:05:03 +0900
+Subject: [PATCH] gui: ignore the touchscreen while the screen is off
+
+The touchscreen of the ef60 keeps working when the display is off. A swipe in
+the dark opened the lock page, and the touches after it pressed the buttons of
+the page below.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 1369e3f..be917c2 100755
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -192,6 +192,16 @@ bool InputHandler::processInput(int timeout_ms)
+ 		return (ret != -2);  // -2 means no more events in the queue
+ 	}
+ 
++	// Nobody sees what is touched on a dark screen. The lock page is there against touches by
++	// accident, but a swipe opened it and the next touch reached the page below.
++	if (blankTimer.isScreenOff() && (ev.type == EV_ABS || ev.type == EV_REL ||
++		(ev.type == EV_KEY && ev.code == BTN_LEFT)))
++	{
++		touch_status = TS_NONE;
++		state = AS_NO_ACTION;
++		return true;
++	}
++
+ 	switch (ev.type)
+ 	{
+ 	case EV_ABS:
