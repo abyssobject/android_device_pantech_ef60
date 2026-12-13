@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:44:13 +0900
+Subject: [PATCH] soong: export TW_USE_FSCRYPT_POLICY
+
+system/vold/vold_defaults.go reads it, but it was never exported, so libvold was always built
+for policy version 2. The recovery and libtar are built for the version of the device: with
+version 1, fscrypt_policy_get_struct() cleared 24 bytes in a structure of 12 bytes and broke
+the heap. Every backup of files stopped with "createTarFork() process ended with signal: 6".
+
+Change-Id: I84d15240de99c735564864bc0787c863c99d10cd
+---
+ config/BoardConfigSoong.mk | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/config/BoardConfigSoong.mk b/config/BoardConfigSoong.mk
+index dbaa987..e1a08ee 100644
+--- a/config/BoardConfigSoong.mk
++++ b/config/BoardConfigSoong.mk
+@@ -32,7 +32,8 @@ EXPORT_TO_SOONG := \
+     TW_STATUS_ICONS_ALIGN \
+     TW_CUSTOM_BATTERY_POS \
+     TW_CUSTOM_CLOCK_POS \
+-    TW_CUSTOM_CPU_POS
++    TW_CUSTOM_CPU_POS \
++    TW_USE_FSCRYPT_POLICY
+ 
+ # Setup SOONG_CONFIG_* vars to export the vars listed above.
+ # Documentation here:
