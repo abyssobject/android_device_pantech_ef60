@@ -94,10 +94,10 @@ index da6c9cf6e..0c14763a5 100644
      <string name="volume_dialog_guest_device_volume_description" msgid="9147246287155716705">"게스트 기기 볼륨"</string>
      <string name="volume_panel_enter_media_output_settings" msgid="8824244246272552669">"출력 설정 열기"</string>
 diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
-index 20075caa7..a68f888af 100644
+index 6d3c7903b..15500d3db 100644
 --- a/packages/SystemUI/res/values/strings.xml
 +++ b/packages/SystemUI/res/values/strings.xml
-@@ -2070,6 +2070,8 @@
+@@ -2084,6 +2084,8 @@
      <string name="volume_ringer_hint_vibrate">vibrate</string>
  
      <string name="volume_dialog_title">%s volume controls</string>

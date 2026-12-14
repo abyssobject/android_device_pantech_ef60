@@ -11,6 +11,16 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # NullPointerException at every boot (11-28). Leave it out until audio works.
 TARGET_EXCLUDES_AUDIOFX := true
 
+# Lunaris AOSP (vendor/lineage/config/lunaris.mk reads these, so they come before it)
+# Face unlock: its native libraries exist for arm64 only, ef60 is a 32-bit device
+TARGET_FACE_UNLOCK_SUPPORTED := false
+# Window blur: several full-screen passes per frame, too expensive for the Adreno 330
+TARGET_ENABLE_BLUR := false
+# 720p boot animation: less decoding and fill during the boot
+TARGET_BOOT_ANIMATION_RES := 720
+# Panel modes (README.md, Display refresh rate)
+TARGET_SUPPORTED_REFRESH_RATES := 60,75
+
 $(call inherit-product, device/pantech/ef60/device.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
