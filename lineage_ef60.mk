@@ -19,6 +19,13 @@ $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 # variables that only the top-level product can set; without that directory nothing is included.
 -include device/pantech/ef60-dev/ef60-dev-product.mk
 
+# Release keys: Bluetooth.apk is signed with the key in this directory, and SELinux gives it the
+# bluetooth domain by its certificate (plat_mac_permissions.xml). build/make takes that certificate
+# from the AOSP test keys unless it is told otherwise; the app then cannot start at all.
+ifneq ($(wildcard vendor/lineage-priv/keys/bluetooth.x509.pem),)
+PRODUCT_MAINLINE_BLUETOOTH_SEPOLICY_DEV_CERTIFICATES := vendor/lineage-priv/keys
+endif
+
 PRODUCT_DEVICE := ef60
 PRODUCT_NAME := lineage_ef60
 PRODUCT_BRAND := VEGA
