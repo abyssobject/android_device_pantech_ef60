@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Tue, 15 Dec 2026 06:20:33 +0900
+Subject: [PATCH] FaceUnlock: require the native libraries on 64-bit targets
+ only
+
+They are prebuilts for arm64 (compile_multilib 64). The build checks the required modules of every
+module of the tree, installed or not, so a 32-bit target failed with "requires non-existent TARGET
+module" even without FaceUnlock in the product. The sources cannot be left out of the scan:
+services.core uses vendor.aospa.biometrics.face.
+---
+ Android.bp | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index 82a72ca..1c24586 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -26,15 +26,19 @@ android_app {
+     ],
+ 
+     required: [
+-        "libFaceDetectCA",
+-        "libmegface_faceunlock",
+-        "libMegviiUnlock",
+-        "libMegviiUnlock-jni-1.2",
+         "default_permissions_co.aospa.sense.xml",
+         "hiddenapi-whitelist-co.aospa.sense.xml",
+         "privapp_whitelist_co.aospa.sense.xml",
+         "FaceUnlockOverlay",
+-    ],
++    ] + select(soong_config_variable("faceunlock", "target_is_32_bit_only"), {
++        true: [],
++        default: [
++            "libFaceDetectCA",
++            "libmegface_faceunlock",
++            "libMegviiUnlock",
++            "libMegviiUnlock-jni-1.2",
++        ],
++    }),
+ 
+     platform_apis: true,
+     privileged: true,

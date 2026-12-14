@@ -94,6 +94,10 @@ $(call soong_config_set_bool,lineage_health,charging_control_supports_limit,true
 $(call soong_config_set,lineage_health,charging_control_limit_start_path,/sys/class/power_supply/smb347-usb/charge_control_start_threshold)
 $(call soong_config_set,lineage_health,charging_control_limit_stop_path,/sys/class/power_supply/smb347-usb/charge_control_end_threshold)
 
+# Lunaris FaceUnlock (not installed here): its native libraries do not exist on a 32-bit target
+# (patches/packages/apps/FaceUnlock)
+$(call soong_config_set_bool,faceunlock,target_is_32_bit_only,true)
+
 # SELinux
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 
