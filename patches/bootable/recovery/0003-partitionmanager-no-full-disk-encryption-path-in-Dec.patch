@@ -1,0 +1,101 @@
+From f8682658ec98cf7f46e3e94fcfb0447956da258f Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:23:30 +0900
+Subject: [PATCH 03/25] partitionmanager: no full disk encryption path in
+ Decrypt_Device
+
+system/vold has no full disk encryption code any more (removed in Android
+13) and the call to cryptfs_check_passwd() was already commented out. The
+fork() around it stayed: the child did nothing, did not exit and ran the
+rest of Decrypt_Device() and then the caller as a second recovery process,
+while the parent waited up to 30 s for it. Report such a device as not
+supported instead, and say so in Decrypt_Data() in place of "Trying FDE".
+
+The rest of the original patch is already in OrangeFox: the AIDL and
+libsysutils/libasync_safe/libboot_control_client libraries are in
+Android.mk and libtar/Android.mk, and the crypto footer code of
+Setup_Data_Partition() and delete_crypto_blk_dev() are commented out.
+
+Ported-from: 0004-Build-TW_INCLUDE_CRYPTO-with-the-vold-of-Android-14.patch
+---
+ partitionmanager.cpp | 43 ++++++-------------------------------------
+ 1 file changed, 6 insertions(+), 37 deletions(-)
+
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index b6d2a86..0db33fa 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -723,7 +723,8 @@ void TWPartitionManager::Decrypt_Data() {
+ 				}
+ 			}
+ 		} else {
+-			LOGINFO("FBE setup failed. Trying FDE...\n");
++			// Full disk encryption is gone since Android 13, nothing else to try
++			LOGERR("FBE setup failed, /data stays encrypted\n");
+ // 			Set_Crypto_State();
+ //			Set_Crypto_Type("block");
+ //			int password_type = cryptfs_get_password_type();
+@@ -2347,7 +2348,6 @@ void TWPartitionManager::Check_Users_Decryption_Status() {
+ 
+ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ #ifdef TW_INCLUDE_CRYPTO
+-  char crypto_blkdev[PROPERTY_VALUE_MAX];
+   std::vector < TWPartition * >::iterator iter;
+ 
+   // Mount any partitions that need to be mounted for decrypt
+@@ -2425,25 +2425,8 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 		return 0;
+ 	}
+ 
+-	int pwret = -1;
+-	pid_t pid = fork();
+-	if (pid < 0) {
+-		LOGERR("fork failed\n");
+-		return -1;
+-	} else if (pid == 0) {
+-		// Child process
+-		char cPassword[255];
+-		strcpy(cPassword, Password.c_str());
+-		//int ret = cryptfs_check_passwd(cPassword);
+-		//exit(ret);
+-	} else {
+-		// Parent
+-		int status;
+-		if (TWFunc::Wait_For_Child_Timeout(pid, &status, "Decrypt", 30))
+-			pwret = -1;
+-		else
+-			pwret = WEXITSTATUS(status) ? -1 : 0;
+-	}
++	// Not file based encryption: full disk encryption is gone since Android 13
++	LOGERR("Full disk encryption is not supported\n");
+ 
+   // Unmount any partitions that were needed for decrypt
+   for (iter = Partitions.begin(); iter != Partitions.end(); iter++)
+@@ -2456,22 +2439,8 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 
+   property_set("orangefox.mount_to_decrypt", "0");
+ 
+-  if (pwret != 0)
+-    {
+-      gui_err("fail_decrypt=Failed to decrypt data.");
+-      return -1;
+-    }
+-
+-  property_get("ro.crypto.fs_crypto_blkdev", crypto_blkdev, "error");
+-  if (strcmp(crypto_blkdev, "error") == 0)
+-    {
+-      LOGERR("Error retrieving decrypted data block device.\n");
+-    }
+-  else
+-    {
+-      Post_Decrypt(crypto_blkdev);
+-    }
+-  return 0;
++  gui_err("fail_decrypt=Failed to decrypt data.");
++  return -1;
+ #else
+   gui_err
+     ("no_crypto_support=No crypto support was compiled into this build.");
+-- 
+2.34.1
+

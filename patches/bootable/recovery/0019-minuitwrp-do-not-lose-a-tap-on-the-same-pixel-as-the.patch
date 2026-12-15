@@ -1,0 +1,34 @@
+From 8ef184af41f45cf3c36e0895abcfc935adced4c1 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:25:04 +0900
+Subject: [PATCH 19/25] minuitwrp: do not lose a tap on the same pixel as the
+ last one
+
+The input core filters ABS events that do not change the value. The second of
+two taps on one pixel has a tracking id only, vk_modify() found no position
+and dropped it. A new contact on the very pixel of the last one comes without
+a position: it is still in p.
+
+Ported-from: 0012-minuitwrp-do-not-lose-a-tap-on-the-same-pixel-as-the.patch
+---
+ minuitwrp/events.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/minuitwrp/events.cpp b/minuitwrp/events.cpp
+index b53f0f1..abe795e 100644
+--- a/minuitwrp/events.cpp
++++ b/minuitwrp/events.cpp
+@@ -674,6 +674,10 @@ static int vk_modify(struct ev *e, struct input_event *ev)
+                 if (use_tracking_id_negative_as_touch_release)
+                     printf("using ABS_MT_TRACKING_ID value -1 to indicate touch releases\n");
+ #endif
++            } else if (e->p.x || e->p.y) {
++                // The kernel does not repeat a value that did not change. A new contact on the
++                // very pixel of the last one comes without a position: it is still in p.
++                e->p.synced |= 0x03;
+             }
+ #ifdef _EVENT_LOGGING
+             printf("EV: %s => EV_ABS ABS_MT_TRACKING_ID %d\n", e->deviceName, ev->value);
+-- 
+2.34.1
+

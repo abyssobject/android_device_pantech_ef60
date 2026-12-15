@@ -1,0 +1,41 @@
+From d5ac5f6367f1e805de1c2ffb7c88be3cf2259dc6 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:29:23 +0900
+Subject: [PATCH 13/25] openrecoveryscript: restore: check the digest unless M
+ is given
+
+The variable enables the check when it is 1 (restore_enable_digest_chk on
+the restore page, Run_Restore()). The command used it the other way round:
+no check by default, and a check after "Digest check skip is on".
+
+Ported-from: 0025-openrecoveryscript-restore-check-the-digest-unless-M.patch
+---
+ openrecoveryscript.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/openrecoveryscript.cpp b/openrecoveryscript.cpp
+index 20974eb..595e65e 100755
+--- a/openrecoveryscript.cpp
++++ b/openrecoveryscript.cpp
+@@ -214,7 +214,8 @@ int OpenRecoveryScript::run_script_file(void) {
+ 				// Restore
+ 				DataManager::SetValue("tw_action_text2", gui_parse_text("{@restoring_hdr}"));
+ 				PartitionManager.Mount_All_Storage();
+-				DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 0);
++				// In spite of its name, 1 enables the check
++				DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 1);
+ 				char folder_path[512], partitions[512];
+ 
+ 				string val = value, restore_folder, restore_partitions;
+@@ -297,7 +298,7 @@ int OpenRecoveryScript::run_script_file(void) {
+ 							Restore_List += "/sd-ext;";
+ 							gui_msg("sdext=SD-EXT");
+ 						} else if (value2[i] == 'M' || value2[i] == 'm') {
+-							DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 1);
++							DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, 0);
+ 							gui_msg("digest_check_skip=Digest check skip is on");
+ 						}
+ 					}
+-- 
+2.34.1
+

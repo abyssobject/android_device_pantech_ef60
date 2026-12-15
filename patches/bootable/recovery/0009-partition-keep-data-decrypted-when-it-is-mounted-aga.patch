@@ -1,0 +1,105 @@
+From d4bb08bcfd3aa7baf83570c83d7fa91244b08a89 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:27:57 +0900
+Subject: [PATCH 09/25] partition: keep /data decrypted when it is mounted
+ again
+
+The encryption keys are lost when /data is unmounted. The vold of
+OrangeFox keeps the keys that it installed (restoreCachedKeys() and
+clearCachedKeys() in KeyUtil), but nothing called these functions. Add the
+keys after every mount and forget them after a format.
+
+Do not stack the bind mounts of the internal storage: Mount() and
+Post_Decrypt() both made one, UnMount() removed one, and the format failed
+with "is mounted".
+
+Ported-from: 0017-partition-keep-data-decrypted-when-it-is-mounted-aga.patch
+---
+ partition.cpp  | 24 ++++++++++++++++++++++++
+ partitions.hpp |  1 +
+ 2 files changed, 25 insertions(+)
+
+diff --git a/partition.cpp b/partition.cpp
+index 2a73673..ce8bc19 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -56,6 +56,9 @@
+ 	#include "cryptfs.h"
+ 	#include "Decrypt.h"
+ #endif
++#ifdef TW_INCLUDE_FBE
++	#include "KeyUtil.h"
++#endif
+ extern "C" {
+ 	#include "mtdutils/mtdutils.h"
+ 	#include "mtdutils/mounts.h"
+@@ -1634,12 +1637,24 @@ bool TWPartition::Is_File_System_Writable(void) {
+ 	return (access(test_path.c_str(), W_OK) == 0);
+ }
+ 
++bool TWPartition::Reinstall_FBE_Keys() {
++#ifdef TW_INCLUDE_FBE
++	// The kernel drops the keys of a file system when it is unmounted
++	if (Mount_Point == "/data" && !android::vold::restoreCachedKeys(Mount_Point)) {
++		LOGINFO("Unable to add the encryption keys to '%s' again\n", Mount_Point.c_str());
++		return false;
++	}
++#endif
++	return true;
++}
++
+ bool TWPartition::Mount(bool Display_Error) {
+ 	int exfat_mounted = 0;
+ 	unsigned int flags = Mount_Flags;
+ 	string mount_fs = "";
+ 
+ 	if (Is_Mounted()) {
++		Reinstall_FBE_Keys(); // the script of a zip may have mounted it
+ 		return true;
+ 	} else if (!Can_Be_Mounted) {
+ 		return false;
+@@ -1784,6 +1799,8 @@ bool TWPartition::Mount(bool Display_Error) {
+ 	}
+ 
+ exit:
++	Reinstall_FBE_Keys();
++
+ 	if (Removable)
+ 		Update_Size(Display_Error);
+ 
+@@ -1796,6 +1813,9 @@ exit:
+ 
+ bool TWPartition::Bind_Mount(bool Display_Error) {
+ 	if (TWFunc::Path_Exists(Symlink_Path)) {
++		// Replace an earlier one. A second mount on top would also show up on Symlink_Path, because
++		// the mounts are shared, and keep the partition busy after UnMount().
++		while (umount(Symlink_Mount_Point.c_str()) == 0) {}
+ 		if (mount(Symlink_Path.c_str(), Symlink_Mount_Point.c_str(), "", MS_BIND, NULL) < 0) {
+ 			return false;
+ 		}
+@@ -1925,6 +1945,10 @@ bool TWPartition::Wipe(string New_File_System) {
+ 			return false;
+ 		}
+ 		update_crypt = false;
++#ifdef TW_INCLUDE_FBE
++		if (wiped && Mount_Point == "/data")
++			android::vold::clearCachedKeys(Mount_Point); // they were stored on /data
++#endif
+ 	}
+ 
+ 	if (wiped) {
+diff --git a/partitions.hpp b/partitions.hpp
+index ea1f80b..7b5ccd3 100644
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -177,6 +177,7 @@ public:
+ 	void Set_Backup_FileName(string fname);                                   // Set Backup_FileName for partition
+ 	std::string Get_Backup_FileName();                                        // Get the backup filename for the partition
+ 	string Get_Backup_Name();                                                 // Get Backup_Name for partition
++	bool Reinstall_FBE_Keys();                                                // Adds the encryption keys again after /data was mounted
+ 	bool Decrypt_FBE_DE();                                                    // If FBE is present, backup exclusions are set up and DE decrypt is attempted
+ 	std::string Get_Display_Name();                                           // Get the display name in the gui for the partition
+ 	bool Is_SlotSelect();                                                     // Return whether the partition is a slot partition or not
+-- 
+2.34.1
+

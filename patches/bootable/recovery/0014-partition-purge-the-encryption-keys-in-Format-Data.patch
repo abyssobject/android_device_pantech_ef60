@@ -1,0 +1,114 @@
+From f5da3f3079210720805c1ffe02fb6ba19014b745 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:30:06 +0900
+Subject: [PATCH 14/25] partition: purge the encryption keys in Format Data
+
+The format of /data only discards the partition (make_f2fs, mke2fs), and
+the eMMC may keep the old content for a while. Purge the blocks of the
+files that hold the keys, as vold does when it deletes a key: what is left
+of the old data cannot be decrypted.
+
+Ported-from: 0026-partition-purge-the-encryption-keys-in-Format-Data.patch
+---
+ partition.cpp | 62 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+
+diff --git a/partition.cpp b/partition.cpp
+index ce8bc19..b51d9a9 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -24,6 +24,9 @@
+ #include <string.h>
+ #include <sys/mount.h>
+ #include <sys/param.h>
++#include <android-base/unique_fd.h>
++#include <linux/fiemap.h>
++#include <linux/fs.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <sys/vfs.h>
+@@ -2268,6 +2271,48 @@ bool TWPartition::Decrypt(string Password) {
+ 	return 1;
+ }
+ 
++typedef std::vector<std::pair<uint64_t, uint64_t>> Block_List;
++
++// Adds the blocks of a file, or of all files in a directory, as offset and length on the disk
++static void Get_File_Blocks(const string& Path, Block_List* Blocks) {
++	struct stat st;
++	if (lstat(Path.c_str(), &st) != 0)
++		return;
++	if (S_ISDIR(st.st_mode)) {
++		DIR* d = opendir(Path.c_str());
++		if (d == NULL)
++			return;
++		struct dirent* de;
++		while ((de = readdir(d)) != NULL) {
++			if (strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0)
++				Get_File_Blocks(Path + "/" + de->d_name, Blocks);
++		}
++		closedir(d);
++	} else if (S_ISREG(st.st_mode)) {
++		const unsigned int max_extents = 64;
++		const uint64_t block = 4096;
++		android::base::unique_fd fd(open(Path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
++		std::vector<uint64_t> buffer((sizeof(struct fiemap) + max_extents * sizeof(struct fiemap_extent)) / sizeof(uint64_t) + 1);
++		struct fiemap* map = reinterpret_cast<struct fiemap*>(buffer.data());
++		map->fm_length = FIEMAP_MAX_OFFSET;
++		map->fm_flags = FIEMAP_FLAG_SYNC;
++		map->fm_extent_count = max_extents;
++		if (fd < 0 || ioctl(fd, FS_IOC_FIEMAP, map) != 0) {
++			LOGINFO("Unable to get the blocks of '%s': %s\n", Path.c_str(), strerror(errno));
++			return;
++		}
++		for (unsigned int i = 0; i < map->fm_mapped_extents; i++) {
++			const struct fiemap_extent& extent = map->fm_extents[i];
++			if (extent.fe_flags & (FIEMAP_EXTENT_UNKNOWN | FIEMAP_EXTENT_DELALLOC))
++				continue;
++			// Small files are inside of the block of their inode
++			uint64_t start = extent.fe_physical / block * block;
++			uint64_t end = (extent.fe_physical + extent.fe_length + block - 1) / block * block;
++			Blocks->push_back(std::make_pair(start, end - start));
++		}
++	}
++}
++
+ bool TWPartition::Wipe_Encryption() {
+ 	bool Save_Data_Media = Has_Data_Media;
+ 	bool ret = false;
+@@ -2284,6 +2329,7 @@ bool TWPartition::Wipe_Encryption() {
+ 	the_wipe_fs = Fstab_File_System;
+ #endif
+ 	BasePartition* base_partition = make_partition();
++	Block_List key_blocks;
+ 
+ 	if (!base_partition->PreWipeEncryption())
+ 		goto exit;
+@@ -2296,8 +2342,24 @@ bool TWPartition::Wipe_Encryption() {
+ 	}
+ 
+ #ifdef TW_INCLUDE_CRYPTO
++	// The format discards the partition, but the eMMC may keep the old content for a while. Without
++	// the keys it is worthless, so purge their blocks, like vold does when it deletes a key.
++	if (Mount_Point == "/data" && Decrypted_Block_Device.empty() && Mount(false)) {
++		for (const char* dir : {"/data/unencrypted", "/data/misc/vold", "/data/misc/keystore"})
++			Get_File_Blocks(dir, &key_blocks);
++	}
+ 	if (!UnMount(true))
+ 		return false;
++	if (!key_blocks.empty()) {
++		android::base::unique_fd fd(open(Actual_Block_Device.c_str(), O_RDWR | O_CLOEXEC));
++		unsigned int failed = 0;
++		for (const auto& blocks : key_blocks) {
++			uint64_t range[2] = { blocks.first, blocks.second };
++			if (ioctl(fd, BLKSECDISCARD, &range) != 0)
++				failed++;
++		}
++		LOGINFO("Purged the blocks of the encryption keys: %zu, failed: %u\n", key_blocks.size(), failed);
++	}
+ 	if (Is_Decrypted && !Decrypted_Block_Device.empty()) {
+ //		if (delete_crypto_blk_dev((char*)("userdata")) != 0) {
+ //			LOGERR("Error deleting crypto block device, continuing anyway.\n");
+-- 
+2.34.1
+

@@ -1,0 +1,33 @@
+From e45b108717a472b72f1c78ee49e73e71d8b178c7 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:30:35 +0900
+Subject: [PATCH 15/25] partitionmanager: no fixed delay in Set_Crypto_Type
+
+It ran twice in a start (Set_FBE_Status() and Decrypt_Data(), then
+Decrypt_Device()), seconds in which the splash was shown. No init trigger of
+the recovery depends on ro.crypto.type, and the vold of OrangeFox waits for
+keystore2, the gatekeeper and the authorization service with
+AServiceManager_waitForService().
+
+Ported-from: 0027-partitionmanager-no-fixed-delay-in-Set_Crypto_Type.patch
+---
+ partitionmanager.cpp | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 50afe18..1b24d27 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -162,8 +162,7 @@ int TWPartitionManager::Set_Crypto_Type(const char* crypto_type) {
+ 	property_get("ro.crypto.type", type_prop, "error");
+ 	if (strcmp(type_prop, "error") == 0)
+ 		property_set("ro.crypto.type", crypto_type);
+-	// Sleep for a bit so that services can start if needed
+-	sleep(1);
++	// No sleep for the services: the decryption waits for each of them by itself
+ 	return 0;
+ }
+ 
+-- 
+2.34.1
+

@@ -1,0 +1,41 @@
+From d8264012cfbdfdf5fa99b3ae665cb1b6ec216af8 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:25:16 +0900
+Subject: [PATCH 20/25] gui: console: do not redraw the screen when nothing
+ changed
+
+SetVisibleListLocation() always asks for an update (mUpdate = 1) and
+GUIConsole::Update() calls it for every frame while scrollToEnd is set: each
+page with a console was drawn 30 times per second, for as long as it was open.
+That took a whole CPU core, also during a backup or an install.
+
+Keep the old mUpdate when the visible location did not change. In OrangeFox
+SetVisibleListLocation() also drops the rubber-band stretch (mOverScroll), so
+that counts as a change too.
+
+Ported-from: 0013-gui-console-do-not-redraw-the-screen-when-nothing-ch.patch
+---
+ gui/console.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/gui/console.cpp b/gui/console.cpp
+index a754a36..7e335ef 100644
+--- a/gui/console.cpp
++++ b/gui/console.cpp
+@@ -443,8 +443,12 @@ int GUIConsole::Update(void)
+ 	}
+ 
+ 	if (scrollToEnd) {
+-		// keep the last line in view
++		// keep the last line in view, there is nothing to draw if it already is
++		int oldItem = firstDisplayedItem, oldOffset = y_offset, oldUpdate = mUpdate;
++		float oldOverScroll = mOverScroll;
+ 		SetVisibleListLocation(rConsole.size() - 1);
++		if (firstDisplayedItem == oldItem && y_offset == oldOffset && mOverScroll == oldOverScroll)
++			mUpdate = oldUpdate;
+ 	}
+ 
+ 	GUIScrollList::Update();
+-- 
+2.34.1
+

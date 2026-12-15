@@ -1,0 +1,51 @@
+From 40e7e4786d279f21d3e18636f228af740669930b Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:43:09 +0900
+Subject: [PATCH 3/7] FsCrypt: no bind mount on /data/user/0 in the recovery
+
+prepare_special_dirs() bind mounts /data/data on /data/user/0 for zygote.
+In the recovery this mount kept /data busy: UnMount() of /data failed and
+fell back to a lazy unmount, which a format or a change of the file system
+needs to avoid. A backup of /data contained /data/data a second time, as
+/data/user/0 of user 0 is not excluded, and the restore failed there:
+wiping /data had removed the source of the mount.
+
+BuildDataUserCePath() names /data/data for user 0 of the internal storage,
+so that fscrypt_prepare_user_storage() sets up the real directory.
+
+Ported-from: patches/system/vold/0004-FsCrypt-no-bind-mount-on-data-user-0-in-the-recovery.patch
+---
+ FsCrypt.cpp | 3 ++-
+ Utils.cpp   | 2 ++
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/FsCrypt.cpp b/FsCrypt.cpp
+index 251acc5..9719586 100644
+--- a/FsCrypt.cpp
++++ b/FsCrypt.cpp
+@@ -628,7 +628,8 @@ static bool prepare_special_dirs() {
+         // EnsurePolicy() will have to happen later, in fscrypt_prepare_user_storage().
+     }
+     if (!prepare_dir(data_user_0_dir, 0700, AID_SYSTEM, AID_SYSTEM)) return false;
+-    if (android::vold::BindMount(data_data_dir, data_user_0_dir) != 0) return false;
++    // No bind mount of /data/data in the recovery: it is there for zygote. Here it kept /data busy, so
++    // that it could not be unmounted to format it, and every backup contained the app data twice.
+ 
+     // If /data/media/obb doesn't exist, create it and encrypt it with the
+     // device policy.  Normally, device-policy-encrypted directories are created
+diff --git a/Utils.cpp b/Utils.cpp
+index 89b6263..69ed0df 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -1204,6 +1204,8 @@ std::string BuildDataMiscDePath(const std::string& volumeUuid, userid_t userId)
+ std::string BuildDataUserCePath(const std::string& volumeUuid, userid_t userId) {
+     // TODO: unify with installd path generation logic
+     std::string data(BuildDataPath(volumeUuid));
++    // The recovery has no bind mount of /data/data on /data/user/0, name the real directory
++    if (volumeUuid.empty() && userId == 0) return data + "/data";
+     return StringPrintf("%s/user/%u", data.c_str(), userId);
+ }
+ 
+-- 
+2.34.1
+

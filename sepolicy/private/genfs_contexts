@@ -1,0 +1,1 @@
+genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow u:object_r:ef60_sysfs_boot_led:s0

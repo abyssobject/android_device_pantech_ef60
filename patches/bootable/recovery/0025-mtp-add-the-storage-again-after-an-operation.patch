@@ -1,0 +1,132 @@
+From f57d0b9b242fb6ab3fbe901c0e066e0e5241a446 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:27:35 +0900
+Subject: [PATCH 25/25] mtp: add the storage again after an operation
+
+TWPartition::UnMount() removes the storage from the MTP server, but
+TWPartition::Mount() does not add it again: only some callers (Wipe(),
+Wipe_Encryption(), Wipe_Media_From_Data(), ...) did. The PC showed a phone
+without any storage after operations that unmount /data for a moment, or
+after "twrp mount /data".
+
+Add the mounted storages again at the end of every GUI operation
+(operation_end(), also used by the twcmd and foxcmd actions), and not in
+Mount(): the server reads the storage when it is added, and an operation may
+unmount it again right away. MtpServer::addStorage() does not look for a
+storage with the same ID, so remember which storages the server knows
+(MTP_Storage_Added) and do not send one twice.
+
+Ported-from: 0022-mtp-add-the-storage-again-after-an-operation.patch
+---
+ gui/action.cpp       |  3 +++
+ partition.cpp        |  1 +
+ partitionmanager.cpp | 18 ++++++++++++++++++
+ partitions.hpp       |  2 ++
+ 4 files changed, 24 insertions(+)
+
+diff --git a/gui/action.cpp b/gui/action.cpp
+index 70f7f3c..eb4c9ce 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -702,6 +702,9 @@ void GUIAction::operation_end(const int operation_status)
+ 			DataManager::SetValue("tw_operation_status", 0);
+ 		}
+ 	}
++	// Here and not in TWPartition::Mount(): the server reads the storage when it is added, and an
++	// operation may unmount it again right away.
++	PartitionManager.Update_MTP_Storage();
+ 	DataManager::SetValue("tw_operation_state", 1);
+ 	DataManager::SetValue(TW_ACTION_BUSY, 0);
+ 	blankTimer.resetTimerAndUnblank();
+diff --git a/partition.cpp b/partition.cpp
+index b51d9a9..b30fc17 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -288,6 +288,7 @@ TWPartition::TWPartition() {
+ 	Ignore_Blkid = false;
+ 	Crypto_Key_Location = "";
+ 	MTP_Storage_ID = 0;
++	MTP_Storage_Added = false;
+ 	Can_Flash_Img = false;
+ 	Mount_Read_Only = false;
+ 	Is_Adopted_Storage = false;
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 3c61e7c..6af54ed 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -3158,6 +3158,18 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
+ #endif
+ }
+ 
++void TWPartitionManager::Update_MTP_Storage(void) {
++#ifdef TW_HAS_MTP
++	if (!mtppid)
++		return; // MTP is not enabled
++
++	for (auto&& part : Partitions) {
++		if (part->Is_Storage && part->MTP_Storage_ID && !part->MTP_Storage_Added && part->Is_Mounted())
++			Add_Remove_MTP_Storage(part, MTP_MESSAGE_ADD_STORAGE);
++	}
++#endif
++}
++
+ void TWPartitionManager::MTP_Exited(pid_t pid) {
+ 	if (mtppid != pid)
+ 		return; // Disable_MTP() stopped it
+@@ -3192,6 +3204,8 @@ bool TWPartitionManager::Disable_MTP(void) {
+ 		waitpid(pid, &status, 0);
+ 		close(mtp_write_fd);
+ 		mtp_write_fd = -1;
++		for (auto&& part : Partitions)
++			part->MTP_Storage_Added = false;
+ 	}
+ #endif
+ 	property_set("sys.usb.config", "adb");
+@@ -3229,6 +3243,7 @@ bool TWPartitionManager::Add_Remove_MTP_Storage(TWPartition* Part, int message_t
+ 			return false;
+ 		if (message_type == MTP_MESSAGE_REMOVE_STORAGE) {
+ 			mtp_message.message_type = MTP_MESSAGE_REMOVE_STORAGE; // Remove
++			Part->MTP_Storage_Added = false;
+ 			LOGINFO("sending message to remove %i\n", Part->MTP_Storage_ID);
+ 			mtp_message.storage_id = Part->MTP_Storage_ID;
+ 			if (write(mtp_write_fd, &mtp_message, sizeof(mtp_message)) <= 0) {
+@@ -3239,6 +3254,8 @@ bool TWPartitionManager::Add_Remove_MTP_Storage(TWPartition* Part, int message_t
+ 				return true;
+ 			}
+ 		} else if (message_type == MTP_MESSAGE_ADD_STORAGE && Part->Is_Mounted()) {
++			if (Part->MTP_Storage_Added)
++				return true;
+ 			mtp_message.message_type = MTP_MESSAGE_ADD_STORAGE; // Add
+ 			mtp_message.storage_id = Part->MTP_Storage_ID;
+ 			string path = Part->Storage_Path;
+@@ -3261,6 +3278,7 @@ bool TWPartitionManager::Add_Remove_MTP_Storage(TWPartition* Part, int message_t
+ 				return false;
+ 			} else {
+ 				LOGINFO("Message sent, add storage ID: %i '%s'\n", Part->MTP_Storage_ID, mtp_message.path);
++				Part->MTP_Storage_Added = true;
+ 				return true;
+ 			}
+ 		} else {
+diff --git a/partitions.hpp b/partitions.hpp
+index cfc51ec..93555a9 100644
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -194,6 +194,7 @@ public:
+ 	bool Is_Present;                                                          // Indicates if the partition is currently present as a block device
+ 	string Crypto_Key_Location;                                               // Location of the crypto key used for decrypting encrypted data partitions
+ 	unsigned int MTP_Storage_ID;
++	bool MTP_Storage_Added;                                                   // The MTP server knows this storage
+ 	string Adopted_GUID;
+ 	unsigned int Adopted_Mount_Delay;
+ 
+@@ -410,6 +411,7 @@ public:
+ 	void Add_All_MTP_Storage();                                               // Adds all storage objects for MTP
+ 	bool Disable_MTP();                                                       // Disables MTP
+ 	void MTP_Exited(pid_t pid);                                               // Cleans up after an MTP server that died
++	void Update_MTP_Storage(void);                                            // Adds the mounted storages again that were removed by an unmount
+ 	bool Add_MTP_Storage(string Mount_Point);                                 // Adds or removes an MTP Storage partition
+ 	bool Add_MTP_Storage(unsigned int Storage_ID);                            // Adds or removes an MTP Storage partition
+ 	bool Remove_MTP_Storage(string Mount_Point);                              // Adds or removes an MTP Storage partition
+-- 
+2.34.1
+

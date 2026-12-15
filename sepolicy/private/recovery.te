@@ -1,0 +1,68 @@
+# TWRP under an enforcing SELinux.
+#
+# The platform policy is written for the AOSP recovery, which never touches /data. TWRP backs up,
+# restores, formats and shows every partition, and runs servicemanager, keystore2, KeyMint and
+# Gatekeeper in its own domain to decrypt /data. The usual way out is to boot a TWRP permissive; this
+# gives the recovery domain what TWRP does instead, and SELinux stays enforcing for all domains.
+#
+# Left out on purpose: loading another policy, switching enforcement off, loading kernel modules.
+#
+# recovery_only(): these rules are only in the policy of the recovery image.
+recovery_only(`
+  # Files of any label and any MLS category: backup, restore, file manager, installation of a ROM
+  typeattribute recovery mlstrustedsubject;
+  allow recovery { file_type dev_type unlabeled }:{ dir file lnk_file chr_file blk_file sock_file fifo_file } *;
+  allow recovery { fs_type -selinuxfs }:{ dir file lnk_file chr_file blk_file sock_file fifo_file } *;
+  allow recovery { fs_type file_type unlabeled }:filesystem *;
+  allowxperm recovery { file_type dev_type unlabeled }:{ dir file chr_file blk_file } ioctl { 0x0000-0xffff };
+  allowxperm recovery { fs_type -selinuxfs }:{ dir file chr_file blk_file } ioctl { 0x0000-0xffff };
+
+  # An image file on a loop device: the kernel thread reads and writes it
+  allow kernel { file_type fs_type }:file { read write getattr };
+  allow kernel recovery:fd use;
+
+  # The code generator of libpixelflinger (GUI), timeouts, oom_score_adj, helpers run by TWRP
+  allow recovery self:process { fork sigchld sigkill sigstop signull signal getsched setsched getsession getpgid setpgid getcap setcap getattr setexec setfscreate setrlimit getrlimit execmem setsockcreate setkeycreate };
+  allow recovery self:{ capability cap_userns } ~sys_module;
+  allow recovery self:{ capability2 cap2_userns } *;
+  allow recovery self:key *;
+  allow recovery kernel:key { search link };
+
+  # Terminal and process list
+  allow recovery domain:process { getattr getsched setsched signal sigkill sigstop signull getpgid };
+  allow recovery domain:dir { getattr open read search ioctl lock };
+  allow recovery domain:{ file lnk_file } { getattr open read ioctl lock };
+  allow recovery domain:fd use;
+  allow recovery domain:{ fifo_file unix_stream_socket } { read write getattr ioctl };
+  allow recovery domain:unix_stream_socket connectto;
+  allow recovery domain:unix_dgram_socket sendto;
+  allow recovery self:{ unix_stream_socket unix_dgram_socket netlink_kobject_uevent_socket netlink_route_socket netlink_selinux_socket tcp_socket udp_socket rawip_socket } *;
+  allowxperm recovery self:{ unix_stream_socket unix_dgram_socket tcp_socket udp_socket } ioctl { 0x0000-0xffff };
+  allow recovery kernel:system { syslog_read syslog_mod syslog_console ipc_info };
+
+  # Properties: ro.twrp.*, ro.crypto.*, sys.usb.*, ctl.*
+  allow recovery property_type:property_service set;
+  allow recovery property_type:file { getattr open read map };
+  # libresetprop: TWRP overrides ro.build.date.utc, so that an older ROM can be installed
+  allow recovery property_type:file { write setattr };
+
+  # Decryption: servicemanager, keystore2, KeyMint, Gatekeeper and vold code run as recovery
+  allow recovery self:binder *;
+  allow recovery { service_manager_type default_android_service }:service_manager { add find list };
+  allow recovery self:service_manager list;
+  allow recovery { hwservice_manager_type }:hwservice_manager { add find list };
+  allow recovery self:hwservice_manager list;
+  allow recovery vndservice_manager_type:service_manager { add find list };
+  allow recovery self:keystore2 *;
+  allow recovery keystore2_key_type:keystore2_key *;
+  # These daemons ask the kernel for access decisions, read only
+  allow recovery selinuxfs:dir { getattr open read search };
+  allow recovery selinuxfs:file { getattr open read write map };
+  allow recovery kernel:security { compute_av check_context compute_create compute_member };
+
+  # All ciphers are built in, the kernel only tries to load a module with a faster one
+  dontaudit recovery kernel:system module_request;
+
+  # The boot LED switch: init.recovery.ef60.rc is read by init itself
+  allow init ef60_sysfs_boot_led:file w_file_perms;
+')

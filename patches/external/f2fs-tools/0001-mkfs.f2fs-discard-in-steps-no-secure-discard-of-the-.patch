@@ -1,0 +1,62 @@
+From 1d50c8a3b7f4b5d1db8d1b4f13850f2e7dada8d8 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:44:56 +0900
+Subject: [PATCH] mkfs.f2fs: discard in steps, no secure discard of the device
+
+trim_device() sent one BLKSECDISCARD for the whole block device before it
+tried BLKDISCARD. A secure discard of 8 GB takes up to seven minutes on an
+eMMC of 2013. All that time the queue of the disk was full, other users of
+the disk waited and the hung task detector of the kernel rebooted the phone
+in the middle of the format. The recovery formats with make_f2fs, which
+trims by default.
+
+Discard in steps of 256 MB with BLKDISCARD.
+
+Ported-from: patches/external/f2fs-tools/0001-mkfs.f2fs-discard-in-steps-no-secure-discard-of-the-.patch
+---
+ mkfs/f2fs_format_utils.c | 26 +++++++++++++++-----------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/mkfs/f2fs_format_utils.c b/mkfs/f2fs_format_utils.c
+index 1a9746a..973aa99 100644
+--- a/mkfs/f2fs_format_utils.c
++++ b/mkfs/f2fs_format_utils.c
+@@ -84,20 +84,24 @@ static int trim_device(int i)
+ 			free(stat_buf);
+ 			return f2fs_reset_zones(i);
+ 		}
+-#ifdef BLKSECDISCARD
+-		if (ioctl(fd, BLKSECDISCARD, &range) < 0) {
+-			MSG(0, "Info: This device doesn't support BLKSECDISCARD\n");
+-		} else {
+-			MSG(0, "Info: Secure Discarded %lu MB\n",
+-					(unsigned long)stat_buf->st_size >> 20);
+-			free(stat_buf);
+-			return 0;
++		/*
++		 * No BLKSECDISCARD for the whole device: an old eMMC does
++		 * about 20 MB/s, so a format took minutes. In steps, because
++		 * the requests of one ioctl fill the queue of the disk and
++		 * everything else that uses the disk waits until it is done.
++		 */
++		for (range[0] = 0; range[0] < bytes; range[0] += range[1]) {
++			range[1] = bytes - range[0];
++			if (range[1] > 256ULL << 20)
++				range[1] = 256ULL << 20;
++			if (ioctl(fd, BLKDISCARD, &range) < 0)
++				break;
+ 		}
+-#endif
+-		if (ioctl(fd, BLKDISCARD, &range) < 0) {
++		if (range[0] < bytes) {
+ 			MSG(0, "Info: This device doesn't support BLKDISCARD\n");
+ 		} else {
+-			MSG(0, "Info: Discarded %llu MB\n", range[1] >> 20);
++			MSG(0, "Info: Discarded %llu MB\n",
++					(unsigned long long)bytes >> 20);
+ 		}
+ 	} else {
+ 		free(stat_buf);
+-- 
+2.34.1
+

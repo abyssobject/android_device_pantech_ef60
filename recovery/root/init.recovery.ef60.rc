@@ -1,0 +1,23 @@
+# The kernel starts the home key boot rainbow (leds-lp5523); end it once recovery is up
+on boot
+    # The kernel of the ROM panics when a task waits for the disk for 15 s. A recovery writes whole
+    # partitions and others may wait that long: use the default of Linux.
+    write /proc/sys/kernel/hung_task_timeout_secs 120
+    write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0
+
+# KeyMint and Gatekeeper of the ROM: keystore2 needs them to decrypt /data
+on late-init
+    start ef60-keymint
+    start ef60-gatekeeper
+
+service ef60-keymint /system/bin/ef60.keymint.recovery
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+service ef60-gatekeeper /system/bin/ef60.gatekeeper.recovery
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0

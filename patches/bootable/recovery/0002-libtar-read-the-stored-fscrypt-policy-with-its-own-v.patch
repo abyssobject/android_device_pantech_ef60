@@ -1,0 +1,67 @@
+From ddd88f2150191679f5b4207b79381dde1f01bf9a Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:22:26 +0900
+Subject: [PATCH 02/25] libtar: read the stored fscrypt policy with its own
+ version
+
+th_read() allocated the policy with malloc() and then asked
+fscrypt_policy_size() and get_policy() for its size and place before
+anything was copied into it, so they looked at an uninitialized version
+byte. With any value other than 0 (v1) or 2 (v2) nothing was copied, and
+the restore kept a policy of garbage that lookup_ref_tar() rejects.
+
+The stored policy starts with its version: take it from the record before
+the size is computed, start from a zeroed policy and drop it when the
+header is not valid.
+
+The other parts of the original patch are not needed here: the vold of
+OrangeFox still provides the version independent fscrypt_policy union and
+get_policy*() helpers, and its lookup_ref_key() writes the version in front
+of "CE"/"DE"/"DK" itself, as append.c expects.
+
+Ported-from: 0003-libtar-store-fscrypt-policies-again.patch
+---
+ libtar/block.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/libtar/block.c b/libtar/block.c
+index aaedc8e..7d17582 100755
+--- a/libtar/block.c
++++ b/libtar/block.c
+@@ -354,15 +354,22 @@ th_read(TAR *t)
+ #ifdef USE_FSCRYPT
+ 			start = strstr(buf, FSCRYPT_TAG);
+ 			if (start && start+FSCRYPT_TAG_LEN < buf+len) {
+-				t->th_buf.fep = (fscrypt_policy*)malloc(sizeof(fscrypt_policy));
++				free(t->th_buf.fep);
++				t->th_buf.fep = (fscrypt_policy*)calloc(1, sizeof(fscrypt_policy));
+ 				if (!t->th_buf.fep) {
+ 					LOG("malloc failed for fscrypt policy\n");
+ 					return -1;
+ 				}
++				int policy_size = 0;
+ 				start += FSCRYPT_TAG_LEN;
+ 				if (*start == '0') {
+ 					start++;
+-					memcpy(get_policy(t->th_buf.fep), start, fscrypt_policy_size(t->th_buf.fep));
++					/* the stored policy starts with its version, which gives its size */
++					t->th_buf.fep->version = (uint8_t)*start;
++					policy_size = fscrypt_policy_size(t->th_buf.fep);
++				}
++				if (policy_size > 0) {
++					memcpy(get_policy(t->th_buf.fep), start, policy_size);
+ #ifdef DEBUG
+ 					uint8_t version;
+ 					char content[50];
+@@ -374,6 +381,8 @@ th_read(TAR *t)
+ 				}
+ 				else {
+ 					LOG("     invalid fscrypt header found\n");
++					free(t->th_buf.fep);
++					t->th_buf.fep = NULL;
+ 				}
+ 			}
+ #endif // USE_FSCRYPT
+-- 
+2.34.1
+

@@ -1,0 +1,65 @@
+From 618026cf256910b433bfcc7842f158a0b2f3acb1 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:24:36 +0900
+Subject: [PATCH 17/25] gui: keep the command FIFO between the start page and
+ the main page
+
+A "twrp" command that ends a start page (system_readonly, decrypt, fastboot:
+gui_startPage(..., 1, 1)) left ors_command_done() without making the FIFOs
+again, and runPages() closed ors_read_fd. gui_start() then made new FIFOs. A
+second command that was already sent to the old FIFO was lost and its client
+waited forever for the output.
+
+Always make the FIFOs again after a command, and keep ors_read_fd open when a
+start page ends without tw_gui_done: the main page uses it as it is.
+
+The fox RPC channel (Fox_Channel) is not changed here.
+
+Ported-from: 0008-gui-keep-the-command-FIFO-between-the-start-page-and.patch
+---
+ gui/gui.cpp | 22 ++++++++++++----------
+ 1 file changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 61d47e5..767b61f 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -622,13 +622,11 @@ static void ors_command_done()
+ 	fclose(orsout);
+ 	orsout = NULL;
+ 
+-	if (DataManager::GetIntValue("tw_page_done") == 0) {
+-		// The select function will return ready to read and the
+-		// read function will return errno 19 no such device unless
+-		// we set everything up all over again.
+-		close(ors_read_fd);
+-		setup_ors_command();
+-	}
++	// The select function will return ready to read and the
++	// read function will return errno 19 no such device unless
++	// we set everything up all over again.
++	close(ors_read_fd);
++	setup_ors_command();
+ }
+ 
+ static void ors_command_read()
+@@ -884,9 +882,13 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ 		if (DataManager::GetIntValue("tw_gui_done") != 0)
+ 			break;
+ 	}
+-	if (ors_read_fd > 0)
+-		close(ors_read_fd);
+-	ors_read_fd = -1;
++	// A start page (stop_on_page_done) is followed by the main page. Leave the command FIFO open for
++	// it: a client that already wrote its command would wait forever for the output of a new FIFO.
++	if (!stop_on_page_done || DataManager::GetIntValue("tw_gui_done") != 0) {
++		if (ors_read_fd > 0)
++			close(ors_read_fd);
++		ors_read_fd = -1;
++	}
+ 	Fox_Channel::Shutdown();
+ 	set_select_fd();
+ 	gGuiRunning = 0;
+-- 
+2.34.1
+

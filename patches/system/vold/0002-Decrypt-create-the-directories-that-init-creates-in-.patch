@@ -1,0 +1,165 @@
+From cc09d51cc6f1c5cf3e891b4aca3f4877b20a95cd Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:42:51 +0900
+Subject: [PATCH 2/7] Decrypt: create the directories that init creates in
+ Android
+
+After a factory reset only the keys are left on /data. fscrypt_init_user0()
+fails without /data/user and the other parents, so that /data/media/0 was
+locked when the recovery was started again before Android.
+
+PrepareDir() had the lines of AOSP that label a new directory commented out,
+and nothing set the sehandle of Utils.cpp: /data/media/0, /data/user_de/0,
+... got the label of their parent, which init may not change. Bring the
+lookup back, only when sehandle is set, and set it in Decrypt_DE() as main()
+of vold does. s_device_policy leaves the anonymous namespace of FsCrypt.cpp
+so that /data/system gets the system DE policy that init gives it.
+
+Ported-from: patches/system/vold/0003-Decrypt-create-the-directories-that-init-creates-in-.patch
+---
+ Decrypt.cpp | 57 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ FsCrypt.cpp |  6 +++---
+ Utils.cpp   | 23 +++++++++------------
+ 3 files changed, 69 insertions(+), 17 deletions(-)
+
+diff --git a/Decrypt.cpp b/Decrypt.cpp
+index b56be42..3bddc0d 100755
+--- a/Decrypt.cpp
++++ b/Decrypt.cpp
+@@ -79,6 +79,9 @@ extern "C" {
+ #include "crypto_scrypt.h"
+ }
+ 
++#include <private/android_filesystem_config.h>
++#include <selinux/android.h>
++
+ #include "fscrypt_policy.h"
+ #include "HashPassword.h"
+ #include "KeystoreInfo.hpp"
+@@ -187,12 +190,66 @@ extern "C" bool lookup_ref_tar(fscrypt_policy *fep, uint8_t* policy) {
+ 	return true;
+ }
+ 
++// The directories that fscrypt_init_user0() and fscrypt_prepare_user_storage() expect to exist. In
++// Android init creates them before it calls vold (system/core/rootdir/init.rc). They are missing
++// after a factory reset that kept the keys, and /data/media/0 stays locked then.
++extern android::fscrypt::EncryptionPolicy s_device_policy;  // FsCrypt.cpp
++namespace android {
++namespace vold {
++extern struct selabel_handle* sehandle;  // Utils.cpp; the recovery has another one in the global namespace
++}  // namespace vold
++}  // namespace android
++
++struct DataDir {
++	const char* path;
++	mode_t mode;
++	uid_t uid;
++	gid_t gid;
++	bool encrypted;  // with the system DE policy, "encryption=Require" in init.rc
++};
++
++static const DataDir kDataDirs[] = {
++	{"/data/misc/profiles", 0771, AID_SYSTEM, AID_SYSTEM, false},  // has the policy of /data/misc
++	{"/data/misc/profiles/cur", 0771, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/system", 0775, AID_SYSTEM, AID_SYSTEM, true},
++	{"/data/system/users", 0775, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/media", 0550, AID_MEDIA_RW, AID_MEDIA_RW, false},
++	{"/data/misc_ce", 0551, AID_SYSTEM, AID_MISC, false},
++	{"/data/misc_de", 0551, AID_SYSTEM, AID_MISC, false},
++	{"/data/system_ce", 0550, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/system_de", 0550, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/user", 0511, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/user_de", 0511, AID_SYSTEM, AID_SYSTEM, false},
++	{"/data/vendor_ce", 0551, AID_ROOT, AID_ROOT, false},
++	{"/data/vendor_de", 0551, AID_ROOT, AID_ROOT, false},
++};
++
++static bool prepare_data_dirs() {
++	for (const auto& dir : kDataDirs) {
++		if (android::vold::pathExists(dir.path)) continue;
++		bool ok = android::vold::PrepareDir(dir.path, dir.mode, dir.uid, dir.gid) == 0;
++		if (ok && dir.encrypted && !android::fscrypt::EnsurePolicy(s_device_policy, dir.path)) {
++			rmdir(dir.path);  // init refuses a directory without its policy
++			ok = false;
++		}
++		printf("%s '%s'\n", ok ? "created" : "failed to create", dir.path);
++		if (!ok) return false;
++	}
++	return true;
++}
++
+ extern "C" bool Decrypt_DE() {
+ 	printf("Attempting to initialize DE keys\n");
+ 	if (!fscrypt_initialize_systemwide_keys()) { // this deals with the overarching device encryption
+ 		printf("fscrypt_initialize_systemwide_keys returned fail\n");
+ 		return false;
+ 	}
++	// main() of vold does this; PrepareDir() labels new directories with it
++	if (!android::vold::sehandle) {
++		android::vold::sehandle = selinux_android_file_context_handle();
++		if (!android::vold::sehandle) printf("no SELinux file contexts\n");
++	}
++	if (!prepare_data_dirs()) return false;
+ 	if (!fscrypt_init_user0()) {
+ 		printf("fscrypt_init_user0 returned fail\n");
+ 		return false;
+diff --git a/FsCrypt.cpp b/FsCrypt.cpp
+index fa952a6..251acc5 100644
+--- a/FsCrypt.cpp
++++ b/FsCrypt.cpp
+@@ -106,15 +106,15 @@ std::map<userid_t, KeyBuffer> s_new_ce_keys;
+ // CE key fixation operations that have been deferred to checkpoint commit
+ std::map<std::string, std::string> s_deferred_fixations;
+ 
+-// The system DE encryption policy
+-EncryptionPolicy s_device_policy;
+-
+ }  // namespace
+ 
+ // The currently installed CE and DE keys for each user.  Protected by VolumeManager::mCryptLock.
+ std::map<userid_t, UserPolicies> s_ce_policies;
+ std::map<userid_t, UserPolicies> s_de_policies;
+ 
++// The system DE encryption policy, also used by Decrypt.cpp
++EncryptionPolicy s_device_policy;
++
+ std::string de_key_raw_ref;
+ bool retry = true;
+ 
+diff --git a/Utils.cpp b/Utils.cpp
+index 4e2d221..89b6263 100644
+--- a/Utils.cpp
++++ b/Utils.cpp
+@@ -456,20 +456,15 @@ status_t PrepareDir(const std::string& path, mode_t mode, uid_t uid, gid_t gid,
+     auto clearfscreatecon = android::base::make_scope_guard([] { setfscreatecon(nullptr); });
+     auto secontext = std::unique_ptr<char, void (*)(char*)>(nullptr, freecon);
+     char* tmp_secontext;
+-//    if (selabel_lookup(sehandle, &tmp_secontext, cpath, S_IFDIR) == 0) {
+-//    LOG(INFO) << "PrepareDir selabel_lookup";
+-//        secontext.reset(tmp_secontext);
+-//    LOG(INFO) << "PrepareDir secontext reset";
+-//        if (setfscreatecon(secontext.get()) != 0) {
+-//            LOG(ERROR) << "Failed to setfscreatecon for directory " << path;
+-//            return -EINVAL;
+-//        }
+-//    } else if (errno == ENOENT) {
+-//        LOG(INFO) << "No selabel defined for directory " << path;
+-//    } else {
+-//        LOG(ERROR) << "Failed to look up selabel for directory " << path;
+-//        return -errno;
+-//    }
++    // The recovery sets sehandle only when it needs labels (Decrypt_DE()); without it a new
++    // directory gets the label of its parent, as before.
++    if (sehandle && selabel_lookup(sehandle, &tmp_secontext, cpath, S_IFDIR) == 0) {
++        secontext.reset(tmp_secontext);
++        if (setfscreatecon(secontext.get()) != 0) {
++            LOG(ERROR) << "Failed to setfscreatecon for directory " << path;
++            return -EINVAL;
++        }
++    }
+ 
+     if (fs_prepare_dir(cpath, mode, uid, gid) != 0) return -errno;
+     if (attrs && SetAttrs(path, attrs) != 0) return -errno;
+-- 
+2.34.1
+

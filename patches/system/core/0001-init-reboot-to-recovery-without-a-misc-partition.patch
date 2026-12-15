@@ -1,0 +1,37 @@
+From afa1a01ac1d8539d639168275b8e7d206f6d621b Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:44:39 +0900
+Subject: [PATCH] init: reboot to recovery without a misc partition
+
+HandlePowerctlMessage() returned without rebooting when the bootloader
+message could not be written, so "reboot recovery" did nothing at all on a
+device without a misc partition. Go on with the reboot: the restart reason
+"recovery" is passed to the kernel, and a bootloader that takes the request
+from the restart reason (reboot-mode) starts the recovery.
+
+Ported-from: patches/system/core/0001-init-reboot-to-recovery-without-a-misc-partition.patch
+---
+ init/reboot.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/init/reboot.cpp b/init/reboot.cpp
+index e07b93a..96c5ee7 100644
+--- a/init/reboot.cpp
++++ b/init/reboot.cpp
+@@ -930,8 +930,11 @@ void HandlePowerctlMessage(const std::string& command) {
+                 if (!CommandIsPresent(&boot)) {
+                     strlcpy(boot.command, "boot-recovery", sizeof(boot.command));
+                     if (std::string err; !write_bootloader_message(boot, &err)) {
+-                        LOG(ERROR) << "Failed to set bootloader message: " << err;
+-                        return;
++                        // A device without a misc partition: the bootloader takes the recovery
++                        // request from the restart reason the kernel writes (reboot-mode
++                        // "recovery"), so go on with the reboot instead of silently dropping it.
++                        LOG(WARNING) << "Failed to set bootloader message: " << err
++                                     << "; rebooting to recovery by restart reason only";
+                     }
+                 }
+             } else if (std::find(cmd_params.begin(), cmd_params.end(), "quiescent")
+-- 
+2.34.1
+

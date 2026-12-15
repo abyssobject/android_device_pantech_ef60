@@ -1,0 +1,37 @@
+From 6a16eecf1e34fd16211c5839edc0e74c3313db39 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:28:55 +0900
+Subject: [PATCH 11/25] partitionmanager: name of a restored partition with
+ subpartitions
+
+The loop over the subpartitions left part_settings->Part at the last entry
+of the list: the log said "USB OTG done" after the restore of another one.
+
+Ported-from: 0023-partitionmanager-name-of-a-restored-partition-with-s.patch
+---
+ partitionmanager.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 0db33fa..91db5cb 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -1496,7 +1496,6 @@ bool TWPartitionManager::Restore_Partition(PartitionSettings *part_settings) {
+ 		TWPartition *parentPart = part_settings->Part;
+ 
+ 		for (subpart = Partitions.begin(); subpart != Partitions.end(); subpart++) {
+-			part_settings->Part = *subpart;
+ 			if ((*subpart)->Is_SubPartition && (*subpart)->SubPartition_Of == parentPart->Mount_Point) {
+ 				part_settings->Part = (*subpart);
+ 				part_settings->Part->Set_Backup_FileName(part_settings->Part->Backup_Name + "." + part_settings->Part->Current_File_System + ".win");
+@@ -1506,6 +1505,7 @@ bool TWPartitionManager::Restore_Partition(PartitionSettings *part_settings) {
+ 				}
+ 			}
+ 		}
++		part_settings->Part = parentPart;
+ 	}
+ 	time(&Stop);
+ 	TWFunc::SetPerformanceMode(false);
+-- 
+2.34.1
+

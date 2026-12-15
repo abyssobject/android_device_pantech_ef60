@@ -1,0 +1,35 @@
+From 6eb674098bb2a020b481e379360aebbf24eb50ba Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:44:17 +0900
+Subject: [PATCH 6/7] Decrypt: start the binder threads before waiting for
+ keystore2
+
+AServiceManager_waitForService() gets the registration through a callback.
+The binder thread pool was only started in unwrapSyntheticPasswordBlob(),
+after Decrypt_DE() had already waited for keystore2 (Keystore.cpp, to
+unwrap the device key) and after the wait for the gatekeeper. With no binder
+thread these waits fell back to a check every second, with the splash on the
+screen.
+
+Ported-from: patches/system/vold/0008-Decrypt-start-the-binder-threads-before-waiting-for-.patch
+---
+ Decrypt.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Decrypt.cpp b/Decrypt.cpp
+index 05d62a0..185891d 100755
+--- a/Decrypt.cpp
++++ b/Decrypt.cpp
+@@ -240,6 +240,9 @@ static bool prepare_data_dirs() {
+ 
+ extern "C" bool Decrypt_DE() {
+ 	printf("Attempting to initialize DE keys\n");
++	// main() of vold does this. Without it nobody receives the notification that
++	// keystore2 is registered, and the wait for it only looks again every second.
++	android::ProcessState::self()->startThreadPool();
+ 	if (!fscrypt_initialize_systemwide_keys()) { // this deals with the overarching device encryption
+ 		printf("fscrypt_initialize_systemwide_keys returned fail\n");
+ 		return false;
+-- 
+2.34.1
+

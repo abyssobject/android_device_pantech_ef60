@@ -1,0 +1,53 @@
+From 1cb0fc1c928a73f73e3dd3badd9cfe183a061b04 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:25:15 +0900
+Subject: [PATCH 05/25] abx: read 64 bit values on 32 bit devices
+
+long has 4 bytes there, TYPE_LONG has always 8: the rest of the file was
+read from the wrong offset and the conversion failed, without a message.
+The names of the users and storage.xml of Android 12 and later were lost.
+
+Ported-from: 0010-abx-read-64-bit-values-on-32-bit-devices.patch
+---
+ abx-functions.hpp  | 4 ++--
+ twrp-functions.cpp | 2 ++
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/abx-functions.hpp b/abx-functions.hpp
+index 003586d..efb74e5 100755
+--- a/abx-functions.hpp
++++ b/abx-functions.hpp
+@@ -243,7 +243,7 @@ private:
+ 				// TODO: output hex instead of dec (what is the exact format?)
+ 			case TYPE_INT:
+ 				{
+-					int32_t val = read_bswap<int>(m_is);
++					int32_t val = read_bswap<int32_t>(m_is);
+ 					std::stringstream ss;
+ 					ss << val;
+ 					return ss.str();
+@@ -253,7 +253,7 @@ private:
+ 				// TODO: output hex instead of dec (what is the exact format?)
+ 			case TYPE_LONG:
+ 				{
+-					int64_t val = read_bswap<long>(m_is);
++					int64_t val = read_bswap<int64_t>(m_is);
+ 					std::stringstream ss;
+ 					ss << val;
+ 					return ss.str();
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index ebce335..e4aaf81 100755
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -5082,6 +5082,8 @@ bool TWFunc::abx_to_xml(const std::string path, std::string &result) {
+ 	if (r.run() && TWFunc::Path_Exists(tmp_path)) {
+ 		res = true;
+ 		result = tmp_path;
++	} else {
++		LOGINFO("Error. The abx conversion of %s has failed.\n", path.c_str());
+ 	}
+ 
+ 	infile.close();
+-- 
+2.34.1
+
