@@ -1,7 +1,7 @@
 From 69a7b76e2dc55af57595937b20035d6684e22081 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:24:58 +0900
-Subject: [PATCH 04/26] Set the clock from an offset file in seconds
+Subject: [PATCH 04/27] Set the clock from an offset file in seconds
 
 Adds TW_RTC_OFFSET_FILE for devices whose RTC is a read-only counter and
 whose ROM saves the difference to the real time as text. Without it the

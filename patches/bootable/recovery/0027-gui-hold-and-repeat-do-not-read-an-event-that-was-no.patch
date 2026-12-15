@@ -1,0 +1,52 @@
+From 8dfd67eeb57f9c5d89fe3b1013550aaa6026bcd9 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:10:57 +0900
+Subject: [PATCH 27/27] gui: hold and repeat: do not read an event that was not
+ read
+
+When ev_get() returns no event, processInput() checked ev.code of the
+uninitialized input_event to leave MENU, HOME and BACK out of hold and
+repeat. Keep the code of the last event that was read and check that one.
+---
+ gui/gui.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 4edfab0..bb3fe85 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -131,6 +131,7 @@ public:
+ 		key_status = KS_NONE;
+ 		state = AS_NO_ACTION;
+ 		x = y = 0;
++		last_code = 0;
+ 
+ #ifndef TW_NO_SCREEN_TIMEOUT
+ 		{
+@@ -176,6 +177,7 @@ private:
+ 	key_status_enum key_status;
+ 	action_state_enum state;
+ 	int x, y; // x and y coordinates of last touch
++	int last_code; // code of the last input event that was read
+ 	struct timeval touchStart; // used to track time for long press / key repeat
+ 
+ 	void processHoldAndRepeat();
+@@ -199,12 +201,14 @@ bool InputHandler::processInput(int timeout_ms)
+ 		// This path means that we did not get any new touch data, but
+ 		// we do not get new touch data if you press and hold on either
+ 		// the screen or on a keyboard key or mouse button
++		// ev is not filled in here: decide on the last event that was read
+ 		if (touch_status || key_status){
+-			if(!(ev.code == KEY_MENU || ev.code == KEY_HOME || ev.code == KEY_BACK))
++			if(!(last_code == KEY_MENU || last_code == KEY_HOME || last_code == KEY_BACK))
+ 				processHoldAndRepeat();
+ 		}
+ 		return (ret != -2);  // -2 means no more events in the queue
+ 	}
++	last_code = ev.code;
+ 
+ #ifdef FOX_NO_BLANK_DT2W
+ 	// Display is only dimmed to 0, so touch remains active
+-- 
+2.34.1
+
