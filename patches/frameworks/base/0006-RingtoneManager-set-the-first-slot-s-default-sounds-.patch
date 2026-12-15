@@ -1,0 +1,42 @@
+From 427e1852214a33a90ab95b0d15eb62b2ed20d645 Mon Sep 17 00:00:00 2001
+From: abyssobject <abyssobject@gmail.com>
+Date: Tue, 15 Dec 2026 16:07:19 +0900
+Subject: [PATCH 6/7] RingtoneManager: set the first slot's default sounds
+ explicitly
+
+ensureDefaultRingtones() (run by the media provider after its first scan)
+wrote the ringtone, notification and alarm defaults through
+setActualDefaultRingtoneUri(), which picks the slot of the default voice
+phone. That asks the subscription service (isub) from mediaprovider_app,
+which may not find radio_service: three SELinux denials on every first
+boot. With the second SIM as voice default it would also have written
+ringtone2 twice and left ringtone unset. Name slot 0, as the following
+line names slot 1.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ media/java/android/media/RingtoneManager.java | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/media/java/android/media/RingtoneManager.java b/media/java/android/media/RingtoneManager.java
+index 23cc1834e..eebeed49e 100644
+--- a/media/java/android/media/RingtoneManager.java
++++ b/media/java/android/media/RingtoneManager.java
+@@ -1323,7 +1323,13 @@ public class RingtoneManager {
+             // Try finding the scanned ringtone
+             Uri ringtoneUri = computeDefaultRingtoneUri(context, type);
+             if (ringtoneUri != null) {
+-                RingtoneManager.setActualDefaultRingtoneUri(context, type, ringtoneUri);
++                // The defaults of the first slot (ringtone, notification, alarm) and below those
++                // of the second one. Name slot 0 here rather than the default voice phone
++                // (setActualDefaultRingtoneUri): that asks the subscription service ("isub"), which
++                // the media provider that runs this cannot reach (SELinux: mediaprovider_app may
++                // not find radio_service), and with the second SIM as voice default it would have
++                // written ringtone2 twice and left ringtone unset.
++                RingtoneManager.setActualDefaultRingtoneUriBySlot(context, type, ringtoneUri, 0);
+                 if (TextUtils.isEmpty(defaultRingtone2)) {
+                     RingtoneManager.setActualDefaultRingtoneUriBySlot(context, TYPE_RINGTONE, ringtoneUri, 1);
+                 }
+-- 
+2.34.1
+

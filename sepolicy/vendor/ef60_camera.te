@@ -49,3 +49,9 @@ allow hal_camera_default sysfs:dir search;
 # .../4-0070/af_calibration (only that file is labelled; read only)
 type sysfs_ef60_lens_cal, fs_type, sysfs_type;
 allow hal_camera_default sysfs_ef60_lens_cal:file r_file_perms;
+
+# libprocessgroup (task profiles of the capture/binder threads) reads the cgroup v2 root's
+# cgroup.subtree_control to learn which controllers are active. The platform gives the domains
+# that use it r_dir_file(<domain>, cgroup_v2) (keystore, inputflinger, drmserver, ...); the camera
+# processes lacked it: "read cgroup.subtree_control" denied for both when a camera opens (12-15).
+allow { hal_camera_default cameraserver } cgroup_v2:file r_file_perms;

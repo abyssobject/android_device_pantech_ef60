@@ -1,0 +1,36 @@
+From 0546750e8c9d12245d98003b7cf10a08c2bcbcf3 Mon Sep 17 00:00:00 2001
+From: abyssobject <abyssobject@gmail.com>
+Date: Tue, 15 Dec 2026 16:07:19 +0900
+Subject: [PATCH 7/7] CachedAppOptimizer: only reclaim memcgs that exist
+
+compactSystem() applies the CompactFull task profile to every process
+below FIRST_APPLICATION_UID. init and the kernel threads stay in the
+cgroup v2 root and have no uid_<uid>/pid_<pid> memcg, so each run logged
+'Failed to read .../pid_N/memory.current' for all of them (294 errors at
+one screen-off). Check the profile with isProfileValidForProcess() first,
+as the freezer and the compaction capability check of this file do.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../core/jni/com_android_server_am_CachedAppOptimizer.cpp    | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp b/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
+index ec291d891..11419868c 100644
+--- a/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
++++ b/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
+@@ -452,6 +452,11 @@ static std::string profileFromCompactionFlags(int compactionFlags) {
+ 
+ static void compactMemcg(int uid, int pid, int compactionFlags) {
+     if (std::string profile = profileFromCompactionFlags(compactionFlags); !profile.empty()) {
++        // The Compact* profiles reclaim through <cgroup v2>/uid_<uid>/pid_<pid>/memory.reclaim.
++        // Processes that are not in a per-process cgroup of their own - init, the kernel threads
++        // (both stay in the root cgroup) - have none: SetProcessProfiles() would fail to read
++        // memory.current for each of them (compactSystem visits every non-app process).
++        if (!isProfileValidForProcess(profile, uid, pid)) return;
+         SetProcessProfiles(uid, pid, {profile});
+     }
+ }
+-- 
+2.34.1
+
