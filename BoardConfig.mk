@@ -136,8 +136,6 @@ OF_DISABLE_MIUI_SPECIFIC_FEATURES := 1
 OF_DONT_PATCH_ON_FRESH_INSTALLATION := 1
 OF_DONT_PATCH_ENCRYPTED_DEVICE := 1
 OF_QUICK_BACKUP_LIST := /boot;/data;
-# The CAF boot loader of ef60 has no fastbootd mode
-OF_NO_REBOOT_FASTBOOT := 1
 
 # SELinux stays enforcing: sepolicy/private/recovery.te lists what the recovery needs. The neverallow
 # rules of the platform say that the recovery never writes to /data, which is its purpose; they are
