@@ -1,0 +1,36 @@
+From 9ca5a87fbf1f132aaf13e1f6fec41e6c9d122dcd Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Tue, 15 Dec 2026 15:12:46 +0900
+Subject: [PATCH] gen_build_prop: report userdebug when the product makes it
+ debuggable
+
+get_build_variant() reports every non-eng build as "user", so a
+userdebug product that clears PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG to stay
+debuggable still gets ro.build.type=user and ro.debuggable=0: adb root
+and the init triggers on ro.debuggable=1 do not work. Report userdebug in
+that case only; builds that keep the default stay "user".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/gen_build_prop.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index e11a67b..585845d 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -28,6 +28,11 @@ TEST_KEY_DIR = "build/make/target/product/security"
+ def get_build_variant(product_config):
+   if product_config["Eng"]:
+     return "eng"
++  # userdebug builds report "user" unless the product asks for a debuggable userdebug build
++  # by leaving PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG empty (vendor/lineage/config/common.mk sets
++  # it); otherwise ro.debuggable stays 0 and adb root is refused on such a build.
++  elif product_config["Debuggable"] and not product_config["ProductNotDebuggableInUserdebug"]:
++    return "userdebug"
+   else:
+     return "user"
+ 
+-- 
+2.34.1
+
