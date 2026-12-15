@@ -150,23 +150,36 @@ static bool ff_open(void)
     return true;
 }
 
+/*
+ * Start (1) or stop (0) the uploaded effect. The input core passes EV_FF events written to the
+ * device on to its readers too (InputReader has it open) and queues them until a SYN_REPORT: without
+ * one they went out only when the queue was full, with the stale timestamp of its first event
+ * ("Slow read detected for device 'pm8xxx_vib_ffmemless'"). End each request with SYN_REPORT.
+ */
+static bool ff_playback(int value)
+{
+    struct input_event ev[2];
+
+    memset(ev, 0, sizeof(ev));
+    ev[0].type = EV_FF;
+    ev[0].code = g.effect_id;
+    ev[0].value = value;
+    ev[1].type = EV_SYN;
+    ev[1].code = SYN_REPORT;
+    return write(g.fd, ev, sizeof(ev)) == (ssize_t)sizeof(ev);
+}
+
 /* worker thread, no lock held: fd, effect_id, applied* are only used here once the fd is open */
 static void ff_apply(uint8_t strength, int64_t now)
 {
-    struct input_event ev;
-
     if (g.fd < 0)
         return;
     if (strength == g.applied && (strength == 0 || now - g.applied_at < REFRESH_NS))
         return;
 
-    memset(&ev, 0, sizeof(ev));
-    ev.type = EV_FF;
     if (strength == 0) {
         if (g.effect_id >= 0) {
-            ev.code = g.effect_id;
-            ev.value = 0;
-            if (write(g.fd, &ev, sizeof(ev)) != sizeof(ev))
+            if (!ff_playback(0))
                 g.errors++;
         }
     } else {
@@ -185,9 +198,7 @@ static void ff_apply(uint8_t strength, int64_t now)
             return;
         }
         g.effect_id = ff.id;
-        ev.code = g.effect_id;
-        ev.value = 1;
-        if (write(g.fd, &ev, sizeof(ev)) != sizeof(ev))
+        if (!ff_playback(1))
             g.errors++;
         g.uploads++;
     }
