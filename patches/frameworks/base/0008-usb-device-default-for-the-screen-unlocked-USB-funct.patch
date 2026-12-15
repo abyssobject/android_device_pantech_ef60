@@ -1,0 +1,118 @@
+From 7a54d394288e1e444bc413efbb1709b6dd1afb0d Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 16 Dec 2026 05:43:29 +0900
+Subject: [PATCH 8/9] usb: device default for the screen-unlocked USB functions
+
+The functions applied while the screen is unlocked (Developer options >
+Default USB configuration) start as "No data transfer" until the user picks
+something there, and a device had no way to choose another default.
+
+Add config_usbDefaultScreenUnlockedFunctions ("mtp", "ptp", "midi" ... as
+UsbManager.usbFunctionsFromString() reads them). It is used for a user who
+has no saved choice; a saved choice still wins. Empty keeps the AOSP
+behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ core/res/res/values/config.xml                |  5 +++
+ core/res/res/values/symbols.xml               |  1 +
+ .../android/server/usb/UsbDeviceManager.java  | 40 ++++++++++++++-----
+ 3 files changed, 35 insertions(+), 11 deletions(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 032c15791..cbc32e571 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -3259,6 +3259,11 @@
+     <integer-array translatable="false" name="config_oemUsbModeOverride">
+     </integer-array>
+ 
++    <!-- USB functions set while the screen is unlocked (Developer options > Default USB
++         configuration) as long as the user has not chosen any: "mtp", "ptp", "midi" ... as
++         UsbManager.usbFunctionsFromString() reads them. Empty: "No data transfer", as in AOSP. -->
++    <string name="config_usbDefaultScreenUnlockedFunctions" translatable="false"></string>
++
+     <!-- Set to true to add links to Cell Broadcast app from Settings and MMS app. -->
+     <bool name="config_cellBroadcastAppLinks">true</bool>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index a8af707ab..efaf3ee67 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2080,6 +2080,7 @@
+   <java-symbol type="array" name="config_serialPorts" />
+   <java-symbol type="array" name="radioAttributes" />
+   <java-symbol type="array" name="config_oemUsbModeOverride" />
++  <java-symbol type="string" name="config_usbDefaultScreenUnlockedFunctions" />
+   <java-symbol type="array" name="config_locationProviderPackageNames" />
+   <java-symbol type="array" name="config_locationDriverAssistancePackageNames" />
+   <java-symbol type="array" name="config_locationExtraPackageNames" />
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+index e646296b1..cf6783aa4 100644
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -752,12 +752,8 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+             mSettings = getPinnedSharedPrefs(mContext);
+             if (mSettings == null) {
+                 Slog.e(TAG, "Couldn't load shared preferences");
+-            } else {
+-                mScreenUnlockedFunctions = UsbManager.usbFunctionsFromString(
+-                        mSettings.getString(
+-                                String.format(Locale.ENGLISH, UNLOCKED_CONFIG_PREF, mCurrentUser),
+-                                ""));
+             }
++            mScreenUnlockedFunctions = loadScreenUnlockedFunctions(mCurrentUser);
+ 
+             // We do not show the USB notification if the primary volume supports mass storage.
+             // The legacy mass storage UI will be used instead.
+@@ -1005,6 +1001,33 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+             }
+         }
+ 
++        /**
++         * The functions to set while the screen of {@code userId} is unlocked: the ones the user
++         * chose (Developer options > Default USB configuration, "No data transfer" included),
++         * or config_usbDefaultScreenUnlockedFunctions as long as they have chosen none.
++         */
++        private long loadScreenUnlockedFunctions(int userId) {
++            final String key = String.format(Locale.ENGLISH, UNLOCKED_CONFIG_PREF, userId);
++            if (mSettings != null && mSettings.contains(key)) {
++                return UsbManager.usbFunctionsFromString(mSettings.getString(key, ""));
++            }
++            final String functions = mContext.getResources().getString(
++                    com.android.internal.R.string.config_usbDefaultScreenUnlockedFunctions);
++            if (functions.isEmpty()) {
++                return UsbManager.FUNCTION_NONE;
++            }
++            try {
++                final long parsed = UsbManager.usbFunctionsFromString(functions);
++                if (UsbManager.areSettableFunctions(parsed)) {
++                    return parsed;
++                }
++            } catch (IllegalArgumentException e) {
++                // reported below
++            }
++            Slog.e(TAG, "config_usbDefaultScreenUnlockedFunctions: unusable \"" + functions + "\"");
++            return UsbManager.FUNCTION_NONE;
++        }
++
+         protected SharedPreferences getPinnedSharedPrefs(Context context) {
+             final File prefsFile = new File(
+                     Environment.getDataSystemDeDirectory(UserHandle.USER_SYSTEM), USB_PREFS_XML);
+@@ -1515,12 +1538,7 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+                         }
+                         mCurrentUser = msg.arg1;
+                         mScreenLocked = true;
+-                        mScreenUnlockedFunctions = UsbManager.FUNCTION_NONE;
+-                        if (mSettings != null) {
+-                            mScreenUnlockedFunctions = UsbManager.usbFunctionsFromString(
+-                                    mSettings.getString(String.format(Locale.ENGLISH,
+-                                            UNLOCKED_CONFIG_PREF, mCurrentUser), ""));
+-                        }
++                        mScreenUnlockedFunctions = loadScreenUnlockedFunctions(mCurrentUser);
+                         setEnabledFunctions(UsbManager.FUNCTION_NONE, false, operationId);
+                     }
+                     break;
+-- 
+2.34.1
+

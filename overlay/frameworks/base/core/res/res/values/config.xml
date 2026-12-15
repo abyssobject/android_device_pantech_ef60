@@ -75,4 +75,9 @@
          slow idle scan while the panel is off (kernel atmel_mxt_ts, power HAL
          Mode::DOUBLE_TAP_TO_WAKE). Off by default, as in AOSP. -->
     <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- USB: file transfer (MTP) while the screen is unlocked, until the user picks another
+         default in Developer options > Default USB configuration. AOSP leaves it at "No data
+         transfer", so every connection had to be switched to file transfer by hand. -->
+    <string name="config_usbDefaultScreenUnlockedFunctions" translatable="false">mtp</string>
 </resources>
