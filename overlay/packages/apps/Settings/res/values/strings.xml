@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Settings > About phone > Android version, the Lunaris device card. Lunaris ships
+         placeholders ("ICorn 10 Pro Max", "Chicken Nuggets® 52", "15000 mAh",
+         "Cathode Ray Tube 24hz") for the device tree to replace.
+         IM-A900 (VEGA Secret UP): Snapdragon 800 MSM8974, four Krait 400 cores up to
+         2265600 kHz (the cpufreq table of this kernel), 3150 mAh battery (specification sheet,
+         also battery.capacity of power_profile.xml), 5.6-inch 1080 x 1920 LCD (Renesas R63311). -->
+    <string name="lunaris_device_message" translatable="false">VEGA Secret UP (IM-A900)</string>
+    <string name="lunaris_processor_code_message" translatable="false">Qualcomm Snapdragon 800 (MSM8974) 2.26 GHz</string>
+    <string name="lunaris_battery_type_message" translatable="false">3150 mAh</string>
+    <string name="lunaris_screen_message" translatable="false">5.6\" FHD LCD (1080 x 1920)</string>
+</resources>
