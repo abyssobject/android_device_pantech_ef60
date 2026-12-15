@@ -1,0 +1,40 @@
+From 534074c8e788d18af3a2a915e85e156f3f08ecee Mon Sep 17 00:00:00 2001
+From: abyssobject <abyssobject@gmail.com>
+Date: Wed, 16 Dec 2026 02:54:17 +0900
+Subject: [PATCH] java: modules in DEXPREOPT_DISABLED_MODULES are not preopted
+
+dexpreopt.dexpreoptDisabled() skips the modules that the product lists in
+DEXPREOPT_DISABLED_MODULES, so no odex/vdex is generated for them, but
+java.dexpreopter.dexpreoptDisabled() did not know about the list. The app
+then kept "uncompressed dex because it is preopted" (shouldUncompressDex):
+the APK carries its dex stored, without the preopt that needs it.
+
+Report those modules as not preopted here too, so that their dex is
+compressed (privileged apps: when DONT_UNCOMPRESS_PRIV_APPS_DEXS is set).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ java/dexpreopt.go | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/java/dexpreopt.go b/java/dexpreopt.go
+index c42997b..85ce4b0 100644
+--- a/java/dexpreopt.go
++++ b/java/dexpreopt.go
+@@ -246,6 +246,13 @@ func (d *dexpreopter) dexpreoptDisabled(ctx android.BaseModuleContext, libName s
+ 		}
+ 	}
+ 
++	// The product disables dexpreopt of this module (DEXPREOPT_DISABLED_MODULES), so no odex is
++	// generated for it (dexpreopt.dexpreoptDisabled). Report it here too: otherwise its dex is
++	// still stored uncompressed in the APK as if it were preopted.
++	if android.InList(libName, global.DisablePreoptModules) {
++		return true
++	}
++
+ 	// TODO: contains no java code
+ 
+ 	return false
+-- 
+2.34.1
+

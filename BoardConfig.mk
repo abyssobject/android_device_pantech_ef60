@@ -73,6 +73,49 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+# The stock /system holds 2448 MB. Lunaris fills it to 67 MB free, too little for any GApps
+# package (LiteGapps core alone needs ~260 MB on /system/product). Most of it is dex stored
+# uncompressed in the APKs because the apps are preopted, while most apps are preopted only to
+# "verify" (odex ~1 MB beside up to 56 MB of dex: the Lunaris apps are built without R8). Those
+# apps gain nothing at runtime from preopt: the device verifies them once at first boot. Do not
+# preopt them, and keep the dex of privileged apps that are not preopted compressed, which frees
+# ~350 MB. The apps compiled at build time (SystemUI, Settings, Launcher3QuickStep, GameSpace,
+# AppLocker ...) and the boot-time persistent ones (TeleService, NetworkStack, providers ...)
+# stay preopted. Needs patches/build/soong 0002 (Soong stores the dex of these modules
+# compressed).
+DONT_UNCOMPRESS_PRIV_APPS_DEXS := true
+DEXPREOPT_DISABLED_MODULES += \
+    AxSandbox \
+    OptimizationEngine \
+    OmniJaws \
+    OmniStyle \
+    AxQuickLook \
+    LunarisLockStyles \
+    ThemePicker \
+    Seedvault \
+    Dialer \
+    LunarisMonet \
+    AppDataBackup \
+    DeviceDiagnostics \
+    CredentialManager \
+    messaging \
+    Contacts \
+    Aperture \
+    DocumentsUI \
+    EmergencyInfo \
+    Etar \
+    Updater \
+    AxThemeStore \
+    LineageSetupWizard \
+    PackageInstaller \
+    ImsServiceEntitlement \
+    StorageManager \
+    BatteryStatsViewer \
+    LMOFreeformSidebar \
+    DeskClock \
+    LineageParts \
+    ManagedProvisioning \
+    AvatarPicker
 # /data = the "Data" partition (fstab.ef60): 8625569280 bytes (blockdev) on the 16 GB unit. The old
 # value (26534215680) came from the community ef60 trees and matched no partition of this unit.
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625569280
