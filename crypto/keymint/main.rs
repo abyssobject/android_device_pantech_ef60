@@ -79,7 +79,8 @@ fn build_ta() -> KeyMintTa {
     };
     let dev = Implementation {
         keys: Box::new(Keys),
-        sign_info: Box::new(NoOpRetrieveCertSigningInfo),
+        // AOSP 16 (kmr_ta): Option. No attestation in the recovery, as before.
+        sign_info: Some(Box::new(NoOpRetrieveCertSigningInfo)),
         attest_ids: None,
         sdd_mgr: None,
         bootloader: Box::new(BootloaderDone),
