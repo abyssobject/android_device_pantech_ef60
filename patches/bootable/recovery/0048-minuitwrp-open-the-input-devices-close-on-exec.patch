@@ -1,0 +1,32 @@
+From 4acc32ead5950e2233bca871dbc31e69d828ae36 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:30:36 +0900
+Subject: [PATCH 48/49] minuitwrp: open the input devices close-on-exec
+
+ev_init() opened /dev/input/event* without O_CLOEXEC, so every updater,
+script and terminal the recovery starts inherited the GUI's input file
+descriptors (seen in AromaFM's updater: fds 7-10 = event2, event1,
+event0, event3 of the recovery).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ minuitwrp/events.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/minuitwrp/events.cpp b/minuitwrp/events.cpp
+index abe795e..18fe675 100644
+--- a/minuitwrp/events.cpp
++++ b/minuitwrp/events.cpp
+@@ -429,7 +429,8 @@ int ev_init(void)
+             fprintf(stderr,"/dev/input/%s\n", de->d_name);
+ #endif
+             if(strncmp(de->d_name,"event",5)) continue;
+-            fd = openat(dirfd(dir), de->d_name, O_RDONLY);
++            /* Close on exec: the updaters, scripts and the terminal do not get the GUI's input. */
++            fd = openat(dirfd(dir), de->d_name, O_RDONLY | O_CLOEXEC);
+             if(fd < 0) continue;
+ 
+ 			ev_fds[ev_count].fd = fd;
+-- 
+2.34.1
+

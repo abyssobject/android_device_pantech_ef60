@@ -1,0 +1,305 @@
+From d2b40f0c79998ee01bca1ba857483b5c3b07d2a7 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:30:36 +0900
+Subject: [PATCH 49/49] minuitwrp, twinstall: lend the DRM display to AROMA
+ while it runs
+
+AromaFM (Fox Addons) and the AROMA installers draw on /dev/graphics/fb0
+and stop their parent, the recovery, with SIGSTOP ("Mute Parent"). On a
+DRM display the stopped recovery still held the master and its own
+framebuffer stayed on the plane: drm_fb_helper refuses to pan or to set
+the mode while a master exists, so nothing AROMA drew reached the screen
+and AromaFM ran blind on a black screen (debugfs: plane-0 fb "allocated
+by = recovery", fbdev buffer "[fbcon]" not scanned out).
+
+- minui_backend gets an optional release() hook, gr_fb_release() calls it.
+- DRM backend: release(true) drops the master and makes flip/blank commit
+  nothing (the frame stays in the current buffer, the wanted blank state
+  is kept); release(false) takes the master back and sets the whole
+  pipeline up again, as the fbdev emulation left its own framebuffer and
+  mode on it. A mutex serializes the GUI thread's flips and blanks with
+  the install thread's hand-over.
+- twinstall: an updater that carries AROMA's author string ("amarullz")
+  gets the display before it is started - it stops the recovery shortly
+  after, so this cannot wait for its first output - and the recovery takes
+  it back once the updater has ended (gui_release_display()).
+- The DRM device is opened close-on-exec: the master belongs to the open
+  file, and every updater, script and terminal inherited it, and with it
+  the master, which outlives the recovery in such a child.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp                         |  8 ++++
+ gui/pages.hpp                       |  2 +
+ minuitwrp/graphics.cpp              |  6 +++
+ minuitwrp/graphics.h                |  4 ++
+ minuitwrp/graphics_drm.cpp          | 60 +++++++++++++++++++++++++++--
+ minuitwrp/graphics_fbdev.cpp        |  1 +
+ minuitwrp/graphics_overlay.cpp      |  1 +
+ minuitwrp/include/minuitwrp/minui.h |  2 +
+ twrpinstall/twinstall.cpp           | 18 +++++++++
+ 9 files changed, 99 insertions(+), 3 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 7910a42..e37fd0a 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -965,6 +965,14 @@ int gui_forceRender(void)
+ 	return 0;
+ }
+ 
++void gui_release_display(bool release)
++{
++	LOGINFO("%s the display\n", release ? "Lending" : "Taking back");
++	gr_fb_release(release);
++	if (!release)
++		gForceRender.set_value(1);
++}
++
+ int gui_changePage(std::string newPage)
+ {
+ 	LOGINFO("Set page: '%s'\n", newPage.c_str());
+diff --git a/gui/pages.hpp b/gui/pages.hpp
+index 9df6d6b..dd12ce1 100644
+--- a/gui/pages.hpp
++++ b/gui/pages.hpp
+@@ -66,6 +66,8 @@ extern std::vector<language_struct> Language_List;
+ // Utility Functions
+ int ConvertStrToColor(std::string str, COLOR* color);
+ int gui_forceRender(void);
++// Lend the display to a program that draws on the fbdev itself (AROMA), and take it back.
++void gui_release_display(bool release);
+ 
+ // Show a transient toast/snackbar overlay with `text` for `frames` GUI frames
+ // (~30/sec), auto-dismissing. Requires a <page name="toast"> in the theme.
+diff --git a/minuitwrp/graphics.cpp b/minuitwrp/graphics.cpp
+index 959b366..ad05da1 100644
+--- a/minuitwrp/graphics.cpp
++++ b/minuitwrp/graphics.cpp
+@@ -716,6 +716,12 @@ void gr_fb_blank(bool blank)
+     gr_backend->blank(gr_backend, blank);
+ }
+ 
++void gr_fb_release(bool release)
++{
++    if (gr_backend && gr_backend->release)
++        gr_backend->release(gr_backend, release);
++}
++
+ int gr_get_surface(gr_surface* surface)
+ {
+     GGLSurface* ms = (GGLSurface*)malloc(sizeof(GGLSurface));
+diff --git a/minuitwrp/graphics.h b/minuitwrp/graphics.h
+index a6c76e9..d3ce883 100644
+--- a/minuitwrp/graphics.h
++++ b/minuitwrp/graphics.h
+@@ -34,6 +34,10 @@ struct minui_backend {
+ 
+     // Device cleanup when drawing is done.
+     void (*exit)(minui_backend*);
++
++    // Lend the display to another program that draws on the fbdev (true), and take it back
++    // (false). Optional: a backend that draws on the fbdev itself has nothing to lend.
++    void (*release)(minui_backend*, bool);
+ };
+ 
+ minui_backend* open_fbdev();
+diff --git a/minuitwrp/graphics_drm.cpp b/minuitwrp/graphics_drm.cpp
+index 02cf52a..100ed9a 100644
+--- a/minuitwrp/graphics_drm.cpp
++++ b/minuitwrp/graphics_drm.cpp
+@@ -55,6 +55,7 @@
+ 
+ #include <array>
+ #include <map>
++#include <mutex>
+ #include <string>
+ #include <drm_fourcc.h>
+ #include <xf86drm.h>
+@@ -600,12 +601,25 @@ static int drm_enable_crtc(drmModeAtomicReqPtr atomic_req) {
+   return setup_pipeline(atomic_req);
+ }
+ 
+-static void drm_blank(minui_backend* backend __unused, bool blank) {
++/* The GUI thread flips and blanks, the install thread hands the display over: one at a time. */
++static std::mutex drm_lock;
++
++/* The display is lent to an fbdev client (AROMA): no master, no commits. */
++static bool display_released = false;
++
++static void drm_blank_locked(bool blank) {
+   int ret = 0;
+ 
+   if (blank == current_blank_state)
+     return;
+ 
++  /* Without the master every commit is refused. Keep the state that is wanted: the
++   * pipeline is set up again for it when the display comes back. */
++  if (display_released) {
++    current_blank_state = blank;
++    return;
++  }
++
+   drmModeAtomicReqPtr atomic_req = drmModeAtomicAlloc();
+   if (!atomic_req) {
+      printf("Atomic Alloc failed\n");
+@@ -631,6 +645,41 @@ static void drm_blank(minui_backend* backend __unused, bool blank) {
+ 
+ }
+ 
++static void drm_blank(minui_backend* backend __unused, bool blank) {
++  std::lock_guard<std::mutex> lock(drm_lock);
++  drm_blank_locked(blank);
++}
++
++/*
++ * Lend the display to an fbdev client and take it back. AROMA draws on /dev/graphics/fb0 and
++ * stops the recovery while it runs. The DRM fbdev emulation only scans out its buffer when no
++ * one holds the master (drm_fb_helper refuses to pan or to set the mode otherwise), and the
++ * recovery's own framebuffer would stay on the plane: drop the master and commit nothing until
++ * the display is taken back, then set the whole pipeline again, as the fbdev emulation left it
++ * with its own framebuffer and mode.
++ */
++static void drm_release(minui_backend* backend __unused, bool release) {
++  std::lock_guard<std::mutex> lock(drm_lock);
++
++  if (release == display_released)
++    return;
++
++  if (release) {
++    if (drmDropMaster(drm_fd))
++      printf("drm: dropping the master failed: %s\n", strerror(errno));
++    display_released = true;
++    return;
++  }
++
++  if (drmSetMaster(drm_fd))
++    printf("drm: taking the master back failed: %s\n", strerror(errno));
++  display_released = false;
++
++  bool blank = current_blank_state;
++  current_blank_state = !blank;
++  drm_blank_locked(blank);
++}
++
+ static void drm_destroy_surface(struct drm_surface *surface) {
+     if(!surface) return;
+ 
+@@ -997,7 +1046,9 @@ static GRSurface* drm_init(minui_backend* backend __unused) {
+     int ret = asprintf(&dev_name, DRM_DEV_NAME, DRM_DIR_NAME, i);
+     if (ret < 0) continue;
+ 
+-    drm_fd = open(dev_name, O_RDWR, 0);
++    /* Close on exec: an updater, a script or the terminal that inherits it shares the master
++     * (master is a property of the open file), and keeps it after the recovery has gone. */
++    drm_fd = open(dev_name, O_RDWR | O_CLOEXEC, 0);
+     free(dev_name);
+     if (drm_fd < 0) continue;
+ 
+@@ -1238,12 +1289,14 @@ static GRSurface* drm_init(minui_backend* backend __unused) {
+ }
+ 
+ static GRSurface* drm_flip(minui_backend* backend __unused) {
++    std::lock_guard<std::mutex> lock(drm_lock);
+     memcpy(drm_surfaces[current_buffer]->base.data,
+             draw_buf->data, draw_buf->height * draw_buf->row_bytes);
+     // A blanked screen has no pipeline: teardown_pipeline() took the CRTC off the plane, and
+     // a commit of FB_ID alone is refused with -EINVAL on every frame the GUI draws in the dark.
+     // Keep the frame in this buffer instead: drm_blank(false) scans out current_buffer.
+-    if (current_blank_state)
++    // The same while the display is lent out: drm_release(false) scans it out.
++    if (current_blank_state || display_released)
+       return draw_buf;
+     update_plane_fb();
+     current_buffer = 1 - current_buffer;
+@@ -1264,6 +1317,7 @@ static minui_backend drm_backend = {
+     .flip = drm_flip,
+     .blank = drm_blank,
+     .exit = drm_exit,
++    .release = drm_release,
+ };
+ 
+ minui_backend* open_drm() {
+diff --git a/minuitwrp/graphics_fbdev.cpp b/minuitwrp/graphics_fbdev.cpp
+index 499e0ea..82464f0 100644
+--- a/minuitwrp/graphics_fbdev.cpp
++++ b/minuitwrp/graphics_fbdev.cpp
+@@ -53,6 +53,7 @@ static minui_backend my_backend = {
+     .flip = fbdev_flip,
+     .blank = fbdev_blank,
+     .exit = fbdev_exit,
++    .release = nullptr,
+ };
+ 
+ minui_backend* open_fbdev() {
+diff --git a/minuitwrp/graphics_overlay.cpp b/minuitwrp/graphics_overlay.cpp
+index a53faa8..f14fb2f 100644
+--- a/minuitwrp/graphics_overlay.cpp
++++ b/minuitwrp/graphics_overlay.cpp
+@@ -95,6 +95,7 @@ static minui_backend my_backend = {
+     .flip = overlay_flip,
+     .blank = overlay_blank,
+     .exit = overlay_exit,
++    .release = nullptr,
+ };
+ 
+ bool target_has_overlay(char *version)
+diff --git a/minuitwrp/include/minuitwrp/minui.h b/minuitwrp/include/minuitwrp/minui.h
+index ac841af..9d09f32 100644
+--- a/minuitwrp/include/minuitwrp/minui.h
++++ b/minuitwrp/include/minuitwrp/minui.h
+@@ -43,6 +43,8 @@ int gr_fb_height(void);
+ gr_pixel *gr_fb_data(void);
+ void gr_flip(void);
+ void gr_fb_blank(bool blank);
++// Lend the display to a program that draws on the fbdev itself (AROMA), and take it back.
++void gr_fb_release(bool release);
+ 
+ void gr_color(unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+ void gr_clip(int x, int y, int w, int h);
+diff --git a/twrpinstall/twinstall.cpp b/twrpinstall/twinstall.cpp
+index 3691a2f..a67c15c 100755
+--- a/twrpinstall/twinstall.cpp
++++ b/twrpinstall/twinstall.cpp
+@@ -170,6 +170,16 @@ static int Prepare_Update_Binary(const char *path, ZipArchiveHandle Zip) {
+ }
+ 
+ 
++// AROMA (the File Manager and the AROMA installers) draws on the fbdev and stops its parent, the
++// recovery, while it runs. Its updater carries the author's name: "(c) ... by amarullz".
++static bool Is_Aroma_Updater(const char* binary) {
++	std::ifstream f(binary, std::ios::binary);
++	if (!f)
++		return false;
++	std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
++	return data.find("amarullz") != std::string::npos;
++}
++
+ static int Run_Update_Binary(const char *path, int* wipe_cache, zip_type ztype) {
+ 	int ret_val, pipe_fd[2], status, zip_verify;
+ 	int aroma_running = 0;
+@@ -198,6 +208,12 @@ static int Run_Update_Binary(const char *path, int* wipe_cache, zip_type ztype)
+ 	for (size_t i = 0; i < args.size(); i++)
+ 		chr_args[i] = args[i].c_str();
+ 
++	// A DRM display is not the fbdev's while the recovery holds the master: lend it to AROMA
++	// before it starts (it stops the recovery soon after), and take it back when it has ended.
++	bool aroma = ztype == UPDATE_BINARY_ZIP_TYPE && Is_Aroma_Updater(chr_args[0]);
++	if (aroma)
++		gui_release_display(true);
++
+ 	pid_t pid = fork();
+ 	if (pid == 0) {
+ 		close(pipe_fd[0]);
+@@ -261,6 +277,8 @@ static int Run_Update_Binary(const char *path, int* wipe_cache, zip_type ztype)
+ 	fclose(child_data);
+ 
+ 	int waitrc = TWFunc::Wait_For_Child(pid, &status, "Updater");
++	if (aroma)
++		gui_release_display(false);
+ 
+   	// Should never happen, but in case of crash or other unexpected condition
+   	if (aroma_running == 1) {
+-- 
+2.34.1
+

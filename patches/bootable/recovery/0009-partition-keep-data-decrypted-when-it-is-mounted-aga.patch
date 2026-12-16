@@ -1,7 +1,7 @@
 From d4bb08bcfd3aa7baf83570c83d7fa91244b08a89 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:27:57 +0900
-Subject: [PATCH 09/46] partition: keep /data decrypted when it is mounted
+Subject: [PATCH 09/49] partition: keep /data decrypted when it is mounted
  again
 
 The encryption keys are lost when /data is unmounted. The vold of

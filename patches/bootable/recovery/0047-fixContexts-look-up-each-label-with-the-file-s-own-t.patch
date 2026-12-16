@@ -1,0 +1,111 @@
+From cd7c48b64cdb8dfe0198d6b2204a74478284adf7 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:30:36 +0900
+Subject: [PATCH 47/49] fixContexts: look up each label with the file's own
+ type
+
+restorecon() passed selabel_lookup() the st_mode of a struct stat that
+nothing filled in: the callers declared it and never called lstat(). The
+lookup read stack garbage as the file type, so a file_contexts entry that
+names a type ("-d", "--") would be matched or missed at random. lstat()
+the entry in restorecon() and drop the unused parameter. Also free the
+old context when the lookup fails.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fixContexts.cpp | 21 +++++++++++++--------
+ fixContexts.hpp |  2 +-
+ 2 files changed, 14 insertions(+), 9 deletions(-)
+
+diff --git a/fixContexts.cpp b/fixContexts.cpp
+index 7e650c2..3977680 100644
+--- a/fixContexts.cpp
++++ b/fixContexts.cpp
+@@ -37,15 +37,22 @@ struct selinux_opt selinux_options[] = {
+ 	{ SELABEL_OPT_PATH, "/file_contexts" }
+ };
+ 
+-int fixContexts::restorecon(string entry, struct stat *sb) {
++int fixContexts::restorecon(string entry) {
+ 	char *oldcontext, *newcontext;
++	struct stat sb;
+ 
++	// file_contexts entries can name the file type ("-d", "--"): look up with the real one.
++	if (lstat(entry.c_str(), &sb) < 0) {
++		LOGINFO("Couldn't stat %s: %s\n", entry.c_str(), strerror(errno));
++		return -1;
++	}
+ 	if (lgetfilecon(entry.c_str(), &oldcontext) < 0) {
+ 		LOGINFO("Couldn't get selinux context for %s\n", entry.c_str());
+ 		return -1;
+ 	}
+-	if (selabel_lookup(sehandle, &newcontext, entry.c_str(), sb->st_mode) < 0) {
++	if (selabel_lookup(sehandle, &newcontext, entry.c_str(), sb.st_mode) < 0) {
+ 		LOGINFO("Couldn't lookup selinux context for %s\n", entry.c_str());
++		freecon(oldcontext);
+ 		return -1;
+ 	}
+ 	if (strcmp(oldcontext, newcontext) != 0) {
+@@ -62,7 +69,6 @@ int fixContexts::restorecon(string entry, struct stat *sb) {
+ int fixContexts::fixContextsRecursively(string name, int level) {
+ 	DIR *d;
+ 	struct dirent *de;
+-	struct stat sb;
+ 	string path;
+ 
+ 	if (!(d = opendir(name.c_str())))
+@@ -75,12 +81,12 @@ int fixContexts::fixContextsRecursively(string name, int level) {
+ 			if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+ 				continue;
+ 			path = name + "/" + de->d_name;
+-			restorecon(path, &sb);
++			restorecon(path);
+ 			fixContextsRecursively(path, level + 1);
+ 		}
+ 		else {
+ 			path = name + "/" + de->d_name;
+-			restorecon(path, &sb);
++			restorecon(path);
+ 		}
+ 	} while ((de = readdir(d)));
+ 	closedir(d);
+@@ -90,7 +96,6 @@ int fixContexts::fixContextsRecursively(string name, int level) {
+ int fixContexts::fixDataMediaContexts(string Mount_Point) {
+ 	DIR *d;
+ 	struct dirent *de;
+-	struct stat sb;
+ 
+ 	LOGINFO("Fixing media contexts on '%s'\n", Mount_Point.c_str());
+ 
+@@ -128,13 +133,13 @@ int fixContexts::fixDataMediaContexts(string Mount_Point) {
+ 			if (is_numeric) {
+ 				dir = Mount_Point + "/media/";
+ 				dir += de->d_name;
+-				restorecon(dir, &sb);
++				restorecon(dir);
+ 				fixContextsRecursively(dir, 0);
+ 			}
+ 		} while ((de = readdir(d)));
+ 		closedir(d);
+ 	} else if (TWFunc::Path_Exists(Mount_Point + "/media")) {
+-		restorecon(Mount_Point + "/media", &sb);
++		restorecon(Mount_Point + "/media");
+ 		fixContextsRecursively(Mount_Point + "/media", 0);
+ 	} else {
+ 		LOGINFO("fixDataMediaContexts: %s/media does not exist!\n", Mount_Point.c_str());
+diff --git a/fixContexts.hpp b/fixContexts.hpp
+index e5e05de..53d2ad8 100644
+--- a/fixContexts.hpp
++++ b/fixContexts.hpp
+@@ -28,7 +28,7 @@ class fixContexts {
+ 		static int fixDataMediaContexts(string Mount_Point);
+ 
+ 	private:
+-		static int restorecon(string entry, struct stat *sb);
++		static int restorecon(string entry);
+ 		static int fixContextsRecursively(string path, int level);
+ };
+ 
+-- 
+2.34.1
+
