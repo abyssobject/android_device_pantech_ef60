@@ -23,15 +23,16 @@ $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(call bootimage-to-kernel,$(INSTALL
 
 # The build system can only do gzip (too large for the partition), lz4 (larger) and lzma. The kernel
 # needs 14 s to unpack lzma, and shows nothing until it is done: the display driver waits for it.
-# zstd of external/zstd (host module "zstd"): level 19 with a 32 MiB window and long distance
-# matching. The kernel allocates the window with vmalloc() and frees it after unpacking (32 MB of the
-# 240 MB vmalloc area). The checksum is on by default.
+# zstd of external/zstd (host module "zstd"): level 22 (--ultra) with a 32 MiB window (--long=25, it
+# also caps the window of level 22) and long distance matching. The kernel allocates the window with
+# vmalloc() and frees it after unpacking (32 MB of the 240 MB vmalloc area); the level does not
+# change the unpacking time. The checksum is on by default.
 EF60_ZSTD := $(HOST_OUT_EXECUTABLES)/zstd
 EF60_RECOVERY_RAMDISK := $(PRODUCT_OUT)/ramdisk-recovery.zst
 EF60_CPIOSTRIP := device/pantech/ef60/tools/cpiostrip.py
 $(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD) $(EF60_CPIOSTRIP)
 	prebuilts/build-tools/path/linux-x86/python3 $(EF60_CPIOSTRIP) $(LLVM_STRIP) $< $@.cpio
-	$(EF60_ZSTD) -q -f -19 --long=25 --single-thread $@.cpio -o $@
+	$(EF60_ZSTD) -q -f --ultra -22 --long=25 --single-thread $@.cpio -o $@
 	rm -f $@.cpio
 	$(call assert-max-image-size,$@,$(EF60_RAMDISK_MAX_SIZE))
 

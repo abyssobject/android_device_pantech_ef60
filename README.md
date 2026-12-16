@@ -52,7 +52,7 @@ The Pantech boot loader (LK) wants a boot image header v0 with a QCDT device tre
 (`tools/mkqcdtboot.py`), page size 2048, kernel at 0x8000, ramdisk at 0x02000000, tags at
 0x01e00000. It loads the ramdisk at 0x02000000 whatever the header says, and the frame buffer with
 the boot logo starts at 0x03200000: the compressed ramdisk must not exceed 18 MiB
-(`EF60_RAMDISK_MAX_SIZE`, checked by `mkbootimg.mk`). The ramdisk is compressed with zstd level 19,
+(`EF60_RAMDISK_MAX_SIZE`, checked by `mkbootimg.mk`). The ramdisk is compressed with zstd level 22 (--ultra),
 32 MiB window, long distance matching (`zstd` of external/zstd). The recovery partition is 32 MiB.
 
 ## Patches
