@@ -103,6 +103,7 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0042 | MTP events from one thread (a large adb push to /sdcard piled up event threads, the MTP server aborted and took adb down) |
 | bootable/recovery | 0043 | the output of a twrp command done in the GUI loop (xset, changepage, reloadtheme, dumpstrings) is closed at once: the checksum page waited for `twrp xset` until the action ended |
 | bootable/recovery | 0044 | the 10 Korean strings ko_KR.xml lacked (menu groups, Partitions Management, style names, KB) |
+| bootable/recovery | 0045 | the title of the Other page uses its translated string |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |
