@@ -12,7 +12,7 @@ display driver.
 | OrangeFox manifest | https://gitlab.com/OrangeFox/Manifest.git | `fox_16.0` | 57c0eb5f (2026-11-28) |
 | AOSP base | android.googlesource.com | `android-16.0.0_r1` | (manifest) |
 | OrangeFox recovery | https://gitlab.com/OrangeFox/bootable/Recovery | `fox_16.0` | 39d5a53 (2026-12-11) |
-| OrangeFox vendor | https://gitlab.com/OrangeFox/vendor/recovery | `main` | 1998cfca (2026-11-12) |
+| OrangeFox vendor | https://gitlab.com/OrangeFox/vendor/recovery | `main` | 1998cfca (2026-11-12), plus `patches/vendor/recovery` |
 | OrangeFox system/vold | https://gitlab.com/OrangeFox/system/vold | `fox_16.0` | 2e185f26 |
 | OrangeFox system/core | https://gitlab.com/OrangeFox/system/core | `fox_16.0` | 566bd814 |
 | Kernel (prebuilt) | https://github.com/abyssobject/android_kernel_pantech_ef60 | `Lunaris-AOSP-3.14/7.x` | cdf26558 (same source as 1d71d34b0, `prebuilt/VERSION`) |
@@ -109,6 +109,14 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0048 | the GUI's input devices are opened close-on-exec: updaters, scripts and the terminal no longer inherit them |
 | bootable/recovery | 0049 | an AROMA updater (AromaFM, AROMA installers) gets the display: recovery drops DRM master and stops committing while it runs, takes master back and sets the pipeline up again after it; the DRM fd is close-on-exec. Before, AROMA drew to the fbdev emulation the stopped recovery kept off the screen: AromaFM was a black screen |
 | bootable/recovery | 0050 | the keys and touches made in the program that had the display are not acted on by the GUI afterwards (AROMA stops recovery, which then read them all: an odd number of power key presses in AROMA turned the screen off and locked it); the screen timeout does not run meanwhile |
+| bootable/recovery | 0051 | `Fox_Property_Set` sets the value without the quotes of a shell command line and uses resetprop by fork/exec for a read-only property that has a value: ro.build.fingerprint, version.release/incremental of the ROM were not set or set with quotes |
+| bootable/recovery | 0052 | GUI values put into a theme shell command (`cmd`, `terminalcommand`, `ftls`, `cmdf`) are quoted for the place they are put in, an inserted value is not searched again for `%name%`: the file manager failed on or hit the wrong file for names with `'`, `"`, `$`, `` ` ``, `\`, `%`; batch commands are built with `%%name%%`, no 1024 byte buffer |
+| bootable/recovery | 0053 | orscmd (`twrp`): a command over 1023 bytes is refused with a message instead of overflowing the buffer |
+| bootable/recovery | 0054 | file names quoted for the shell in the sparse image flash, pigz -l and openaes; a failed simg2img is reported as a failed flash |
+| bootable/recovery | 0055 | the console lines of a file manager action and of the post-restore encryption warning end with a newline (the next message was appended to them) |
+| bootable/recovery | 0056 | theme: inputs and underlines that start at `col1_x_caption` end inside the screen (`input_caption_w`, `input_caption_backup_w`): the end of a long name while renaming and of SHA-256/SHA-512 on the checksum page could not be seen |
+| bootable/recovery | 0057 | a file name without a dot has no extension (`TWFunc::File_Extension`): a text file named `zz` opened the "Unpack archive" page, files named `zip` or `img` the install or flash page, with the icon of that type |
+| vendor/recovery | 0001 | foxstart.sh `get_ROM`: the incremental and release versions are read again for each ROM property file (`ttmp3` typo, a stale value from the previous file) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |

@@ -145,6 +145,9 @@ OF_DISABLE_MIUI_SPECIFIC_FEATURES := 1
 OF_DONT_PATCH_ON_FRESH_INSTALLATION := 1
 OF_DONT_PATCH_ENCRYPTED_DEVICE := 1
 OF_QUICK_BACKUP_LIST := /boot;/data;
+# Sold in Korea only (IM-A900S/K/L): UTC+9 as on the (UTC +9) Tokyo, Seoul item of the time zone
+# list, instead of the CET default (the clock was 8 hours behind until a zone was chosen)
+OF_DEFAULT_TIMEZONE := JST-9;JSTDT
 
 # SELinux stays enforcing: sepolicy/private/recovery.te lists what the recovery needs. The neverallow
 # rules of the platform say that the recovery never writes to /data, which is its purpose; they are

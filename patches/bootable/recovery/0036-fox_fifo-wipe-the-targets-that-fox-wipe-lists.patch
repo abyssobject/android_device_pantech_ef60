@@ -1,7 +1,7 @@
 From f40e080dcefc0c7d416bd11fc43e8250bd393da6 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:51:05 +0900
-Subject: [PATCH 36/56] fox_fifo: wipe the targets that fox wipe lists
+Subject: [PATCH 36/57] fox_fifo: wipe the targets that fox wipe lists
 
 "fox wipe" lists "Cache /cache", "Dalvik / ART Cache DALVIK" and
 "Internal Storage INTERNAL", and its help shows "fox wipe cache dalvik".

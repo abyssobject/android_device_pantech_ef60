@@ -1,7 +1,7 @@
 From d2b40f0c79998ee01bca1ba857483b5c3b07d2a7 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 23:30:36 +0900
-Subject: [PATCH 49/56] minuitwrp, twinstall: lend the DRM display to AROMA
+Subject: [PATCH 49/57] minuitwrp, twinstall: lend the DRM display to AROMA
  while it runs
 
 AromaFM (Fox Addons) and the AROMA installers draw on /dev/graphics/fb0
