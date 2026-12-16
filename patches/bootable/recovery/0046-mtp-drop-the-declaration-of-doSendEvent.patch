@@ -1,0 +1,28 @@
+From c0c192b5bcd82f25c7820b6b4b687d2a0564726f Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:29:51 +0900
+Subject: [PATCH 46/46] mtp: drop the declaration of doSendEvent
+
+0042 sends the events from the event thread; doSendEvent has no
+definition any more.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mtp/ffs/MtpFfsHandle.h | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/mtp/ffs/MtpFfsHandle.h b/mtp/ffs/MtpFfsHandle.h
+index d8721e6..a11ddf5 100644
+--- a/mtp/ffs/MtpFfsHandle.h
++++ b/mtp/ffs/MtpFfsHandle.h
+@@ -51,7 +51,6 @@ protected:
+ 	int doAsync(void* data, size_t len, bool read, bool zero_packet);
+ 	int handleEvent();
+ 	void cancelTransaction();
+-	void doSendEvent(mtp_event me);
+ 	bool openEndpoints(bool ptp);
+ 
+ 	static int getPacketSize(int ffs_fd);
+-- 
+2.34.1
+
