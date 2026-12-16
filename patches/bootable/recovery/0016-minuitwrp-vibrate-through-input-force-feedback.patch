@@ -1,7 +1,7 @@
 From 61c4ace0937f03a22d8987237efc9b06e36bd586 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:24:24 +0900
-Subject: [PATCH 16/41] minuitwrp: vibrate through input force feedback
+Subject: [PATCH 16/42] minuitwrp: vibrate through input force feedback
 
 The vibrator of a mainline kernel is an input device (FF_RUMBLE), there is
 neither timed_output nor leds/vibrator: vibrate() wrote to files that do not

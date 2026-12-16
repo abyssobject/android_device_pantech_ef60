@@ -1,7 +1,7 @@
 From 87464daeb912c6b24bce5a7dcc33a503d0b868b8 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:54:27 +0900
-Subject: [PATCH 37/41] openrecoveryscript: sideload as the GUI does
+Subject: [PATCH 37/42] openrecoveryscript: sideload as the GUI does
 
 The ORS sideload (also "fox sideload") still followed the old
 apply_from_adb() flow: it called TWinstall_zip() on /sideload/package.zip

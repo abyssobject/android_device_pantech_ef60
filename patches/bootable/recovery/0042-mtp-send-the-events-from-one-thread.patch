@@ -1,0 +1,194 @@
+From 77956c4c9296638fefd2aeb9b7a80989a6ddf994 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:38:02 +0900
+Subject: [PATCH 42/42] mtp: send the events from one thread
+
+sendEvent() started a detached thread for each event, each blocked in a
+write to the interrupt endpoint until the host read it. A file that grows
+in the storage sends ObjectInfoChanged on each write it gets: an adb push
+of a 1.1 GB ROM to /sdcard piled up threads until none could be created
+("pthread_create failed: couldn't allocate 1052672-bytes mapped space"),
+the MTP server aborted, the recovery disabled MTP, the USB configuration
+was set to none and adbd restarted: the push broke with "Broken pipe".
+
+Queue the events for one thread that owns a duplicate of the endpoint,
+started and stopped with the session. An event that is still waiting
+with the same code, transaction and parameter is not queued again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mtp/ffs/MtpFfsHandle.cpp | 104 +++++++++++++++++++++++++++++++++------
+ mtp/ffs/MtpFfsHandle.h   |   7 +++
+ 2 files changed, 95 insertions(+), 16 deletions(-)
+
+diff --git a/mtp/ffs/MtpFfsHandle.cpp b/mtp/ffs/MtpFfsHandle.cpp
+index a46cf1f..28e69cc 100644
+--- a/mtp/ffs/MtpFfsHandle.cpp
++++ b/mtp/ffs/MtpFfsHandle.cpp
+@@ -20,6 +20,8 @@
+ #include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <condition_variable>
++#include <deque>
+ #include <memory>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -76,7 +78,65 @@ MtpFfsHandle::MtpFfsHandle(int controlFd) {
+ 	mBatchCancel = android::base::GetBoolProperty("sys.usb.mtp.batchcancel", false);
+ }
+ 
+-MtpFfsHandle::~MtpFfsHandle() {}
++// Events waiting for the interrupt endpoint and the thread that writes them. The thread owns a
++// duplicate of the endpoint and keeps this state alive, so it ends on its own after stop.
++struct MtpEventQueue {
++	std::mutex lock;
++	std::condition_variable cv;
++	std::deque<std::vector<char>> events;
++	bool stop = false;
++	int fd = -1;
++};
++
++static void mtp_event_worker(std::shared_ptr<MtpEventQueue> q) {
++	for (;;) {
++		std::vector<char> ev;
++		{
++			std::unique_lock<std::mutex> l(q->lock);
++			q->cv.wait(l, [&q] { return q->stop || !q->events.empty(); });
++			if (q->stop)
++				break;
++			ev.swap(q->events.front());
++			q->events.pop_front();
++		}
++		int ret = ::write(q->fd, ev.data(), ev.size());
++		if (ret < 0 || static_cast<size_t>(ret) != ev.size())
++			MTPE("Mtp error sending event thread!\n");
++	}
++	::close(q->fd);
++}
++
++MtpFfsHandle::~MtpFfsHandle() {
++	stopEvents();
++}
++
++void MtpFfsHandle::startEvents() {
++	int fd = dup(mIntr);
++	if (fd < 0) {
++		MTPE("cannot dup intr ep: %s\n", strerror(errno));
++		return;
++	}
++	auto q = std::make_shared<MtpEventQueue>();
++	q->fd = fd;
++	std::thread(mtp_event_worker, q).detach();
++	std::lock_guard<std::mutex> l(mEventsLock);
++	mEvents = q;
++}
++
++void MtpFfsHandle::stopEvents() {
++	std::shared_ptr<MtpEventQueue> q;
++	{
++		std::lock_guard<std::mutex> l(mEventsLock);
++		q.swap(mEvents);
++	}
++	if (!q)
++		return;
++	{
++		std::lock_guard<std::mutex> l(q->lock);
++		q->stop = true;
++	}
++	q->cv.notify_one();
++}
+ 
+ void MtpFfsHandle::closeEndpoints() {
+ 	mIntr.reset();
+@@ -269,6 +329,8 @@ int MtpFfsHandle::handleControlRequest(const struct usb_ctrlrequest *setup) {
+ int MtpFfsHandle::start(bool ptp) {
+ 	if (!openEndpoints(ptp))
+ 		return -1;
++	stopEvents();
++	startEvents();
+ 
+ 	for (unsigned i = 0; i < NUM_IO_BUFS; i++) {
+ 		mIobuf[i].bufs.resize(MAX_FILE_CHUNK_SIZE);
+@@ -297,6 +359,7 @@ int MtpFfsHandle::start(bool ptp) {
+ }
+ 
+ void MtpFfsHandle::close() {
++	stopEvents();
+ 	io_destroy(mCtx);
+ 	closeEndpoints();
+ 	closeConfig();
+@@ -664,21 +727,30 @@ int MtpFfsHandle::sendFile(mtp_file_range mfr) {
+ }
+ 
+ int MtpFfsHandle::sendEvent(mtp_event me) {
+-	// Mimic the behavior of f_mtp by sending the event async.
+-	// Events aren't critical to the connection, so we don't need to check the return value.
+-	char *temp = new char[me.length];
+-	memcpy(temp, me.data, me.length);
+-	me.data = temp;
+-	std::thread t([this, me]() { return this->doSendEvent(me); });
+-	t.detach();
++	// Mimic the behavior of f_mtp by sending the event async. Events aren't critical to the
++	// connection, so we don't need to check the return value.
++	// One thread writes them in order: a thread for each event piled up while the host did not
++	// read the interrupt endpoint (a growing file sends ObjectInfoChanged on each write), until no
++	// thread could be created and the MTP server aborted. An event that is still waiting with the
++	// same code and parameters is not queued again: the host would get the same information twice.
++	std::shared_ptr<MtpEventQueue> q;
++	{
++		std::lock_guard<std::mutex> l(mEventsLock);
++		q = mEvents;
++	}
++	if (!q)
++		return 0;
++	const char* data = reinterpret_cast<const char*>(me.data);
++	std::vector<char> ev(data, data + me.length);
++	{
++		std::lock_guard<std::mutex> l(q->lock);
++		for (const auto& e : q->events) {
++			if (e == ev)
++				return 0;
++		}
++		q->events.push_back(std::move(ev));
++	}
++	q->cv.notify_one();
+ 	return 0;
+ }
+ 
+-void MtpFfsHandle::doSendEvent(mtp_event me) {
+-	unsigned length = me.length;
+-	int ret = ::write(mIntr, me.data, length);
+-	if (static_cast<unsigned>(ret) != length)
+-		MTPE("Mtp error sending event thread!\n");
+-	delete[] reinterpret_cast<char*>(me.data);
+-}
+-
+diff --git a/mtp/ffs/MtpFfsHandle.h b/mtp/ffs/MtpFfsHandle.h
+index 8c3725e..d8721e6 100644
+--- a/mtp/ffs/MtpFfsHandle.h
++++ b/mtp/ffs/MtpFfsHandle.h
+@@ -20,6 +20,7 @@
+ #include <android-base/properties.h>
+ #include <android-base/unique_fd.h>
+ #include <linux/aio_abi.h>
++#include <memory>
+ #include <mutex>
+ #include <sys/poll.h>
+ #include <time.h>
+@@ -65,6 +66,12 @@ protected:
+ 	android::base::unique_fd mBulkOut;
+ 	android::base::unique_fd mIntr;
+ 
++	// MTP events go out one at a time from one thread (see sendEvent())
++	std::mutex mEventsLock;
++	std::shared_ptr<struct MtpEventQueue> mEvents;
++	void startEvents();
++	void stopEvents();
++
+ 	aio_context_t mCtx;
+ 
+ 	android::base::unique_fd mEventFd;
+-- 
+2.34.1
+

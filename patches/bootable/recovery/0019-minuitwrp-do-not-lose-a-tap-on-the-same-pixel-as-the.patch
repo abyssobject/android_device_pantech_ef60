@@ -1,7 +1,7 @@
 From 8ef184af41f45cf3c36e0895abcfc935adced4c1 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:25:04 +0900
-Subject: [PATCH 19/41] minuitwrp: do not lose a tap on the same pixel as the
+Subject: [PATCH 19/42] minuitwrp: do not lose a tap on the same pixel as the
  last one
 
 The input core filters ABS events that do not change the value. The second of
