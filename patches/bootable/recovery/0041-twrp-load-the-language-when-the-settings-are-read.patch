@@ -1,0 +1,36 @@
+From e469043e2154408781f1da4eb78bdf6b46f3ea7d Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:27:09 +0900
+Subject: [PATCH 41/41] twrp: load the language when the settings are read
+
+main() loads the language of the settings after process_recovery_mode().
+That function starts the system_readonly page, which runs the GUI until
+it is answered: the page, and the whole GUI when it is left another way
+(fox internal go, an ORS command), stayed in English although the
+settings had another language.
+
+Load it right after the settings file is read.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ twrp.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/twrp.cpp b/twrp.cpp
+index 1066b9b..fa033ea 100644
+--- a/twrp.cpp
++++ b/twrp.cpp
+@@ -270,6 +270,10 @@ static void process_recovery_mode(twrpAdbBuFifo* adb_bu_fifo, bool skip_decrypti
+ 	TWFunc::Update_Log_File();
+ #ifndef OF_ALLOW_EARLY_SETTINGS_LOAD
+ 	DataManager::ReadSettingsFile();
++	// The language is a setting: use it from here on. The pages started below (system_readonly)
++	// run the GUI until they are answered, main() loads the language only after them.
++	PageManager::LoadLanguage(DataManager::GetStrValue("tw_language"));
++	GUIConsole::Translate_Now();
+ #endif
+ 
+ 	// Run any outstanding OpenRecoveryScript
+-- 
+2.34.1
+
