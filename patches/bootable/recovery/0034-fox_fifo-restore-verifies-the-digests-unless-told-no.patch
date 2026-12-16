@@ -1,0 +1,36 @@
+From b0c8272c4273bedf2329e46fd1f173750ea08773 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:35:09 +0900
+Subject: [PATCH 34/34] fox_fifo: restore verifies the digests unless told not
+ to
+
+tw_skip_digest_check is 1 for "verify": the restore page binds it to
+"Enable Digest Verification" and Run_Restore() checks the digests when it
+is greater than 0. fox restore wrote 1 for --disable-digest-check and 0
+otherwise, so a plain "fox restore" restored without looking at the
+digests ("Skipping Digest check based on user setting.") and
+--disable-digest-check was the one that verified.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fox_fifo/fox_fifo.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/fox_fifo/fox_fifo.cpp b/fox_fifo/fox_fifo.cpp
+index 37d768a..593d6f2 100644
+--- a/fox_fifo/fox_fifo.cpp
++++ b/fox_fifo/fox_fifo.cpp
+@@ -441,7 +441,9 @@ int Fox_Fifo::Cmd_Restore(const Json::Value& args) {
+ 	}
+ 
+ 	PartitionManager.Mount_All_Storage();
+-	DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, skip_digest ? 1 : 0);
++	// tw_skip_digest_check says the opposite of its name: 1 is "verify" (the restore page binds
++	// it to "Enable Digest Verification", Run_Restore() verifies when it is > 0).
++	DataManager::SetValue(TW_SKIP_DIGEST_CHECK_VAR, skip_digest ? 0 : 1);
+ 
+ 	// Resolve the backup folder: absolute path used directly, otherwise resolved
+ 	// against the backups folder of each mounted storage (mirrors ORS restore).
+-- 
+2.34.1
+
