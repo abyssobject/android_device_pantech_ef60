@@ -1,7 +1,7 @@
 From 3b458378b26b9926c610f7a8fc85f2155a82fd23 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:24:54 +0900
-Subject: [PATCH 18/31] mtp: restore adb when the MTP server dies, wait for its
+Subject: [PATCH 18/32] mtp: restore adb when the MTP server dies, wait for its
  pid
 
 With FunctionFS the gadget is unbound when the MTP server goes away, and it

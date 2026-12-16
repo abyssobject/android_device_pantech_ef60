@@ -1,0 +1,40 @@
+From 33a5a2676364b3accb64e821dceda4c4211ece9d Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:27:27 +0900
+Subject: [PATCH 32/32] minuitwrp: drm: no plane commit while the screen is
+ blanked
+
+The screen timeout blanks the display with teardown_pipeline(): the
+connector and the plane lose the CRTC and the CRTC goes inactive. The GUI
+goes on drawing (clock, battery) and drm_flip() committed FB_ID to the
+plane with no CRTC every frame: the kernel refused each one with -EINVAL
+("Atomic commit failed ret=-22", 200 times in 8 minutes on ef60).
+
+Write the frame into the current buffer and stop there while blanked:
+drm_blank(false) builds the pipeline with current_buffer, so the screen
+comes back with the last frame drawn, and flips go on from there.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ minuitwrp/graphics_drm.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/minuitwrp/graphics_drm.cpp b/minuitwrp/graphics_drm.cpp
+index 1679daf..02cf52a 100644
+--- a/minuitwrp/graphics_drm.cpp
++++ b/minuitwrp/graphics_drm.cpp
+@@ -1240,6 +1240,11 @@ static GRSurface* drm_init(minui_backend* backend __unused) {
+ static GRSurface* drm_flip(minui_backend* backend __unused) {
+     memcpy(drm_surfaces[current_buffer]->base.data,
+             draw_buf->data, draw_buf->height * draw_buf->row_bytes);
++    // A blanked screen has no pipeline: teardown_pipeline() took the CRTC off the plane, and
++    // a commit of FB_ID alone is refused with -EINVAL on every frame the GUI draws in the dark.
++    // Keep the frame in this buffer instead: drm_blank(false) scans out current_buffer.
++    if (current_blank_state)
++      return draw_buf;
+     update_plane_fb();
+     current_buffer = 1 - current_buffer;
+     return draw_buf;
+-- 
+2.34.1
+
