@@ -1,0 +1,32 @@
+From b2285092be811d19a0d9f9997949077adbe4376f Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 11:22:51 +0900
+Subject: [PATCH 30/30] Do not install libadbd and libadbd_services in the
+ recovery
+
+adbd and minadbd link the adb code statically (libadbd_binary_dependencies,
+libminadbd_services): nothing in the recovery loads the shared libadbd.so
+and libadbd_services.so (no DT_NEEDED, no dlopen), which take 1.7 MB of
+the ramdisk.
+---
+ Android.mk | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/Android.mk b/Android.mk
+index 37c0fc1..83a5550 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -578,9 +578,7 @@ TWRP_REQUIRED_MODULES += \
+     android.hardware.health@2.1.xml \
+     android.hardware.health@2.0-service \
+     android.hardware.health@2.0-impl.recovery \
+-    android.hardware.health@2.0-service.rc \
+-    libadbd.recovery \
+-    libadbd_services.recovery
++    android.hardware.health@2.0-service.rc
+ 
+ ifneq ($(TW_EXCLUDE_TZDATA), true)
+ TWRP_REQUIRED_MODULES += \
+-- 
+2.34.1
+
