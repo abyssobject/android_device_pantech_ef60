@@ -46,6 +46,21 @@ m recoveryimage
 
 The result is `out/target/product/ef60/recovery.img` and the OrangeFox installer zip next to it.
 
+### Independent rebuild (checked 2026-12-17)
+
+These steps were run from a fresh clone of this branch (f585c87) into a new source directory:
+`tools/sync.sh` fetched all 415 projects of the pinned manifest at depth 1, `tools/build.sh`
+applied the 73 patches (63 recovery, 7 vold, 1 core, 1 f2fs-tools, 1 vendor/recovery) and built
+the image (ramdisk 18709566 bytes). Every project tree is identical to the sources of the release
+build, the ramdisk has the same 3988 files, and the image booted on the phone (data decrypted, no
+`E:` in the log). The files that differ only carry the build path, the build date, the ELF build
+id, and the commit id of the patched `bootable/recovery` in the version string ("dev" in
+`fox.cfg`), which git am gives a new committer date.
+
+Two faults of the tree were found this way and fixed: the second `repo init` of `tools/sync.sh`
+dropped `--depth=1`, so every project was fetched with its whole history; `tools/sync.sh` and
+`tools/build.sh` were not executable.
+
 ## Image format
 
 The Pantech boot loader (LK) wants a boot image header v0 with a QCDT device tree block
