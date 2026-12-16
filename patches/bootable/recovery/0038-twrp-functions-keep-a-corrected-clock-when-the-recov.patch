@@ -1,0 +1,40 @@
+From 28b9134d748543c2526d472208ac79eda2b01eb4 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:57:37 +0900
+Subject: [PATCH 38/38] twrp-functions: keep a corrected clock when the
+ recovery restarts
+
+Every start of the recovery sets the clock to the build date
+(Reset_Clock) and the RTC fixup that follows only runs on the first start
+(crash_counter == 0). A restart of the recovery service therefore put the
+clock back to the build date for good: on ef60, after a restart the time
+was 35 minutes behind, the age of the build.
+
+The build date is a floor for a clock that still counts from the RTC
+epoch: set it only when the clock is earlier than the build date.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ twrp-functions.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index ac9fa4c..54fe2e6 100755
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -4647,6 +4647,12 @@ void TWFunc::Reset_Clock(void)
+    string fox_build_date_utc = TWFunc::File_Property_Get (Fox_Cfg, "ro.build.date.utc_fox");
+    if (!fox_build_date_utc.empty())
+       {
++        // The build date is only a floor for a clock that still counts from the RTC. When the
++        // recovery service restarts (crash_counter > 0), Fixup_Time_On_Boot() is skipped, so
++        // the clock it corrected must be kept: resetting it here put it back to the build date.
++        time_t build_date = (time_t) strtoll(fox_build_date_utc.c_str(), NULL, 10);
++        if (build_date > 0 && time(NULL) >= build_date)
++           return;
+         TWFunc::Exec_With_Output("date -s \"@" + fox_build_date_utc + "\" > /dev/null");
+       }
+ #endif
+-- 
+2.34.1
+
