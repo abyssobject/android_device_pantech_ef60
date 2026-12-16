@@ -1,0 +1,4 @@
+# "charger -r" (init.recovery.hlthchrg.rc) runs the health loop in its own process, as the health
+# service does (hal_health.te gives hal_health_server the same): the loop arms a
+# CLOCK_BOOTTIME_ALARM timerfd for the periodic battery update, which needs wake_alarm.
+allow charger self:global_capability2_class_set wake_alarm;
