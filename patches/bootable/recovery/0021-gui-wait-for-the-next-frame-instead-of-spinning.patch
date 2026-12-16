@@ -1,7 +1,7 @@
 From 3214b8ba2d3c917c6b39ac233c7bae7d54d08101 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:25:22 +0900
-Subject: [PATCH 21/28] gui: wait for the next frame instead of spinning
+Subject: [PATCH 21/29] gui: wait for the next frame instead of spinning
 
 Between two frames loopTimer() asked for input without a timeout until the time
 was over: a CPU core was busy for as long as anything on the screen changed

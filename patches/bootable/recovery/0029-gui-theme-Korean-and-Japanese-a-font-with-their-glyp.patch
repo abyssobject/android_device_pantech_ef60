@@ -1,0 +1,101 @@
+From cd4e137bb0888a59a4b2ff6cb4171fa3191b33e2 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 11:19:14 +0900
+Subject: [PATCH 29/29] gui: theme: Korean and Japanese: a font with their
+ glyphs
+
+None of the theme fonts (common/fonts) has Hangul, kana or CJK
+ideographs, and the font loader has no fallback: with Korean or Japanese
+chosen every translated string is drawn as empty boxes. Override the
+fonts with wqy-microhei (Hangul, kana and ideographs) as zh_CN and zh_TW
+do. The font is installed with TW_EXTRA_LANGUAGES.
+---
+ gui/theme/common/languages/ja_JP.xml | 30 ++++++++++++++++++++++++++++
+ gui/theme/common/languages/ko_KR.xml | 30 ++++++++++++++++++++++++++++
+ 2 files changed, 60 insertions(+)
+
+diff --git a/gui/theme/common/languages/ja_JP.xml b/gui/theme/common/languages/ja_JP.xml
+index 9ee3248..a97f743 100644
+--- a/gui/theme/common/languages/ja_JP.xml
++++ b/gui/theme/common/languages/ja_JP.xml
+@@ -4,6 +4,36 @@
+ 
+ 	<resources>
+ 		<!-- Font overrides - only change these if your language requires special characters -->
++		<!-- None of the theme fonts has the glyphs of this language: wqy-microhei (CJK, of
++		     TW_EXTRA_LANGUAGES) has them, as for Chinese -->
++		<resource name="status" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="bigfont" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="body1" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="body2" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="subhead" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="title" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="mainbutton" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="button" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="menu" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="input_fail" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="splash" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_l" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_m" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_s" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_b" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-bold" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-num" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-small" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-longpress" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary-title" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="caption" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary-navbar" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="clock" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="info" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="fixed" type="fontoverride" filename="wqy-microhei.ttf" scale="100" />
++		<resource name="orangefont" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
+ 
+ 		<!-- Partition display names -->
+ 		<string name="system">システム</string>
+diff --git a/gui/theme/common/languages/ko_KR.xml b/gui/theme/common/languages/ko_KR.xml
+index 0c71316..84f60c8 100644
+--- a/gui/theme/common/languages/ko_KR.xml
++++ b/gui/theme/common/languages/ko_KR.xml
+@@ -4,6 +4,36 @@
+ 
+ 	<resources>
+ 		<!-- Font overrides - only change these if your language requires special characters -->
++		<!-- None of the theme fonts has the glyphs of this language: wqy-microhei (CJK, of
++		     TW_EXTRA_LANGUAGES) has them, as for Chinese -->
++		<resource name="status" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="bigfont" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="body1" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="body2" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="subhead" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="title" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="mainbutton" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="button" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="menu" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="input_fail" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="splash" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_l" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_m" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_s" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="font_b" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-bold" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-num" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-small" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="keylabel-longpress" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary-title" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="caption" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="Secondary-navbar" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="clock" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="info" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
++		<resource name="fixed" type="fontoverride" filename="wqy-microhei.ttf" scale="100" />
++		<resource name="orangefont" type="fontoverride" filename="wqy-microhei.ttf" scale="100"/>
+ 
+ 		<!-- Partition display names -->
+ 		<string name="system">시스템</string>
+-- 
+2.34.1
+
