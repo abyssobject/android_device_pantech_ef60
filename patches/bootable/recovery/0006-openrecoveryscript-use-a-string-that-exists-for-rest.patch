@@ -1,7 +1,7 @@
 From 49dcab04be8a988a39ba9201fe432645d2a91715 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:25:32 +0900
-Subject: [PATCH 06/54] openrecoveryscript: use a string that exists for
+Subject: [PATCH 06/56] openrecoveryscript: use a string that exists for
  restore
 
 There is no "restore" string in the language files (only the page

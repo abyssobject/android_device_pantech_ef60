@@ -1,7 +1,7 @@
 From e5a560dd4536f089949f5e9f23e70940232d952c Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:26:26 +0900
-Subject: [PATCH 23/54] gui: ignore the touchscreen while the screen is off
+Subject: [PATCH 23/56] gui: ignore the touchscreen while the screen is off
 
 The touchscreen of the ef60 keeps working when the display is off. Without
 FOX_NO_BLANK_DT2W, InputHandler::processInput() passed those touches to the

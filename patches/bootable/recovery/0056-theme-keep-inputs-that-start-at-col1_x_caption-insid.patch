@@ -1,0 +1,495 @@
+From b6ff8fb4fe487512670dd8ee28844712240a37bb Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:22:26 +0900
+Subject: [PATCH 56/56] theme: keep inputs that start at col1_x_caption inside
+ the screen
+
+Inputs and their underlines placed at x=col1_x_caption (216) used
+w=input_w (984), which ends at 1200 on a 1080 wide screen. GUIInput
+scrolls text only until its end reaches the input's right edge, so the
+last ~120 px of a value were never visible: the end of a long file
+name while renaming (including the cursor) and the last characters of
+SHA-256/SHA-512 on the checksum page could not be read.
+
+Add input_caption_w (816, right edge at col1_x_neg like the other
+inputs) and input_caption_backup_w (737, right edge 953 like
+input_backup_w, clear of the ab_btn1_x button) and use them for every
+placement that starts at col1_x_caption. Place the MD5 value at the
+same x as its tap area and the other checksum values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/theme/portrait_hdpi/pages/backup.xml      |  6 ++--
+ gui/theme/portrait_hdpi/pages/files.xml       | 20 ++++++-------
+ gui/theme/portrait_hdpi/pages/fox.xml         | 12 ++++----
+ gui/theme/portrait_hdpi/pages/mount.xml       |  2 +-
+ gui/theme/portrait_hdpi/pages/pass.xml        |  8 ++---
+ gui/theme/portrait_hdpi/pages/restore.xml     | 12 ++++----
+ gui/theme/portrait_hdpi/pages/settings.xml    |  6 ++--
+ .../pages/templates/templates.xml             | 30 +++++++++----------
+ gui/theme/portrait_hdpi/resources/vars.xml    |  3 ++
+ 9 files changed, 51 insertions(+), 48 deletions(-)
+
+diff --git a/gui/theme/portrait_hdpi/pages/backup.xml b/gui/theme/portrait_hdpi/pages/backup.xml
+index a9d3d2d..473d5fc 100644
+--- a/gui/theme/portrait_hdpi/pages/backup.xml
++++ b/gui/theme/portrait_hdpi/pages/backup.xml
+@@ -466,7 +466,7 @@
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="tw_password_not_match" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+@@ -518,7 +518,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_backup_encrypt_display2%</text>
+ 				<data name="tw_backup_password2" mask="*" maskvariable="tw_backup_encrypt_display2"/>
+ 				<restrict minlen="1" maxlen="32" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_"/>
+@@ -526,7 +526,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 			
+ 			<template name="gestures_key"/>
+diff --git a/gui/theme/portrait_hdpi/pages/files.xml b/gui/theme/portrait_hdpi/pages/files.xml
+index c4ec09d..654ed82 100644
+--- a/gui/theme/portrait_hdpi/pages/files.xml
++++ b/gui/theme/portrait_hdpi/pages/files.xml
+@@ -1161,7 +1161,7 @@
+ 			
+ 			<button style="menu_btn">
+ 				<condition var1="ft_inf_md5" var2="{@tap_to_generate}"/>
+-				<placement x="%col1_x_caption%" y="%row2_1a_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row2_1a_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">ft_inf_md5={@calc_checksum}</action>
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+@@ -1170,7 +1170,7 @@
+ 			</button>
+ 			<button style="menu_btn">
+ 				<condition var1="ft_inf_sha1" var2="{@tap_to_generate}"/>
+-				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha1={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+@@ -1179,7 +1179,7 @@
+ 			</button>
+ 			<button style="menu_btn">
+ 				<condition var1="ft_inf_sha2" var2="{@tap_to_generate}"/>
+-				<placement x="%col1_x_caption%" y="%row4_1a_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row4_1a_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha2={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+@@ -1188,7 +1188,7 @@
+ 			</button>
+ 			<button style="menu_btn">
+ 				<condition var1="ft_inf_sha5" var2="{@tap_to_generate}"/>
+-				<placement x="%col1_x_caption%" y="%row5_1a_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row5_1a_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha5={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+@@ -1411,7 +1411,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_filemanager_rename%</text>
+ 				<data name="tw_filemanager_rename"/>
+ 				<restrict minlen="1" maxlen="64" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-_.{}[]() "/>
+@@ -1423,7 +1423,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<template name="gestures_key"/>
+@@ -1463,7 +1463,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_filemanager_rename%</text>
+ 				<data name="tw_filemanager_rename"/>
+ 				<restrict minlen="1" maxlen="64" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-_.{}[]() "/>
+@@ -1475,7 +1475,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<template name="gestures_key"/>
+@@ -1692,7 +1692,7 @@
+ 			</text>
+ 			
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_filemanager_rename%</text>
+ 				<data name="tw_filemanager_rename"/>
+ 				<restrict minlen="3" maxlen="4" allow="01234567"/>
+@@ -1703,7 +1703,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<listbox style="group_list">
+diff --git a/gui/theme/portrait_hdpi/pages/fox.xml b/gui/theme/portrait_hdpi/pages/fox.xml
+index 611b615..504182c 100644
+--- a/gui/theme/portrait_hdpi/pages/fox.xml
++++ b/gui/theme/portrait_hdpi/pages/fox.xml
+@@ -428,7 +428,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%dbg_b%</text>
+ 				<data name="dbg_b"/>
+ 				<restrict minlen="0" maxlen="512"/>
+@@ -437,7 +437,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<template name="gestures_key"/>
+@@ -467,7 +467,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%dbg%</text>
+ 				<data name="dbg"/>
+ 				<restrict minlen="1" maxlen="32" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_="/>
+@@ -475,7 +475,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<template name="gestures_key"/>
+@@ -505,7 +505,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%scaling_dbg%</text>
+ 				<data name="scaling_dbg"/>
+ 				<restrict minlen="1" maxlen="6" allow="1234567890."/>
+@@ -513,7 +513,7 @@
+ 			</input>
+ 
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<template name="gestures_key"/>
+diff --git a/gui/theme/portrait_hdpi/pages/mount.xml b/gui/theme/portrait_hdpi/pages/mount.xml
+index f4250b6..d6bea56 100644
+--- a/gui/theme/portrait_hdpi/pages/mount.xml
++++ b/gui/theme/portrait_hdpi/pages/mount.xml
+@@ -340,7 +340,7 @@
+ 
+ 			<button style="menu_btn">
+ 				<condition var1="of_decrypt_from_menu" var2="2"/>
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">tw_page_done=1</action>
+ 				<action function="page">decrypt_redirect</action>
+ 			</button>
+diff --git a/gui/theme/portrait_hdpi/pages/pass.xml b/gui/theme/portrait_hdpi/pages/pass.xml
+index e73554e..6c87639 100644
+--- a/gui/theme/portrait_hdpi/pages/pass.xml
++++ b/gui/theme/portrait_hdpi/pages/pass.xml
+@@ -270,7 +270,7 @@
+ 			<template name="page_new_pass"/>
+ 			
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%pass_new_1_mask%</text>
+ 				<data name="pass_new_1" mask="*" maskvariable="pass_new_1_mask"/>
+ 				<restrict minlen="0" maxlen="64" />
+@@ -286,7 +286,7 @@
+ 			<template name="page_new_pass_2"/>
+ 			
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%pass_new_2_mask%</text>
+ 				<data name="pass_new_2" mask="*" maskvariable="pass_new_2_mask"/>
+ 				<restrict minlen="0" maxlen="64"/>
+@@ -303,7 +303,7 @@
+ 			<template name="page_new_pass"/>
+ 			
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%pass_new_1_mask%</text>
+ 				<data name="pass_new_1" mask="*" maskvariable="pass_new_1_mask"/>
+ 				<restrict minlen="0" maxlen="64" />
+@@ -319,7 +319,7 @@
+ 			<template name="page_new_pass_2"/>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%pass_new_2_mask%</text>
+ 				<data name="pass_new_2" mask="*" maskvariable="pass_new_2_mask"/>
+ 				<restrict minlen="0" maxlen="64"/>
+diff --git a/gui/theme/portrait_hdpi/pages/restore.xml b/gui/theme/portrait_hdpi/pages/restore.xml
+index 835b6ec..d8ccfb5 100644
+--- a/gui/theme/portrait_hdpi/pages/restore.xml
++++ b/gui/theme/portrait_hdpi/pages/restore.xml
+@@ -313,7 +313,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row4_2_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row4_2_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_restore_display%</text>
+ 				<data name="tw_restore_password" mask="*" maskvariable="tw_restore_display"/>
+ 				<restrict minlen="1" maxlen="32" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_"/>
+@@ -322,12 +322,12 @@
+ 
+ 			<fill color="%accent%">
+ 				<condition var1="tw_password_fail" op="!=" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row4_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row4_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="tw_password_fail" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row4_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row4_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+@@ -512,7 +512,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%tw_backup_rename%</text>
+ 				<data name="tw_backup_rename"/>
+ 				<restrict minlen="1" maxlen="64" allow="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-_.{}[]() "/>
+@@ -527,12 +527,12 @@
+ 
+ 			<fill color="%accent%">
+ 				<condition var1="tw_fileexists" var2="0"/>
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="tw_fileexists" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row2_3a_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+diff --git a/gui/theme/portrait_hdpi/pages/settings.xml b/gui/theme/portrait_hdpi/pages/settings.xml
+index b7d58dc..a37ad30 100644
+--- a/gui/theme/portrait_hdpi/pages/settings.xml
++++ b/gui/theme/portrait_hdpi/pages/settings.xml
+@@ -856,7 +856,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row1_2_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%zone_temp%</text>
+ 				<data name="zone_temp"/>
+ 				<restrict minlen="1" maxlen="2" allow="1234567890" />
+@@ -867,12 +867,12 @@
+ 
+ 			<fill color="%accent%">
+ 				<condition var1="zone_error" op="!=" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="zone_error" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row1_3_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+diff --git a/gui/theme/portrait_hdpi/pages/templates/templates.xml b/gui/theme/portrait_hdpi/pages/templates/templates.xml
+index 0e20d2a..b75a920 100644
+--- a/gui/theme/portrait_hdpi/pages/templates/templates.xml
++++ b/gui/theme/portrait_hdpi/pages/templates/templates.xml
+@@ -157,7 +157,7 @@
+ 			</text>
+ 			
+ 			<fill color="%accent%">
+-				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 			
+ 			<action>
+@@ -212,12 +212,12 @@
+ 			
+ 			<fill color="%accent%">
+ 				<condition var1="pass_notm" var2="0"/>
+-				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="pass_notm" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+@@ -328,7 +328,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<text>%pass_enter_mask%</text>
+ 				<data name="pass_enter" mask="*" maskvariable="pass_enter_mask"/>
+ 				<restrict minlen="0" maxlen="64" />
+@@ -337,12 +337,12 @@
+ 
+ 			<fill color="%accent%">
+ 				<condition var1="pass_not_match" var2="0"/>
+-				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="pass_not_match" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2_y%" w="%input_caption_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+@@ -837,7 +837,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_backup_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_caption_backup_w%" h="%input_height%"/>
+ 				<text>%tw_crypto_display%</text>
+ 				<data name="tw_crypto_password" mask="*" maskvariable="tw_crypto_display"/>
+ 				<restrict minlen="1" maxlen="254"/>
+@@ -846,7 +846,7 @@
+ 
+ 			<input>
+ 				<condition var1="of_show_pass" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_backup_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_1a_y%" w="%input_caption_backup_w%" h="%input_height%"/>
+ 				<text>%tw_crypto_password%</text>
+ 				<data name="tw_crypto_password"/>
+ 				<cursor color="%transparent%" hasfocus="0" width="0"/>
+@@ -862,12 +862,12 @@
+ 
+ 			<fill color="%accent%">
+ 				<condition var1="tw_password_fail" op="!=" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_backup_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_caption_backup_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<fill color="%text_fail%">
+ 				<condition var1="tw_password_fail" var2="1"/>
+-				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_backup_w%" h="%input_line_height%" placement="1"/>
++				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_caption_backup_w%" h="%input_line_height%" placement="1"/>
+ 			</fill>
+ 
+ 			<text style="text_input_fail">
+@@ -890,7 +890,7 @@
+ 
+ 			<button style="menu_btn">
+ 				<condition var1="of_decrypt_from_menu" var2="2"/>
+-				<placement x="%col1_x_caption%" y="%row4_1_y%" w="%input_w%" h="%mb_h_hide%"/>
++				<placement x="%col1_x_caption%" y="%row4_1_y%" w="%input_caption_w%" h="%mb_h_hide%"/>
+ 				<action function="set">tw_page_done=1</action>
+ 				<action function="page">decrypt_redirect</action>
+ 			</button>
+@@ -948,7 +948,7 @@
+ 			</text>
+ 
+ 			<text style="text_body1">
+-				<placement x="%gl_text_x%" y="%row2_2a_y%"/>
++				<placement x="%col1_x_caption%" y="%row2_2a_y%"/>
+ 				<text>%ft_inf_md5%</text>
+ 			</text>
+ 
+@@ -958,7 +958,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row3_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<cursor color="%transparent%" hasfocus="0" width="0"/>
+ 				<data name="ft_inf_sha1"/>
+ 				<restrict disable="1"/>
+@@ -971,7 +971,7 @@
+ 			</text>
+ 
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row4_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row4_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<cursor color="%transparent%" hasfocus="0" width="0"/>
+ 				<data name="ft_inf_sha2"/>
+ 				<restrict disable="1"/>
+@@ -984,7 +984,7 @@
+ 			</text>
+ 			
+ 			<input>
+-				<placement x="%col1_x_caption%" y="%row5_2a_y%" w="%input_w%" h="%input_height%"/>
++				<placement x="%col1_x_caption%" y="%row5_2a_y%" w="%input_caption_w%" h="%input_height%"/>
+ 				<cursor color="%transparent%" hasfocus="0" width="0"/>
+ 				<data name="ft_inf_sha5"/>
+ 				<restrict disable="1"/>
+diff --git a/gui/theme/portrait_hdpi/resources/vars.xml b/gui/theme/portrait_hdpi/resources/vars.xml
+index 8678f38..1628a56 100644
+--- a/gui/theme/portrait_hdpi/resources/vars.xml
++++ b/gui/theme/portrait_hdpi/resources/vars.xml
+@@ -231,6 +231,9 @@
+ 		<variable name="col1_x_caption" value="216"/>
+ 		<variable name="input_w" value="984"/>
+ 		<variable name="input_backup_w" value="905"/>
++		<!-- col1_x_caption + width: right edge at col1_x_neg, or before ab_btn1_x like input_backup_w -->
++		<variable name="input_caption_w" value="816"/>
++		<variable name="input_caption_backup_w" value="737"/>
+ 
+ 		<variable name="col_col_center_x" value="386"/>
+ 		<variable name="col_x_color3" value="724"/>
+-- 
+2.34.1
+

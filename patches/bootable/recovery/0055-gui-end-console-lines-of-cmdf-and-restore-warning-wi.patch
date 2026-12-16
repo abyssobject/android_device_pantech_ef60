@@ -1,0 +1,47 @@
+From 1b5df781f7e801c225fb82a228a2c9376fd9b83e Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:22:26 +0900
+Subject: [PATCH 55/56] gui: end console lines of cmdf and restore warning with
+ a newline
+
+gui_print() appends to the current console line until it sees '\n'.
+GUIAction::cmdf() printed "<action>: <file>" and the post-restore
+encryption warning printed its sentence without a line terminator, so
+the next message of the batch (or "I:Actual command ...") was glued to
+the same line in the console and in recovery.log.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/action.cpp       | 2 +-
+ partitionmanager.cpp | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/gui/action.cpp b/gui/action.cpp
+index eee8bcb..6d73a64 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -2914,7 +2914,7 @@ int GUIAction::cmdf(std::string arg, std::string file)
+   DataManager::SetValue("of_batch_item", file);
+   std::string buff = gui_parse_shell(arg);
+ 
+-  gui_print("%s: %s", DataManager::GetStrValue("tw_fm_text1").c_str(), file.c_str());
++  gui_print("%s: %s\n", DataManager::GetStrValue("tw_fm_text1").c_str(), file.c_str());
+ 
+   string cmdpath, command;
+ 
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index e180399..1d83b62 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -1630,7 +1630,7 @@ int TWPartitionManager::Run_Restore(const string& Restore_Name) {
+ 	gui_msg(Msg(msg::kHighlight, "restore_completed=[RESTORE COMPLETED IN {1} SECONDS]")((int)difftime(rStop,rStart)));
+ 	TWPartition* Decrypt_Data = Find_Partition_By_Path("/data");
+ 	if (Decrypt_Data && Decrypt_Data->Is_Encrypted)
+-		gui_print_color("warning", "It is recommended to reboot Android once after first boot.");
++		gui_print_color("warning", "It is recommended to reboot Android once after first boot.\n");
+ 	DataManager::SetValue("tw_file_progress", "");
+ 
+ 	return true;
+-- 
+2.34.1
+
