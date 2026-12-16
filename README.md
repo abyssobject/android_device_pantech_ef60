@@ -57,9 +57,39 @@ the boot logo starts at 0x03200000: the compressed ramdisk must not exceed 18 Mi
 
 ## Patches
 
-See the commit message of each patch for the reason.
+See the commit message of each patch for the reason. Most come from the ef60 TWRP 14.1 tree
+(android_device_pantech_ef60-twrp-linux7) and were applied again on the OrangeFox code; 0026–0028
+of bootable/recovery are new for OrangeFox.
 
-<!-- table filled in after the hardware tests -->
+| Project | Patch | What |
+|---|---|---|
+| bootable/recovery | 0001 | Format Data keeps the file system (EXT4/F2FS), F2FS format fixed |
+| bootable/recovery | 0002 | libtar: read the stored fscrypt policy with its own version |
+| bootable/recovery | 0003 | no full disk encryption path in Decrypt_Data (FBE device) |
+| bootable/recovery | 0004 | clock from an offset file in seconds (`TW_RTC_OFFSET_FILE`) |
+| bootable/recovery | 0005 | abx: 64 bit values on 32 bit devices |
+| bootable/recovery | 0006 | openrecoveryscript: a string that exists for restore |
+| bootable/recovery | 0007 | drop the restorecon digests in a factory reset |
+| bootable/recovery | 0008 | libtar: extended headers with binary data |
+| bootable/recovery | 0009 | keep /data decrypted when it is mounted again |
+| bootable/recovery | 0010 | do not lose the log of the recovery |
+| bootable/recovery | 0011–0013 | names and digests of subpartitions, restore digest check |
+| bootable/recovery | 0014 | purge the encryption keys in Format Data |
+| bootable/recovery | 0015 | no fixed delay in Set_Crypto_Type |
+| bootable/recovery | 0016 | vibrate through input force feedback (pm8941 vibrator) |
+| bootable/recovery | 0017 | keep the command FIFO between the start page and the main page |
+| bootable/recovery | 0018 | MTP: adb back when the MTP server dies |
+| bootable/recovery | 0019 | do not lose a tap on the same pixel |
+| bootable/recovery | 0020–0021 | console redraw and frame wait without spinning |
+| bootable/recovery | 0022 | do not lose a twrp command that follows another |
+| bootable/recovery | 0023 | ignore the touch screen while the screen is off |
+| bootable/recovery | 0024–0025 | MTP free space and storage after an operation |
+| bootable/recovery | 0026 | DRM: one plane, no zpos on upstream DRM (mdp5), fbdev if the first commit fails |
+| bootable/recovery | 0027 | hold and repeat: no read of an event that was not received |
+| bootable/recovery | 0028 | fox FIFO: finish a command in the GUI loop, foxin set up before foxout closes |
+| system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
+| system/core | 0001 | init: reboot to recovery without a misc partition |
+| external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |
 
 ## Install
 
