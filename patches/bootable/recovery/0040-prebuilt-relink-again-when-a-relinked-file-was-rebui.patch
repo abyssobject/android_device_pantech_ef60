@@ -1,7 +1,7 @@
 From a96cccf3f5c8309505bd24746cdfc1194e19fd4e Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 13:23:47 +0900
-Subject: [PATCH 40/43] prebuilt: relink again when a relinked file was rebuilt
+Subject: [PATCH 40/44] prebuilt: relink again when a relinked file was rebuilt
 
 relink_libraries, relink_binaries and relink_vendor_hw_binaries copy the
 recovery's libraries and binaries into the ramdisk in their

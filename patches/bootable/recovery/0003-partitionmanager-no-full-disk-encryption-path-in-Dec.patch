@@ -1,7 +1,7 @@
 From f8682658ec98cf7f46e3e94fcfb0447956da258f Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:23:30 +0900
-Subject: [PATCH 03/43] partitionmanager: no full disk encryption path in
+Subject: [PATCH 03/44] partitionmanager: no full disk encryption path in
  Decrypt_Device
 
 system/vold has no full disk encryption code any more (removed in Android

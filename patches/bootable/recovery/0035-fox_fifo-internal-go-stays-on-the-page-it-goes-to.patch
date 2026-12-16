@@ -1,7 +1,7 @@
 From 11ef3a91e3d75781a1e3b89a30c3ebd91d4c8d6f Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:38:10 +0900
-Subject: [PATCH 35/43] fox_fifo: internal go stays on the page it goes to
+Subject: [PATCH 35/44] fox_fifo: internal go stays on the page it goes to
 
 A fox command runs on singleaction_page, and the dispatcher sets
 tw_action2 to "page <the page it came from>" so that the GUI goes back

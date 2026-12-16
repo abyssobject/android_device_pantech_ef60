@@ -1,7 +1,7 @@
 From cdcaa50ca7d3b4dc4f22b3563add60ec210f152c Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 11:23:19 +0900
-Subject: [PATCH 31/43] gui: theme: wqy-microhei: subset for an 18 MiB ramdisk
+Subject: [PATCH 31/44] gui: theme: wqy-microhei: subset for an 18 MiB ramdisk
 
 The ef60 boot loader loads the ramdisk below the frame buffer: it may not
 be larger than 18 MiB, and the CJK font of the extra languages takes 1.7

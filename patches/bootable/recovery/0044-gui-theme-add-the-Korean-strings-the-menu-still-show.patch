@@ -1,0 +1,39 @@
+From 934afbd83ba7b9df9d82df66b4418a7fa1bea406 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:11:45 +0900
+Subject: [PATCH 44/44] gui: theme: add the Korean strings the menu still
+ showed in English
+
+ko_KR.xml lacked 10 strings of en.xml (the Main/Additions groups and
+Partitions Management of the menu, the static/dynamic partition groups,
+Remove FRP, the style names and the KB unit): with Korean selected the
+menu fell back to English for them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/theme/common/languages/ko_KR.xml | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/gui/theme/common/languages/ko_KR.xml b/gui/theme/common/languages/ko_KR.xml
+index 84f60c8..3e9f648 100644
+--- a/gui/theme/common/languages/ko_KR.xml
++++ b/gui/theme/common/languages/ko_KR.xml
+@@ -1282,5 +1282,15 @@
+ 		<string name="enable_hw_control_2">하드웨어</string>
+ 		<string name="enable_hw_control_3">볼륨 및 전원 버튼을 사용하여 인터페이스를 탐색할 수 있습니다.</string>
+ 		<string name="enable_hw_control_4">제스처가 비활성화됩니다. 계속하시겠습니까?</string>
++		<string name="remove_factory_reset_protection">FRP 제거</string>
++		<string name="kbyte"> KB</string>
++		<string name="theme_fox_style">브랜드 스타일</string>
++		<string name="theme_custom_style">클래식 테마</string>
++		<string name="brand_theme_no_accents">브랜드 스타일에는 강조 색상을 쓸 수 없습니다</string>
++		<string name="listbox_group_main">기본</string>
++		<string name="listbox_group_static_part">정적 파티션</string>
++		<string name="listbox_group_dynamic_part">동적 파티션</string>
++		<string name="listbox_group_additions">추가 기능</string>
++		<string name="partitions_management">파티션 관리</string>
+ 	</resources>
+ </language>
+-- 
+2.34.1
+
