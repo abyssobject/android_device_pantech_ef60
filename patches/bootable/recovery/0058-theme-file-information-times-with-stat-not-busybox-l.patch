@@ -1,0 +1,50 @@
+From 2b57f6e81f00507c9e940945476ba3f5f82b9311 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:42:07 +0900
+Subject: [PATCH 58/58] theme: file information times with stat, not busybox ls
+ -e
+
+The Information page of the file manager read the access, modify and
+change times with "ls -lseu/-lset/-lsec | awk '{print $7..$11}'". -e
+(full date) is a busybox ls option; fox_16.0 builds with toybox
+(TW_USE_TOOLBOX unless TW_FORCE_USE_BUSYBOX), whose ls refuses it
+("ls: Unknown option 'eu'"), so the three values were always empty.
+
+Read them with "stat -c %x/%y/%z", which toybox and busybox print the
+same way, without the fractions of a second. The change time is placed
+at col1_x like the other values (it was 12 px to the right).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/theme/portrait_hdpi/pages/files.xml | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/gui/theme/portrait_hdpi/pages/files.xml b/gui/theme/portrait_hdpi/pages/files.xml
+index 654ed82..6ee39c9 100644
+--- a/gui/theme/portrait_hdpi/pages/files.xml
++++ b/gui/theme/portrait_hdpi/pages/files.xml
+@@ -1008,9 +1008,9 @@
+ 					twrp xset ft_inf_size=$(du -h '%tw_filename1%' | cut -f1);
+ 					
+ 					twrp xset ft_inf_rights=$(ls -ls '%tw_filename1%' | awk '{print $2}')
+-					twrp xset ft_inf_acc=$(ls -lseu '%tw_filename1%' | awk '{print $7,$8,$9,$10,$11}')
+-					twrp xset ft_inf_mod=$(ls -lset '%tw_filename1%' | awk '{print $7,$8,$9,$10,$11}')
+-					twrp xset ft_inf_ch=$(ls -lsec '%tw_filename1%' | awk '{print $7,$8,$9,$10,$11}')
++					twrp xset ft_inf_acc="$(stat -c %%x '%tw_filename1%' | sed 's/\.[0-9]*//')"
++					twrp xset ft_inf_mod="$(stat -c %%y '%tw_filename1%' | sed 's/\.[0-9]*//')"
++					twrp xset ft_inf_ch="$(stat -c %%z '%tw_filename1%' | sed 's/\.[0-9]*//')"
+ 					</action>
+ 					<action function="page">fm_file_info</action>
+ 				</listitem>
+@@ -1298,7 +1298,7 @@
+ 			</text>
+ 
+ 			<text style="text_body1">
+-				<placement x="%gl_text_x%" y="%row7_2a_y%"/>
++				<placement x="%col1_x%" y="%row7_2a_y%"/>
+ 				<text>%ft_inf_ch%</text>
+ 			</text>
+ 
+-- 
+2.34.1
+

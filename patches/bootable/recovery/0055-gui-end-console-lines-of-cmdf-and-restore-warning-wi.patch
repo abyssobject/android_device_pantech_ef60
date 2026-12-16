@@ -1,7 +1,7 @@
 From 1b5df781f7e801c225fb82a228a2c9376fd9b83e Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 01:22:26 +0900
-Subject: [PATCH 55/57] gui: end console lines of cmdf and restore warning with
+Subject: [PATCH 55/58] gui: end console lines of cmdf and restore warning with
  a newline
 
 gui_print() appends to the current console line until it sees '\n'.

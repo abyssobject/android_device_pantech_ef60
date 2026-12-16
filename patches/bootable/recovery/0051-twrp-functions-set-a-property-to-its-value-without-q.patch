@@ -1,7 +1,7 @@
 From 937ba1193c6e88a80af35495805ce86101ea221d Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 00:40:52 +0900
-Subject: [PATCH 51/57] twrp-functions: set a property to its value, without
+Subject: [PATCH 51/58] twrp-functions: set a property to its value, without
  quotes or a shell
 
 UseSystemFingerprint put the fingerprint between double quotes before it

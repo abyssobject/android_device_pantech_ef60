@@ -116,6 +116,7 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0055 | the console lines of a file manager action and of the post-restore encryption warning end with a newline (the next message was appended to them) |
 | bootable/recovery | 0056 | theme: inputs and underlines that start at `col1_x_caption` end inside the screen (`input_caption_w`, `input_caption_backup_w`): the end of a long name while renaming and of SHA-256/SHA-512 on the checksum page could not be seen |
 | bootable/recovery | 0057 | a file name without a dot has no extension (`TWFunc::File_Extension`): a text file named `zz` opened the "Unpack archive" page, files named `zip` or `img` the install or flash page, with the icon of that type |
+| bootable/recovery | 0058 | theme: the access, modify and change times of the file Information page are read with `stat -c`; the busybox `ls -e` it used is refused by the toybox of fox_16.0 and the values were empty |
 | vendor/recovery | 0001 | foxstart.sh `get_ROM`: the incremental and release versions are read again for each ROM property file (`ttmp3` typo, a stale value from the previous file) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |

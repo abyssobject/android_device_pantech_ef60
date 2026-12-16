@@ -1,7 +1,7 @@
 From 058baf6d4d7f04309fa1c70ef999db9a50ea4a91 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 01:29:22 +0900
-Subject: [PATCH 57/57] gui: a file name without a dot has no extension
+Subject: [PATCH 57/58] gui: a file name without a dot has no extension
 
 The file selector and the fileextension action took the extension as
 name.substr(name.find_last_of(".") + 1). For a name without a dot,

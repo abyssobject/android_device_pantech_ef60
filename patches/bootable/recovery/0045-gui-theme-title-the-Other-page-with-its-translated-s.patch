@@ -1,7 +1,7 @@
 From 5bbfa28614aae0e05d75b5dcc89098682b4ed637 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 14:14:17 +0900
-Subject: [PATCH 45/57] gui: theme: title the Other page with its translated
+Subject: [PATCH 45/58] gui: theme: title the Other page with its translated
  string
 
 The menu item that opens the page reads {@cust_oth}, the page title was

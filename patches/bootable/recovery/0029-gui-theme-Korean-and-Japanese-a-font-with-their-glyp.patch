@@ -1,7 +1,7 @@
 From cd4e137bb0888a59a4b2ff6cb4171fa3191b33e2 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 11:19:14 +0900
-Subject: [PATCH 29/57] gui: theme: Korean and Japanese: a font with their
+Subject: [PATCH 29/58] gui: theme: Korean and Japanese: a font with their
  glyphs
 
 None of the theme fonts (common/fonts) has Hangul, kana or CJK

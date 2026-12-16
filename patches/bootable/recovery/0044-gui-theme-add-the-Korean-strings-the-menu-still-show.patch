@@ -1,7 +1,7 @@
 From 934afbd83ba7b9df9d82df66b4418a7fa1bea406 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 14:11:45 +0900
-Subject: [PATCH 44/57] gui: theme: add the Korean strings the menu still
+Subject: [PATCH 44/58] gui: theme: add the Korean strings the menu still
  showed in English
 
 ko_KR.xml lacked 10 strings of en.xml (the Main/Additions groups and
