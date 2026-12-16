@@ -30,8 +30,10 @@ $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(call bootimage-to-kernel,$(INSTALL
 EF60_ZSTD := $(HOST_OUT_EXECUTABLES)/zstd
 EF60_RECOVERY_RAMDISK := $(PRODUCT_OUT)/ramdisk-recovery.zst
 EF60_CPIOSTRIP := device/pantech/ef60/tools/cpiostrip.py
-$(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD) $(EF60_CPIOSTRIP)
+EF60_CHECK_NEEDED := device/pantech/ef60/tools/check-needed.py
+$(EF60_RECOVERY_RAMDISK): $(recovery_uncompressed_ramdisk) $(EF60_ZSTD) $(EF60_CPIOSTRIP) $(EF60_CHECK_NEEDED)
 	prebuilts/build-tools/path/linux-x86/python3 $(EF60_CPIOSTRIP) $(LLVM_STRIP) $< $@.cpio
+	prebuilts/build-tools/path/linux-x86/python3 $(EF60_CHECK_NEEDED) $@.cpio || { rm -f $@.cpio; exit 1; }
 	$(EF60_ZSTD) -q -f --ultra -22 --long=25 --single-thread $@.cpio -o $@
 	rm -f $@.cpio
 	$(call assert-max-image-size,$@,$(EF60_RAMDISK_MAX_SIZE))

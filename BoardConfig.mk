@@ -111,6 +111,13 @@ TW_EXCLUDE_LPDUMP := true
 TW_EXCLUDE_LPTOOLS := true
 # nothing in the recovery links or loads libxml2 (0.8 MB)
 TW_EXCLUDE_LIBXML2 := true
+# Libraries that libtar needs (TW_INCLUDE_CRYPTO_FBE) and the list of OrangeFox
+# (bootable/recovery/prebuilt/Android.mk) does not name: without them recovery does not start.
+# mkbootimg.mk checks that every library the ramdisk needs is in it (tools/check-needed.py).
+TW_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES += \
+    $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.boot-V1-ndk.so \
+    $(TARGET_OUT_SHARED_LIBRARIES)/libboot_control_client.so \
+    $(TARGET_OUT_SHARED_LIBRARIES)/libsysutils.so
 # File based encryption (Adiantum, policy v1) with keystore2
 TW_INCLUDE_CRYPTO := true
 TW_INCLUDE_CRYPTO_FBE := true
