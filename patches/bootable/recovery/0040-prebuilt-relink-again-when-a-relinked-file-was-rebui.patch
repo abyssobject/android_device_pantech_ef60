@@ -1,0 +1,63 @@
+From a96cccf3f5c8309505bd24746cdfc1194e19fd4e Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:23:47 +0900
+Subject: [PATCH 40/40] prebuilt: relink again when a relinked file was rebuilt
+
+relink_libraries, relink_binaries and relink_vendor_hw_binaries copy the
+recovery's libraries and binaries into the ramdisk in their
+LOCAL_POST_INSTALL_CMD. A phony package is only reinstalled when its
+timestamp is out of date, and it depended on nothing: after an
+incremental build the ramdisk kept the old copy of a rebuilt library.
+Seen with libminuitwrp.so: the fix for plane commits on a blanked
+screen was compiled into system/lib, but recovery/root/system/lib kept
+the copy of the previous build, and the screen still logged a failed
+commit every second while it was off.
+
+Make each package depend on the files it copies (those not already in
+the recovery root, and only those that exist for this device).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ prebuilt/Android.mk | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/prebuilt/Android.mk b/prebuilt/Android.mk
+index 762fdcf..0a4afbb 100644
+--- a/prebuilt/Android.mk
++++ b/prebuilt/Android.mk
+@@ -446,8 +446,16 @@ ifneq ($(TW_EXCLUDE_BASH), true)
+     RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/libncurses.so
+ endif
+ 
++# The relink packages copy their files in LOCAL_POST_INSTALL_CMD, which runs only when the
++# package's timestamp is out of date. Make it depend on the files it copies, or an incremental
++# build keeps the old copy of a library or binary that was rebuilt in the recovery ramdisk.
++# Files already in the recovery root are copied onto themselves and are left out. $(wildcard):
++# a file that is not built for this device has no rule; on a first build relink runs anyway.
++relink_deps = $(wildcard $(filter-out $(TARGET_RECOVERY_ROOT_OUT)/%,$(1)))
++
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := relink_libraries
++LOCAL_ADDITIONAL_DEPENDENCIES := $(call relink_deps,$(RECOVERY_LIBRARY_SOURCE_FILES))
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_MODULE_CLASS := EXECUTABLES
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
+@@ -469,6 +477,7 @@ include $(BUILD_PHONY_PACKAGE)
+ 
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := relink_binaries
++LOCAL_ADDITIONAL_DEPENDENCIES := $(call relink_deps,$(RECOVERY_BINARY_SOURCE_FILES))
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_MODULE_CLASS := EXECUTABLES
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
+@@ -479,6 +488,7 @@ include $(BUILD_PHONY_PACKAGE)
+ 
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := relink_vendor_hw_binaries
++LOCAL_ADDITIONAL_DEPENDENCIES := $(call relink_deps,$(RECOVERY_VENDOR_HW_BINARY_FILES))
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_MODULE_CLASS := EXECUTABLES
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
+-- 
+2.34.1
+
