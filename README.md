@@ -120,6 +120,13 @@ the Adreno firmware (`qcom/a330_pm4.fw`). The recovery draws through KMS only an
 firmware; the request fails with ENOENT first and the Android policy does not define this newer
 kernel permission.
 
+## Boot device link
+
+`recovery/root/init.recovery.ef60.rc` links `/dev/block/bootdevice` to
+`/dev/block/platform/${ro.boot.boot_devices}`. OrangeFox (`foxstart.sh`) mounts the system from
+`/dev/block/bootdevice/by-name/system` to identify the ROM; a Qualcomm init makes that link from
+`androidboot.bootdevice`, which the mainline kernel command line of ef60 does not have.
+
 ## Install
 
 The build writes `OrangeFox-R12.0_linux7-Unofficial-ef60.img` and `.zip` to
@@ -138,3 +145,22 @@ fixed window).
 
 Lunaris does not write the recovery partition back: `install-recovery.sh` is on the system
 partition but no init service runs it, and `persist.vendor.recovery_update` is false.
+
+The OrangeFox ZIP is signed with the AOSP test key. The recovery trusts three keys
+(`PRODUCT_EXTRA_RECOVERY_KEYS`: the ef60 release key, LineageOS, the test key), so ZIP signature
+verification accepts the OrangeFox ZIP and the Lunaris ROM ZIP.
+
+## Tested on the device (2026-12-16)
+
+RAM boot first, then the recovery partition written by the OrangeFox ZIP (read back, SHA-256 equal
+to the image). Display, touch, keys, brightness and screen timeout (no failed commit while blanked),
+battery and temperature, ADB, MTP (with a 1.1 GB adb push at the same time), sideload, ZIP install
+with and without signature verification (unsigned ZIP refused), Lunaris ROM update from the
+recovery (data, accounts, apps and Google apps kept, Android boots), wipe cache (F2FS kept),
+backup and restore with digests (a damaged backup is refused), file manager (copy, rename,
+permissions, delete, checksums), terminal, log copy, Korean UI, clock, reboot to system, recovery
+and bootloader. Format data, factory reset, file system change (EXT4/F2FS), repair and resize ran
+on loop images only, never on the real /data.
+
+Not tested: OTG (no OTG device), microSD, vibration strength (tests kept silent), unplugging the
+cable, use over many hours, scripts other than Latin, Hangul and CJK, Magisk and Fox addons.
