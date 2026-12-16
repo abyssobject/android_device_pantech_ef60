@@ -1,0 +1,40 @@
+From 2f0dd03c0aceb5b9e614f2a1842defe3a0f753ab Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:33:53 +0900
+Subject: [PATCH 33/33] partitionmanager: the file system of /data after
+ decryption is the one on it
+
+Decryption sets the file system of /data back to the fstab type and
+counts on Mount() to look at the partition again. With FBE /data is
+mounted already, Mount() returns early, and the fstab type stays: on ef60
+the fstab line of /data says ext4 for a partition that is ext4 or f2fs,
+so an f2fs /data was "ext4" after every boot. Partition tools offered
+resize (resize2fs) and repair ran e2fsck on f2fs, until a remount by hand
+ran blkid and showed f2fs.
+
+Run Check_FS_Type() after the reset. It does nothing where blkid is
+ignored, so the reset still does what it was there for.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partitionmanager.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 6af54ed..e180399 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -2209,6 +2209,10 @@ void TWPartitionManager::Post_Decrypt(const string& Block_Device) {
+ 
+ 		dat->Setup_File_System(false);
+ 		dat->Current_File_System = dat->Fstab_File_System;  // Needed if we're ignoring blkid because encrypted devices start out as emmc
++		// The fstab type is only a default: an f2fs /data has an ext4 line on devices that take
++		// either. Mount() below does not look again when /data is mounted already (FBE: it is),
++		// and an ext4 left here offers resize2fs and runs e2fsck on f2fs. blkid tells what is there.
++		dat->Check_FS_Type();
+ 
+ 		sleep(1); // Sleep for a bit so that the device will be ready
+ 
+-- 
+2.34.1
+
