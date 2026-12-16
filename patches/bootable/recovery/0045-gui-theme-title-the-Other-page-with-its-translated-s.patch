@@ -1,0 +1,30 @@
+From 5bbfa28614aae0e05d75b5dcc89098682b4ed637 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:14:17 +0900
+Subject: [PATCH 45/45] gui: theme: title the Other page with its translated
+ string
+
+The menu item that opens the page reads {@cust_oth}, the page title was
+the literal "Other" and stayed English in every language.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/theme/portrait_hdpi/pages/advanced.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gui/theme/portrait_hdpi/pages/advanced.xml b/gui/theme/portrait_hdpi/pages/advanced.xml
+index bfed685..d713585 100644
+--- a/gui/theme/portrait_hdpi/pages/advanced.xml
++++ b/gui/theme/portrait_hdpi/pages/advanced.xml
+@@ -680,7 +680,7 @@
+ 
+ 			<text style="text_ab_title">
+ 				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+-				<text>Other</text>
++				<text>{@cust_oth}</text>
+ 			</text>
+ 
+ 			<template name="gestures"/>
+-- 
+2.34.1
+
