@@ -97,6 +97,9 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0036 | `fox wipe`: `cache` is /cache, `dalvik` and `internal` as the wipe page |
 | bootable/recovery | 0037 | ORS / `fox sideload`: no second install of the closed FUSE package, MTP stopped and restored |
 | bootable/recovery | 0038 | a restart of the recovery service keeps the corrected clock (was put back to the build date) |
+| bootable/recovery | 0039 | `twrp xset` from a threaded action (file manager checksums hung on "Calculating..."), no lost fox request while an action thread ends |
+| bootable/recovery | 0040 | build: the relink packages depend on the files they copy (an incremental build kept old libraries in the ramdisk) |
+| bootable/recovery | 0041 | the language of the settings is loaded before the system_readonly page |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |

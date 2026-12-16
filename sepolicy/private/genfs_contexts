@@ -1,1 +1,4 @@
 genfscon sysfs /devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow u:object_r:ef60_sysfs_boot_led:s0
+# power supplies (charger -r, the health service of the recovery, reads them: type, status, capacity)
+genfscon sysfs /devices/platform/soc/f9927000.i2c/i2c-2/2-0036/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply u:object_r:sysfs_batteryinfo:s0
