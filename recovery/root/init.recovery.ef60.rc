@@ -1,3 +1,9 @@
+# OrangeFox (foxstart.sh) looks for the partitions in /dev/block/bootdevice/by-name, the link a
+# Qualcomm init makes from androidboot.bootdevice. The mainline kernel command line names the boot
+# device in androidboot.boot_devices (soc/f9824900.mmc) only.
+on init
+    symlink /dev/block/platform/${ro.boot.boot_devices} /dev/block/bootdevice
+
 # The kernel starts the home key boot rainbow (leds-lp5523); end it once recovery is up
 on boot
     # The kernel of the ROM panics when a task waits for the disk for 15 s. A recovery writes whole
