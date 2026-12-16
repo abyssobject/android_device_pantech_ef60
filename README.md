@@ -101,9 +101,23 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0040 | build: the relink packages depend on the files they copy (an incremental build kept old libraries in the ramdisk) |
 | bootable/recovery | 0041 | the language of the settings is loaded before the system_readonly page |
 | bootable/recovery | 0042 | MTP events from one thread (a large adb push to /sdcard piled up event threads, the MTP server aborted and took adb down) |
+| bootable/recovery | 0043 | the output of a twrp command done in the GUI loop (xset, changepage, reloadtheme, dumpstrings) is closed at once: the checksum page waited for `twrp xset` until the action ended |
+| bootable/recovery | 0044 | the 10 Korean strings ko_KR.xml lacked (menu groups, Partitions Management, style names, KB) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |
+
+## SELinux
+
+The recovery is enforcing. `sepolicy/private` adds what this device needs: `recovery.te` (the
+recovery domain), `file.te`, `genfs_contexts` (the battery and charger power supplies are
+`sysfs_batteryinfo`, read by `charger -r`) and `charger.te` (`charger -r` runs the health loop and
+arms a CLOCK_BOOTTIME_ALARM timer, as hal_health_server does).
+
+One denial stays and is harmless: `firmware_load` for the kernel when the msm DRM driver asks for
+the Adreno firmware (`qcom/a330_pm4.fw`). The recovery draws through KMS only and ships no GPU
+firmware; the request fails with ENOENT first and the Android policy does not define this newer
+kernel permission.
 
 ## Install
 
