@@ -1,0 +1,50 @@
+From f40e080dcefc0c7d416bd11fc43e8250bd393da6 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:51:05 +0900
+Subject: [PATCH 36/36] fox_fifo: wipe the targets that fox wipe lists
+
+"fox wipe" lists "Cache /cache", "Dalvik / ART Cache DALVIK" and
+"Internal Storage INTERNAL", and its help shows "fox wipe cache dalvik".
+Cmd_Wipe took "cache" for dalvik: "fox wipe cache" wiped the dalvik
+caches and left /cache as it was. "internal" became the path /internal
+and failed with "unknown partition".
+
+Wipe dalvik for DALVIK, the media of /data for INTERNAL (as the wipe page
+does), and let "cache" go to /cache like every other partition.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fox_fifo/fox_fifo.cpp | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/fox_fifo/fox_fifo.cpp b/fox_fifo/fox_fifo.cpp
+index 5188a1b..bb8539d 100644
+--- a/fox_fifo/fox_fifo.cpp
++++ b/fox_fifo/fox_fifo.cpp
+@@ -691,13 +691,22 @@ int Fox_Fifo::Cmd_Wipe(const Json::Value& args) {
+ 	for (const auto& raw : a) {
+ 		std::string lower = raw;
+ 		for (auto& c : lower) c = tolower(c);
+-		if (lower == "dalvik" || lower == "cache" || lower == "dalvik-cache") {
++		// The targets are the ones "fox wipe" lists, as the wipe page uses them: DALVIK and
++		// INTERNAL are names, not partitions. "cache" is the /cache partition, not dalvik.
++		if (lower == "dalvik" || lower == "dalvik-cache") {
+ 			if (!PartitionManager.Wipe_Dalvik_Cache())
+ 				rc = 1;
+ 			else
+ 				gui_print("Wiped dalvik/cache\n");
+ 			continue;
+ 		}
++		if (lower == "internal") {
++			if (!PartitionManager.Wipe_Media_From_Data())
++				rc = 1;
++			else
++				gui_print("Wiped internal storage\n");
++			continue;
++		}
+ 		std::string p = normalize_partition_spec(raw);
+ 		if (!PartitionManager.Find_Partition_By_Path(p)) {
+ 			gui_print("fox: unknown partition '%s'\n", raw.c_str());
+-- 
+2.34.1
+

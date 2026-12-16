@@ -1,7 +1,7 @@
 From 8097f0f1662d30b7930d98113b3dacc0762e3bd2 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:26:21 +0900
-Subject: [PATCH 08/35] libtar: read extended headers with binary data
+Subject: [PATCH 08/36] libtar: read extended headers with binary data
 
 The policy of fscrypt starts with a zero byte (version 1) and has zeros in
 its reserved bytes (version 2), and the capabilities have zeros too, but
