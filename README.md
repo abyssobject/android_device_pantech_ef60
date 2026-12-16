@@ -104,6 +104,11 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0043 | the output of a twrp command done in the GUI loop (xset, changepage, reloadtheme, dumpstrings) is closed at once: the checksum page waited for `twrp xset` until the action ended |
 | bootable/recovery | 0044 | the 10 Korean strings ko_KR.xml lacked (menu groups, Partitions Management, style names, KB) |
 | bootable/recovery | 0045 | the title of the Other page uses its translated string |
+| bootable/recovery | 0046 | mtp: the declaration of the removed doSendEvent is dropped |
+| bootable/recovery | 0047 | fixContexts: each label is looked up with the file's own type (lstat), not an uninitialised `struct stat` |
+| bootable/recovery | 0048 | the GUI's input devices are opened close-on-exec: updaters, scripts and the terminal no longer inherit them |
+| bootable/recovery | 0049 | an AROMA updater (AromaFM, AROMA installers) gets the display: recovery drops DRM master and stops committing while it runs, takes master back and sets the pipeline up again after it; the DRM fd is close-on-exec. Before, AROMA drew to the fbdev emulation the stopped recovery kept off the screen: AromaFM was a black screen |
+| bootable/recovery | 0050 | the keys and touches made in the program that had the display are not acted on by the GUI afterwards (AROMA stops recovery, which then read them all: an odd number of power key presses in AROMA turned the screen off and locked it); the screen timeout does not run meanwhile |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |
