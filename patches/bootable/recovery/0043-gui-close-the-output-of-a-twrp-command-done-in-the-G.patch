@@ -1,7 +1,7 @@
 From a226a6e7a96099629036cf2784d335a2e2ab7d59 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 14:01:34 +0900
-Subject: [PATCH 43/51] gui: close the output of a twrp command done in the GUI
+Subject: [PATCH 43/53] gui: close the output of a twrp command done in the GUI
  loop at once
 
 0039 reads "twrp xset" while the ftls action runs, but the GUI loop

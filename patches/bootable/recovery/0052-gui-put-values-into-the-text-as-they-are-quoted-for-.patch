@@ -1,0 +1,383 @@
+From b4ee212ad0b7dedebf25d40c9ea69adc3b53817c Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:49:48 +0900
+Subject: [PATCH 52/53] gui: put values into the text as they are, quoted for
+ the shell commands
+
+The file manager runs shell commands that the theme writes with the file
+name in quotes ('%tw_filename1%'). A file name went into them as it is:
+
+- with a ' the command broke ("unterminated quoted string"): the file
+  could not be copied, moved, deleted, packed, its checksum stayed at
+  "calculating", its info showed the values of the file before. A name
+  such as  a' '/sdcard  made a delete remove another path.
+- gui_parse_text searched the text it had put in for more names
+  (pos = next + 1): a name with two % (a download "a%20b%20c.pdf") lost
+  the part between them, so the command was for another file. A value
+  such as a battery of "50%" took the text up to the next % with it.
+- the batch action (several files) put each name into its command with
+  sprintf: a % in the folder name was read as a format, and a command
+  longer than 1024 bytes wrote past the buffer.
+- checksum and size took the name out of the output with
+  sed 's*name**g': with [ ] * . in the name (a "[1080p]" download) the
+  name stayed in the value.
+
+Now
+- gui_parse_text puts a value in once and goes on after it; a string
+  resource (%@name%) is theme text and is still searched for names.
+- gui_parse_shell is gui_parse_text for a shell command: it follows the
+  quoting of the theme's text (', ", \, "$( )", # comments) and escapes a
+  value that goes inside quotes for them ('\'' and \" \$ \` \\). A value
+  outside quotes is shell text of the theme (a command such as "cp -R", a
+  terminal command) and is put in as it is. doAction uses it for ftls, cmd
+  and terminalcommand.
+- the batch commands name the file %of_batch_item%, which cmdf sets for
+  each file before gui_parse_shell; no sprintf, no fixed buffer.
+- the directory of terminalcommand and cmdf is quoted for the shell.
+- checksum and size are the first field of the output (cut), the link of
+  the info page is one quoted word.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/action.cpp                          |  24 +++-
+ gui/gui.cpp                             | 156 +++++++++++++++++++-----
+ gui/gui.hpp                             |   2 +
+ gui/theme/portrait_hdpi/pages/files.xml |  20 +--
+ 4 files changed, 154 insertions(+), 48 deletions(-)
+
+diff --git a/gui/action.cpp b/gui/action.cpp
+index eb4c9ce..7f43d16 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -88,6 +88,15 @@ extern std::vector<users_struct> Users_List;
+ 
+ static void *ActionThread_work_wrapper(void *data);
+ 
++// text as one word of a shell command, whatever it holds
++static string shell_quoted(const string& text)
++{
++  string out = "'";
++  for (char c : text)
++    out += c == '\'' ? string("'\\''") : string(1, c);
++  return out + "'";
++}
++
+ class ActionThread
+ {
+ public:
+@@ -655,7 +664,9 @@ int GUIAction::doAction(Action action)
+   DataManager::GetValue(TW_SIMULATE_ACTIONS, simulate);
+ 
+   std::string function = gui_parse_text(action.mFunction);
+-  std::string arg = gui_parse_text(action.mArg);
++  // the argument of these is a shell command: values put inside its quotes are escaped for them
++  bool shell = function == "ftls" || function == "cmd" || function == "terminalcommand";
++  std::string arg = shell ? gui_parse_shell(action.mArg) : gui_parse_text(action.mArg);
+ 
+   // find function and execute it
+   mapFunc::const_iterator funcitr = mf.find(function);
+@@ -1988,7 +1999,7 @@ int GUIAction::terminalcommand(std::string arg)
+     }
+   else
+     {
+-      command = "cd \"" + cmdpath + "\" && " + arg + " 2>&1";;
++      command = "cd " + shell_quoted(cmdpath) + " && " + arg + " 2>&1";
+       LOGINFO("Actual command is: '%s'\n", command.c_str());
+       DataManager::SetValue("tw_terminal_state", 1);
+       DataManager::SetValue("tw_background_thread_running", 1);
+@@ -2906,18 +2917,19 @@ exit:
+ 	return 0;
+ }
+ 
++// arg: the shell command of the theme, which names the file %of_batch_item%
+ int GUIAction::cmdf(std::string arg, std::string file)
+ {
+-  char buff[1024];
+-  sprintf(buff, gui_parse_text(arg).c_str(), file.c_str());
++  DataManager::SetValue("of_batch_item", file);
++  std::string buff = gui_parse_shell(arg);
+ 
+-  gui_print( std::string(DataManager::GetStrValue("tw_fm_text1") + ": %s").c_str() , file.c_str());
++  gui_print("%s: %s", DataManager::GetStrValue("tw_fm_text1").c_str(), file.c_str());
+ 
+   string cmdpath, command;
+ 
+   //begin terminal
+   DataManager::GetValue("tw_terminal_location", cmdpath);
+-  command = "cd \"" + cmdpath + "\" && " + std::string(buff) + " 2>&1";
++  command = "cd " + shell_quoted(cmdpath) + " && " + buff + " 2>&1";
+   LOGINFO("Actual command is: '%s'\n", command.c_str());
+   DataManager::SetValue("tw_terminal_state", 1);
+   DataManager::SetValue("tw_background_thread_running", 1);
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index d102415..7095118 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -20,6 +20,7 @@
+ */
+ 
+ #include <linux/input.h>
++#include <ctype.h>
+ #include <pthread.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -1051,10 +1052,119 @@ int gui_changeOverlay(std::string overlay)
+ 	return 0;
+ }
+ 
+-std::string gui_parse_text(std::string str)
++// The quoting a POSIX shell is in at the end of the text given so far, to put a value into the
++// command as one piece of its word: the theme writes '%var%' (or "%var%") around a value such as
++// a file name, which can hold quotes itself.
++class ShellQuoting
++{
++public:
++	void scan(const std::string& text)
++	{
++		for (char c : text) {
++			char& q = quote.back();
++			if (escaped) {
++				escaped = false;
++			} else if (comment) {
++				if (c == '\n')
++					comment = false;
++			} else if (q == '\'') {
++				if (c == '\'')
++					q = 0;
++			} else if (c == '\\') {
++				escaped = true;
++			} else if (q == '"') {
++				if (c == '"')
++					q = 0;
++				else if (c == '(' && prev == '$')
++					quote.push_back(0); // "$( ... )" quotes anew inside
++			} else { // not quoted
++				if (c == '\'' || c == '"')
++					q = c;
++				else if (c == '#' && (prev == 0 || isspace((unsigned char) prev) || prev == ';'))
++					comment = true;
++				else if (c == '(' && prev == '$')
++					quote.push_back(0);
++				else if (c == ')' && quote.size() > 1)
++					quote.pop_back();
++			}
++			prev = c;
++		}
++	}
++
++	// value as it is to stand in the command at this point
++	std::string escape(const std::string& value) const
++	{
++		const char q = quote.back();
++		if (escaped || comment || q == 0)
++			return value; // not quoted by the theme: the value is shell text (a command, a number)
++		std::string out;
++		for (char c : value) {
++			if (q == '\'' && c == '\'')
++				out += "'\\''";
++			else if (q == '"' && (c == '"' || c == '\\' || c == '$' || c == '`')) {
++				out += '\\';
++				out += c;
++			} else
++				out += c;
++		}
++		return out;
++	}
++
++private:
++	std::vector<char> quote = { 0 };
++	bool escaped = false, comment = false;
++	char prev = 0;
++};
++
++// Puts in the DataManager values (%name%) and string resources (%@name%). A value is put in as
++// it is: it is not searched for more names (a file name such as "a%20b%20c" stays). A string
++// resource is theme text and is searched. With shell, a value inside quotes of the text is
++// escaped for them.
++static std::string parse_values(const std::string& text, bool shell)
++{
++	std::string str = text, out;
++	ShellQuoting quoting;
++	size_t pos = 0;
++	int resources = 0;
++
++	while (1)
++	{
++		size_t next = str.find('%', pos);
++		size_t end = next == std::string::npos ? next : str.find('%', next + 1);
++		if (end == std::string::npos) {
++			out.append(str, pos, std::string::npos);
++			return out;
++		}
++
++		std::string literal = str.substr(pos, next - pos);
++		if (shell)
++			quoting.scan(literal);
++		out += literal;
++		std::string var = str.substr(next + 1, (end - next) - 1);
++		pos = end + 1;
++
++		if (var.empty()) { // "%%"
++			out += '%';
++			if (shell)
++				quoting.scan("%");
++		} else if (var[0] == '@') {
++			// a string resource ("%@string_name%"), which may name values itself
++			if (++resources > 64) {
++				LOGERR("gui_parse_text: string resources in a loop in '%s'\n", text.c_str());
++				continue;
++			}
++			str.replace(next, (end - next) + 1, PageManager::GetResources()->FindString(var.substr(1)));
++			pos = next;
++		} else {
++			std::string value;
++			if (DataManager::GetValue(var, value) == 0)
++				out += shell ? quoting.escape(value) : value;
++		}
++	}
++}
++
++static std::string gui_parse_resources(std::string str)
+ {
+-	// This function parses text for DataManager values encompassed by %value% in the XML
+-	// and string resources (%@resource_name%)
+ 	size_t pos = 0, next, end;
+ 
+ 	while (1)
+@@ -1080,37 +1190,19 @@ std::string gui_parse_text(std::string str)
+ 			str.insert(next, PageManager::GetResources()->FindString(lookup, default_string));
+ 		}
+ 	}
+-	pos = 0;
+-	while (1)
+-	{
+-		next = str.find('%', pos);
+-		if (next == std::string::npos)
+-			return str;
+-
+-		end = str.find('%', next + 1);
+-		if (end == std::string::npos)
+-			return str;
+-
+-		// We have a block of data
+-		std::string var = str.substr(next + 1, (end - next) - 1);
+-		str.erase(next, (end - next) + 1);
++	return str;
++}
+ 
+-		if (next + 1 == end)
+-			str.insert(next, 1, '%');
+-		else
+-		{
+-			std::string value;
+-			if (var.size() > 0 && var[0] == '@') {
+-				// this is a string resource ("%@string_name%")
+-				value = PageManager::GetResources()->FindString(var.substr(1));
+-				str.insert(next, value);
+-			}
+-			else if (DataManager::GetValue(var, value) == 0)
+-				str.insert(next, value);
+-		}
++std::string gui_parse_text(std::string str)
++{
++	// This function parses text for DataManager values encompassed by %value% in the XML
++	// and string resources (%@resource_name%)
++	return parse_values(gui_parse_resources(str), false);
++}
+ 
+-		pos = next + 1;
+-	}
++std::string gui_parse_shell(std::string str)
++{
++	return parse_values(gui_parse_resources(str), true);
+ }
+ 
+ std::string gui_lookup(const std::string& resource_name, const std::string& default_value) {
+diff --git a/gui/gui.hpp b/gui/gui.hpp
+index 7d9ca03..1b9ae1a 100644
+--- a/gui/gui.hpp
++++ b/gui/gui.hpp
+@@ -35,6 +35,8 @@ void gui_err(Message msg);
+ 
+ extern long mime;
+ std::string gui_parse_text(std::string inText);
++// gui_parse_text for a shell command: a value put inside quotes of the command is escaped for them
++std::string gui_parse_shell(std::string inText);
+ std::string gui_lookup(const std::string& resource_name, const std::string& default_value);
+ void gui_switchControlMode(void);
+ 
+diff --git a/gui/theme/portrait_hdpi/pages/files.xml b/gui/theme/portrait_hdpi/pages/files.xml
+index c4b4fc0..c4ec09d 100644
+--- a/gui/theme/portrait_hdpi/pages/files.xml
++++ b/gui/theme/portrait_hdpi/pages/files.xml
+@@ -1004,8 +1004,8 @@
+ 					<action function="ftls">
+ 					link='%tw_filename1%'
+ 					[ -L '%tw_filename1%' ] &amp;&amp; link=$(readlink '%tw_filename1%')
+-					twrp xset ft_inf_real=$link
+-					twrp xset ft_inf_size=$(du -h '%tw_filename1%' | sed 's*%tw_filename1%**g');
++					twrp xset ft_inf_real="$link"
++					twrp xset ft_inf_size=$(du -h '%tw_filename1%' | cut -f1);
+ 					
+ 					twrp xset ft_inf_rights=$(ls -ls '%tw_filename1%' | awk '{print $2}')
+ 					twrp xset ft_inf_acc=$(ls -lseu '%tw_filename1%' | awk '{print $7,$8,$9,$10,$11}')
+@@ -1165,7 +1165,7 @@
+ 				<action function="set">ft_inf_md5={@calc_checksum}</action>
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+-				<action function="ftls">twrp xset ft_inf_md5=$(md5sum '%tw_filename1%' | sed 's*%tw_filename1%**g')</action>
++				<action function="ftls">twrp xset ft_inf_md5=$(md5sum '%tw_filename1%' | cut -d' ' -f1)</action>
+ 				<action function="set">ft_chsum_calculated=1</action>
+ 			</button>
+ 			<button style="menu_btn">
+@@ -1174,7 +1174,7 @@
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha1={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+-				<action function="ftls">twrp xset ft_inf_sha1=$(sha1sum '%tw_filename1%' | sed 's*%tw_filename1%**g')</action>
++				<action function="ftls">twrp xset ft_inf_sha1=$(sha1sum '%tw_filename1%' | cut -d' ' -f1)</action>
+ 				<action function="set">ft_chsum_calculated=1</action>
+ 			</button>
+ 			<button style="menu_btn">
+@@ -1183,7 +1183,7 @@
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha2={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+-				<action function="ftls">twrp xset ft_inf_sha2=$(sha256sum '%tw_filename1%' | sed 's*%tw_filename1%**g')</action>
++				<action function="ftls">twrp xset ft_inf_sha2=$(sha256sum '%tw_filename1%' | cut -d' ' -f1)</action>
+ 				<action function="set">ft_chsum_calculated=1</action>
+ 			</button>
+ 			<button style="menu_btn">
+@@ -1192,7 +1192,7 @@
+ 				<action function="set">ft_chsum_calculated=0</action>
+ 				<action function="set">ft_inf_sha5={@calc_checksum}</action>
+ 				<action function="page">fm_file_checksum_calc</action>
+-				<action function="ftls">twrp xset ft_inf_sha5=$(sha512sum '%tw_filename1%' | sed 's*%tw_filename1%**g')</action>
++				<action function="ftls">twrp xset ft_inf_sha5=$(sha512sum '%tw_filename1%' | cut -d' ' -f1)</action>
+ 				<action function="set">ft_chsum_calculated=1</action>
+ 			</button>
+ 
+@@ -2134,16 +2134,16 @@
+ 			<action>
+ 				<condition var1="of_is_batch" var2="1"/>
+ 				<condition var1="tw_include_text3" var2="0"/>
+-				<action function="set">of_batch_files_cmd=%of_batch_cmd_f% '%tw_file_location1%/%%s'</action>
+-				<action function="set">of_batch_folders_cmd=%of_batch_cmd_d% '%tw_file_location1%/%%s'</action>
++				<action function="set">of_batch_files_cmd=%%of_batch_cmd_f%% '%%tw_file_location1%%/%%of_batch_item%%'</action>
++				<action function="set">of_batch_folders_cmd=%%of_batch_cmd_d%% '%%tw_file_location1%%/%%of_batch_item%%'</action>
+ 				<action function="batch"/>
+ 			</action>
+ 
+ 			<action>
+ 				<condition var1="of_is_batch" var2="1"/>
+ 				<condition var1="tw_include_text3" var2="1"/>
+-				<action function="set">of_batch_files_cmd=%of_batch_cmd_f% '%tw_file_location1%/%%s' '%tw_fm_text3%'</action>
+-				<action function="set">of_batch_folders_cmd=%of_batch_cmd_d% '%tw_file_location1%/%%s' '%tw_fm_text3%'</action>
++				<action function="set">of_batch_files_cmd=%%of_batch_cmd_f%% '%%tw_file_location1%%/%%of_batch_item%%' '%%tw_fm_text3%%'</action>
++				<action function="set">of_batch_folders_cmd=%%of_batch_cmd_d%% '%%tw_file_location1%%/%%of_batch_item%%' '%%tw_fm_text3%%'</action>
+ 				<action function="batch"/>
+ 			</action>
+ 		</page>
+-- 
+2.34.1
+

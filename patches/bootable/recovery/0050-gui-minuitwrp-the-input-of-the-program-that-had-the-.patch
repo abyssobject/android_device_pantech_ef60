@@ -1,7 +1,7 @@
 From ff7807484d91d2cec6211eef90616d404c076327 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 23:56:14 +0900
-Subject: [PATCH 50/51] gui, minuitwrp: the input of the program that had the
+Subject: [PATCH 50/53] gui, minuitwrp: the input of the program that had the
  display is not the GUI's
 
 When an updater gets the display (an AROMA installer, AromaFM), recovery keeps

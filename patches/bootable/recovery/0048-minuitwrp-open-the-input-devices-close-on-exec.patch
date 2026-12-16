@@ -1,7 +1,7 @@
 From 4acc32ead5950e2233bca871dbc31e69d828ae36 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 23:30:36 +0900
-Subject: [PATCH 48/51] minuitwrp: open the input devices close-on-exec
+Subject: [PATCH 48/53] minuitwrp: open the input devices close-on-exec
 
 ev_init() opened /dev/input/event* without O_CLOEXEC, so every updater,
 script and terminal the recovery starts inherited the GUI's input file

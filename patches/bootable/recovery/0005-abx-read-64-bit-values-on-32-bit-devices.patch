@@ -1,7 +1,7 @@
 From 1cb0fc1c928a73f73e3dd3badd9cfe183a061b04 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:25:15 +0900
-Subject: [PATCH 05/51] abx: read 64 bit values on 32 bit devices
+Subject: [PATCH 05/53] abx: read 64 bit values on 32 bit devices
 
 long has 4 bytes there, TYPE_LONG has always 8: the rest of the file was
 read from the wrong offset and the conversion failed, without a message.

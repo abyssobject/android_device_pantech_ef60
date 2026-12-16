@@ -1,7 +1,7 @@
 From 28b9134d748543c2526d472208ac79eda2b01eb4 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:57:37 +0900
-Subject: [PATCH 38/51] twrp-functions: keep a corrected clock when the
+Subject: [PATCH 38/53] twrp-functions: keep a corrected clock when the
  recovery restarts
 
 Every start of the recovery sets the clock to the build date

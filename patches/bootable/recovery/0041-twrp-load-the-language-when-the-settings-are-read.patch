@@ -1,7 +1,7 @@
 From e469043e2154408781f1da4eb78bdf6b46f3ea7d Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 13:27:09 +0900
-Subject: [PATCH 41/51] twrp: load the language when the settings are read
+Subject: [PATCH 41/53] twrp: load the language when the settings are read
 
 main() loads the language of the settings after process_recovery_mode().
 That function starts the system_readonly page, which runs the GUI until
