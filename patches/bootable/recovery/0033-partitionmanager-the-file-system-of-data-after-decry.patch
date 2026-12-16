@@ -1,7 +1,7 @@
 From 2f0dd03c0aceb5b9e614f2a1842defe3a0f753ab Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:33:53 +0900
-Subject: [PATCH 33/50] partitionmanager: the file system of /data after
+Subject: [PATCH 33/51] partitionmanager: the file system of /data after
  decryption is the one on it
 
 Decryption sets the file system of /data back to the fstab type and

@@ -1,7 +1,7 @@
 From c0c192b5bcd82f25c7820b6b4b687d2a0564726f Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 14:29:51 +0900
-Subject: [PATCH 46/50] mtp: drop the declaration of doSendEvent
+Subject: [PATCH 46/51] mtp: drop the declaration of doSendEvent
 
 0042 sends the events from the event thread; doSendEvent has no
 definition any more.

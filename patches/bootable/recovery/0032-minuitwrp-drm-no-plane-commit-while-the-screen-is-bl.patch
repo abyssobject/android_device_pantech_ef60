@@ -1,7 +1,7 @@
 From 33a5a2676364b3accb64e821dceda4c4211ece9d Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:27:27 +0900
-Subject: [PATCH 32/50] minuitwrp: drm: no plane commit while the screen is
+Subject: [PATCH 32/51] minuitwrp: drm: no plane commit while the screen is
  blanked
 
 The screen timeout blanks the display with teardown_pipeline(): the

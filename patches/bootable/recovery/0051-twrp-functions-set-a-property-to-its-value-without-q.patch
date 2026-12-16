@@ -1,0 +1,92 @@
+From 937ba1193c6e88a80af35495805ce86101ea221d Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:40:52 +0900
+Subject: [PATCH 51/51] twrp-functions: set a property to its value, without
+ quotes or a shell
+
+UseSystemFingerprint put the fingerprint between double quotes before it
+handed it to Fox_Property_Set, for the shell command of resetprop. But
+Fox_Property_Set first gives the value to the property service as it is:
+where ro.build.fingerprint had no value yet, the property became the
+fingerprint with the quotes around it. Here it had one, and the log showed
+the refused try:
+
+  Unable to set property "ro.build.fingerprint" to ""google/...-keys"":
+  PROP_ERROR_READ_ONLY_PROPERTY
+
+Fox_Property_Set now
+- returns at once when the property has the value already
+  (Fox_Set_Current_Device_CodeName sets ro.product.device to the value it
+  has at each start: "Unable to set property ro.product.device to ef60"),
+- goes to resetprop at once for a read-only property that has a value,
+  which the property service refuses always,
+- runs resetprop with the name and the value as its arguments, without a
+  shell, so the value needs no quotes and reaches it as it is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ twrp-functions.cpp | 26 ++++++++++++++++++--------
+ 1 file changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index 54fe2e6..713d180 100755
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -4736,7 +4736,6 @@ string TWFunc::ConvertTime(time_t time)
+ void TWFunc::UseSystemFingerprint(void)
+ {
+ string rom_finger_print = "";
+-string tmp = "\"";
+ 
+   rom_finger_print = TWFunc::Fox_Property_Get("orangefox.system.fingerprint");
+ 
+@@ -4762,7 +4761,7 @@ string tmp = "\"";
+   if (!rom_finger_print.empty())
+      {
+   	LOGINFO("- Using the ROM's fingerprint (%s)\n", rom_finger_print.c_str());
+-  	TWFunc::Fox_Property_Set("ro.build.fingerprint", tmp + rom_finger_print + tmp);
++  	TWFunc::Fox_Property_Set("ro.build.fingerprint", rom_finger_print);
+      }
+   else LOGINFO("- ROM fingerprint not available\n");
+ }
+@@ -4969,10 +4968,15 @@ string TWFunc::Fox_Property_Get(string Prop_Name) {
+ 
+ bool TWFunc::Fox_Property_Set(const std::string Prop_Name, const std::string Value) {
+   usleep(2048);
+-  bool res = android::base::SetProperty(Prop_Name, Value);
+-  if (!res && Fox_Property_Get(Prop_Name) != Value) {
++  string old_value = Fox_Property_Get(Prop_Name);
++  if (old_value == Value)
++	return true;
++  // A read-only property can be set once only: when it has a value, only resetprop changes it
++  bool res = false;
++  if (Prop_Name.compare(0, 3, "ro.") != 0 || old_value.empty())
++	res = android::base::SetProperty(Prop_Name, Value);
++  if (!res) {
+     	usleep(1028);
+-	string tmp = "\"";
+ 	string cmd = Fox_ResetProp_Bin;
+ 
+   	if (!Path_Exists(cmd))
+@@ -4982,9 +4986,15 @@ bool TWFunc::Fox_Property_Set(const std::string Prop_Name, const std::string Val
+     		cmd = Fox_Bin_Dir + "/setprop";
+ 
+     	if (Path_Exists(cmd)) {
+-  	    int ret = Exec_Cmd(cmd + " " + Prop_Name + " " + tmp + Value + tmp);
+-  	    //gui_print("DEBUG rerun TWFunc::Fox_Property_Set() - return value of property_set of (%s => %s)=%i\n", Prop_Name.c_str(), Value.c_str(), ret);
+-  	    res = (ret == 0);
++	    // Run it without a shell: the value reaches it as it is, whatever characters
++	    // (spaces, quotes, $) it holds
++	    pid_t pid = fork();
++	    if (pid == 0) {
++		execl(cmd.c_str(), cmd.c_str(), Prop_Name.c_str(), Value.c_str(), (char*) NULL);
++		_exit(127);
++	    }
++	    int status;
++	    res = pid > 0 && Wait_For_Child(pid, &status, cmd + " " + Prop_Name, true) == 0;
+     	}
+   }
+   usleep(2048);
+-- 
+2.34.1
+

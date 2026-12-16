@@ -1,7 +1,7 @@
 From e889a67069491c0d5590618c8c0928e12ab04ecb Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 13:17:19 +0900
-Subject: [PATCH 39/50] gui: twrp xset from an action thread, no lost fox
+Subject: [PATCH 39/51] gui: twrp xset from an action thread, no lost fox
  request
 
 0022 stopped reading twrp commands while the action thread runs without

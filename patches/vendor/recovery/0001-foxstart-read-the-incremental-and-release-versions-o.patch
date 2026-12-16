@@ -1,0 +1,57 @@
+From e5b5abe66d11ebf25ad03f8d630a155868763bb8 Mon Sep 17 00:00:00 2001
+From: ef60 <ef60@localhost>
+Date: Thu, 17 Dec 2026 00:40:52 +0900
+Subject: [PATCH] foxstart: read the incremental and release versions of the
+ ROM
+
+get_ROM() kept the value of the SDK in tmp3 and took each next value only
+"[ -z "$tmp3" ]", so with no vendor build.prop the SDK went into
+INCREMENTAL_VERSION and RELEASE_VERSION, and into the properties
+ro.build.version.incremental and ro.build.version.release (with a ROM of
+Android 16: "36" for both, the build.prop says 1797370659 and 16). A typo
+(ttmp3) also left ro.build.version.sdk unread, so the SDK came from
+ro.system.build.version.sdk.
+
+Zip installers that check ro.build.version.release and the incremental OTA
+check of pre-build-incremental against INCREMENTAL_VERSION got the wrong
+value.
+
+Start each value empty, and read ro.build.version.sdk into tmp3.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ FoxExtras/sbin/foxstart.sh | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/FoxExtras/sbin/foxstart.sh b/FoxExtras/sbin/foxstart.sh
+index ec1580e..fee474c 100755
+--- a/FoxExtras/sbin/foxstart.sh
++++ b/FoxExtras/sbin/foxstart.sh
+@@ -260,7 +260,7 @@ local slot=$(getprop "ro.boot.slot_suffix")
+    local tmp3=""
+    if [ -n "$tmp2" ]; then
+       [ -n "$V_PROP" ] && tmp3=$(file_getprop "$V_PROP" "ro.vendor.build.version.sdk") 
+-      [ -z "$tmp3" ] && ttmp3=$(file_getprop "$PROP" "ro.build.version.sdk")
++      [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.build.version.sdk")
+       [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.system.build.version.sdk")
+       [ -n "$tmp3" ] && {
+          ANDROID_SDK="$tmp3"
+@@ -270,6 +270,7 @@ local slot=$(getprop "ro.boot.slot_suffix")
+       }
+ 
+       # get incremental version
++      tmp3=""
+       [ -n "$V_PROP" ] && tmp3=$(file_getprop "$V_PROP" "ro.vendor.build.version.incremental")
+       [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.build.version.incremental")
+       [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.system.build.version.incremental")
+@@ -283,6 +284,7 @@ local slot=$(getprop "ro.boot.slot_suffix")
+       }
+ 
+       # get "release" version
++      tmp3=""
+       [ -n "$V_PROP" ] && tmp3=$(file_getprop "$V_PROP" "ro.vendor.build.version.release")
+       [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.build.version.release")
+       [ -z "$tmp3" ] && tmp3=$(file_getprop "$PROP" "ro.system.build.version.release")
+-- 
+2.34.1
+
