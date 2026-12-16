@@ -13,8 +13,9 @@ if [ "$FOX_BUILD_DEVICE" = "$FDEVICE" ] || [ "$1" = "$FDEVICE" ]; then
 	# terminal and the scripts, xz/lzma for "extract" of the file manager.
 	# Not included, all off by default in OrangeFox, because the ramdisk may not exceed 18 MiB
 	# (README, "Image format"): the GNU tar, sed, grep and date and the zstd and lz4 programs (the UI
-	# does not use them, toybox has tar, sed, grep and date) and the app manager
-	# (FOX_ENABLE_APP_MANAGER, aapt: 0.6 MB compressed).
+	# does not use them, toybox has tar, sed, grep and date) and FOX_ENABLE_APP_MANAGER: it only
+	# adds aapt (0.6 MB compressed), which nothing of the fox_16.0 recovery runs (no app manager
+	# page in its theme).
 	export FOX_USE_BASH_SHELL=1
 	export FOX_ASH_IS_BASH=1
 	export FOX_USE_XZ_UTILS=1
