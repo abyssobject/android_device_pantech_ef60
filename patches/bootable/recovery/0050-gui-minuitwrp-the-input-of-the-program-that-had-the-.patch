@@ -1,0 +1,171 @@
+From ff7807484d91d2cec6211eef90616d404c076327 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:56:14 +0900
+Subject: [PATCH 50/50] gui, minuitwrp: the input of the program that had the
+ display is not the GUI's
+
+When an updater gets the display (an AROMA installer, AromaFM), recovery keeps
+its input devices open. AROMA stops recovery while it runs, so every key and
+touch made in AROMA stays queued on recovery's devices and is read as soon as
+AROMA lets recovery run again: AROMA selects with the power key, so after an
+odd number of presses there the GUI turned the screen off and locked it on its
+return, and the touches landed on whatever page was shown.
+
+Input read while the display is lent, or with a time before it was taken
+back, is dropped, and so is the rest of a key press or a touch that began
+then. The event times are put on the monotonic clock (EVIOCSCLOCKID), which
+setting the date does not move. The screen timeout does not run while the GUI
+is off the screen, and restarts when the display comes back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp          | 66 +++++++++++++++++++++++++++++++++++++++++---
+ minuitwrp/events.cpp |  5 ++++
+ 2 files changed, 67 insertions(+), 4 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index e37fd0a..d102415 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -37,6 +37,8 @@
+ #include <sys/mount.h>
+ #include <time.h>
+ #include <unistd.h>
++#include <atomic>
++#include <set>
+ #include <vector>
+ 
+ extern "C"
+@@ -94,6 +96,12 @@ int select_fd = 0;
+ 
+ static int gRecorder = -1;
+ 
++// While another program has the display (gui_release_display) the input is that program's:
++// recovery keeps the same input devices open and reads everything that was queued as soon as
++// it runs again (an AROMA updater even stops it meanwhile). None of it is for the GUI.
++static std::atomic<bool> gDisplayLent(false);
++static std::atomic<long long> gDisplayBackNs(0); // CLOCK_MONOTONIC, the clock of the input events
++
+ static long long g_suppress_power_toggle_until_ms = 0;
+ static inline long long nowMs() { struct timeval t; gettimeofday(&t, NULL); return (long long)t.tv_sec * 1000LL + t.tv_usec / 1000; }
+ 
+@@ -181,7 +189,10 @@ private:
+ 	int x, y; // x and y coordinates of last touch
+ 	int last_code; // code of the last input event that was read
+ 	struct timeval touchStart; // used to track time for long press / key repeat
++	std::set<int> keys_of_other; // keys pressed while another program had the display
++	bool touch_of_other = false; // a touch that began while another program had the display
+ 
++	bool isOthersInput(const input_event& ev);
+ 	void processHoldAndRepeat();
+ 	void process_EV_REL(input_event& ev);
+ 	void process_EV_ABS(input_event& ev);
+@@ -192,6 +203,38 @@ private:
+ 
+ InputHandler input_handler;
+ 
++// Input for the program that had the display, and the rest of a key press or touch that began
++// there: the GUI acts on none of it.
++bool InputHandler::isOthersInput(const input_event& ev)
++{
++	long long t = (long long)ev.input_event_sec * 1000000000LL + (long long)ev.input_event_usec * 1000LL;
++	if (gDisplayLent || t < gDisplayBackNs) {
++		if (ev.type == EV_KEY) {
++			if (ev.value)
++				keys_of_other.insert(ev.code);
++			else
++				keys_of_other.erase(ev.code);
++		} else if (ev.type == EV_ABS) {
++			touch_of_other = ev.code != 0;
++		}
++		touch_status = TS_NONE;
++		key_status = KS_NONE;
++		state = AS_NO_ACTION;
++		return true;
++	}
++	if (ev.type == EV_KEY && keys_of_other.count(ev.code)) {
++		if (!ev.value)
++			keys_of_other.erase(ev.code);
++		return true;
++	}
++	if (ev.type == EV_ABS && touch_of_other) {
++		if (ev.code == 0)
++			touch_of_other = false;
++		return true;
++	}
++	return false;
++}
++
+ 
+ bool InputHandler::processInput(int timeout_ms)
+ {
+@@ -212,6 +255,9 @@ bool InputHandler::processInput(int timeout_ms)
+ 	}
+ 	last_code = ev.code;
+ 
++	if (isOthersInput(ev))
++		return true;
++
+ #ifdef FOX_NO_BLANK_DT2W
+ 	// Display is only dimmed to 0, so touch remains active
+ 	if (blankTimer.isScreenOff()) {
+@@ -937,7 +983,9 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ 			input_timeout_ms = 0;
+ 		}
+ 
+-		blankTimer.checkForTimeout();
++		// The GUI is not on the screen while another program has it: nothing to time out
++		if (!gDisplayLent)
++			blankTimer.checkForTimeout();
+ 		if (stop_on_page_done && DataManager::GetIntValue("tw_page_done") != 0)
+ 		{
+ 			gui_changePage("main");
+@@ -968,9 +1016,19 @@ int gui_forceRender(void)
+ void gui_release_display(bool release)
+ {
+ 	LOGINFO("%s the display\n", release ? "Lending" : "Taking back");
+-	gr_fb_release(release);
+-	if (!release)
+-		gForceRender.set_value(1);
++	if (release) {
++		gDisplayLent = true;
++		gr_fb_release(true);
++		return;
++	}
++	gr_fb_release(false);
++	timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	gDisplayBackNs = (long long)now.tv_sec * 1000000000LL + now.tv_nsec;
++	gDisplayLent = false;
++	// The user was busy in the other program until now
++	blankTimer.resetTimerAndUnblank();
++	gForceRender.set_value(1);
+ }
+ 
+ int gui_changePage(std::string newPage)
+diff --git a/minuitwrp/events.cpp b/minuitwrp/events.cpp
+index 18fe675..681b4f2 100644
+--- a/minuitwrp/events.cpp
++++ b/minuitwrp/events.cpp
+@@ -23,6 +23,8 @@
+ #include <linux/input.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
++#include <sys/ioctl.h>
++#include <time.h>
+ #include <unistd.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -432,6 +434,9 @@ int ev_init(void)
+             /* Close on exec: the updaters, scripts and the terminal do not get the GUI's input. */
+             fd = openat(dirfd(dir), de->d_name, O_RDONLY | O_CLOEXEC);
+             if(fd < 0) continue;
++            /* Event times on the monotonic clock: setting the date does not move them. */
++            int clk = CLOCK_MONOTONIC;
++            ioctl(fd, EVIOCSCLOCKID, &clk);
+ 
+ 			ev_fds[ev_count].fd = fd;
+             ev_fds[ev_count].events = POLLIN;
+-- 
+2.34.1
+

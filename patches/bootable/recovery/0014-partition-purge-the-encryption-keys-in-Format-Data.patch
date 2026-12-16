@@ -1,7 +1,7 @@
 From f5da3f3079210720805c1ffe02fb6ba19014b745 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:30:06 +0900
-Subject: [PATCH 14/49] partition: purge the encryption keys in Format Data
+Subject: [PATCH 14/50] partition: purge the encryption keys in Format Data
 
 The format of /data only discards the partition (make_f2fs, mke2fs), and
 the eMMC may keep the old content for a while. Purge the blocks of the

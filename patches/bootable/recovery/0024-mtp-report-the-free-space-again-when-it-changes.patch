@@ -1,7 +1,7 @@
 From f41e9669eaf289f5dbaa97adca7161a48a5017fa Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:26:41 +0900
-Subject: [PATCH 24/49] mtp: report the free space again when it changes
+Subject: [PATCH 24/50] mtp: report the free space again when it changes
 
 The host asks for the size of a storage once and keeps it until it gets a
 StorageInfoChanged event, which was never sent: Windows showed the old free

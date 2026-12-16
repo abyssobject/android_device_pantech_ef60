@@ -1,7 +1,7 @@
 From cd7c48b64cdb8dfe0198d6b2204a74478284adf7 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 23:30:36 +0900
-Subject: [PATCH 47/49] fixContexts: look up each label with the file's own
+Subject: [PATCH 47/50] fixContexts: look up each label with the file's own
  type
 
 restorecon() passed selabel_lookup() the st_mode of a struct stat that
