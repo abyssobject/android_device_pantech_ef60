@@ -87,6 +87,16 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0026 | DRM: one plane, no zpos on upstream DRM (mdp5), fbdev if the first commit fails |
 | bootable/recovery | 0027 | hold and repeat: no read of an event that was not received |
 | bootable/recovery | 0028 | fox FIFO: finish a command in the GUI loop, foxin set up before foxout closes |
+| bootable/recovery | 0029 | theme: a font with the Korean and Japanese glyphs |
+| bootable/recovery | 0030 | libadbd and libadbd_services are not installed in the recovery (ramdisk size) |
+| bootable/recovery | 0031 | theme: wqy-microhei subset, the ramdisk stays under 18 MiB |
+| bootable/recovery | 0032 | DRM: no plane commit while the screen is blanked (`Atomic commit failed ret=-22` loop) |
+| bootable/recovery | 0033 | the file system of /data after FBE decryption (F2FS shown as ext4, backups named `data.ext4.win`) |
+| bootable/recovery | 0034 | `fox restore` verifies the digests unless told not to (the setting was inverted) |
+| bootable/recovery | 0035 | `fox internal go` stays on the page it goes to |
+| bootable/recovery | 0036 | `fox wipe`: `cache` is /cache, `dalvik` and `internal` as the wipe page |
+| bootable/recovery | 0037 | ORS / `fox sideload`: no second install of the closed FUSE package, MTP stopped and restored |
+| bootable/recovery | 0038 | a restart of the recovery service keeps the corrected clock (was put back to the build date) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |

@@ -1,0 +1,144 @@
+From e889a67069491c0d5590618c8c0928e12ab04ecb Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:17:19 +0900
+Subject: [PATCH 39/39] gui: twrp xset from an action thread, no lost fox
+ request
+
+0022 stopped reading twrp commands while the action thread runs without
+tw_busy, so that a command is not started while the thread ends. The
+theme runs "twrp xset" from the threaded ftls action (the checksums of
+the file manager, 11 uses): the GUI no longer read that command, twrp
+waited for orsout, ftls for twrp, and the page stayed on "Calculating..."
+for good, with every later twrp and fox command waiting behind it.
+
+The fox RPC channel had the opposite problem: a request read while such
+a thread ran started a second threaded action, which was dropped with
+"Another threaded action is already running", and the client waited for
+ever.
+
+Read twrp commands whenever no command is active. Commands that do not
+need the action thread (xset, changepage, reloadtheme, dumpstrings) are
+done at once; the others are kept in ors_pending and started by the GUI
+loop when the thread has ended. A fox request waits in its FIFO while a
+thread without tw_busy runs, and is refused with tw_busy as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp | 68 +++++++++++++++++++++++++++++++++++------------------
+ 1 file changed, 45 insertions(+), 23 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 5573eab..ef0876e 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -80,6 +80,7 @@ blanktimer blankTimer;
+ int ors_read_fd = -1;
+ static FILE* orsout = NULL;  // legacy ORS output FILE + command guard
+ static TWAtomicInt ors_done; // the command is finished, orsout can be closed
++static std::string ors_pending; // a command for the action thread, read while that thread still ran
+ static float scale_theme_w = 1;
+ static float scale_theme_h = 1;
+ 
+@@ -656,6 +657,28 @@ static void ors_command_cleanup()
+ 	orsout = NULL;
+ }
+ 
++// run a CLI command in the action thread, orsout is open
++static void ors_command_start(const std::string& command)
++{
++	// mirror output messages
++	gui_set_FILE(orsout);
++	// close orsout and restart listener after command is done
++	OpenRecoveryScript::Call_After_CLI_Command(ors_command_done);
++	// run the command in a threaded action...
++	DataManager::SetValue("tw_action", "twcmd");
++	DataManager::SetValue("tw_action_param", command);
++	// ...and switch back to the current page when finished
++	std::string currentPage = PageManager::GetCurrentPage();
++	DataManager::SetValue("tw_has_action2", "1");
++	DataManager::SetValue("tw_action2", "page");
++	DataManager::SetValue("tw_action2_param", currentPage);
++	DataManager::SetValue("tw_action_text1", gui_lookup("running_recovery_commands", "Running Recovery Commands"));
++	DataManager::SetValue("tw_action_text2", "");
++	gui_changePage("singleaction_page");
++	// now immediately return to the GUI main loop (the action runs in the background thread)
++	// put all things that need to be done after the command is finished into ors_command_done, not here
++}
++
+ static void ors_command_read()
+ {
+ 	char command[1024];
+@@ -700,24 +723,13 @@ static void ors_command_read()
+ 				DataManager::GetValue(value, value);
+ 				DataManager::SetValue(varName, value);
+ 				ors_command_done();
++			} else if (GUIAction::Is_Thread_Running()) {
++				// The action thread is still running (without tw_busy: it is ending, or it is an
++				// action such as ftls, which may itself wait for a "twrp xset"). The command needs
++				// that thread: start it from the GUI loop once the thread has ended.
++				ors_pending = command;
+ 			} else {
+-				// mirror output messages
+-				gui_set_FILE(orsout);
+-				// close orsout and restart listener after command is done
+-				OpenRecoveryScript::Call_After_CLI_Command(ors_command_done);
+-				// run the command in a threaded action...
+-				DataManager::SetValue("tw_action", "twcmd");
+-				DataManager::SetValue("tw_action_param", command);
+-				// ...and switch back to the current page when finished
+-				std::string currentPage = PageManager::GetCurrentPage();
+-				DataManager::SetValue("tw_has_action2", "1");
+-				DataManager::SetValue("tw_action2", "page");
+-				DataManager::SetValue("tw_action2_param", currentPage);
+-				DataManager::SetValue("tw_action_text1", gui_lookup("running_recovery_commands", "Running Recovery Commands"));
+-				DataManager::SetValue("tw_action_text2", "");
+-				gui_changePage("singleaction_page");
+-				// now immediately return to the GUI main loop (the action runs in the background thread)
+-				// put all things that need to be done after the command is finished into ors_command_done, not here
++				ors_command_start(command);
+ 			}
+ 		}
+ 	}
+@@ -813,15 +825,25 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ 			ors_command_cleanup();
+ 		if (!GUIAction::Is_Thread_Running())
+ 			Fox_Command_Dispatcher::FinishDoneCommand();
++		if (orsout && !ors_pending.empty() && !GUIAction::Is_Thread_Running()) {
++			std::string command;
++			command.swap(ors_pending);
++			ors_command_start(command);
++		}
+ 		bool command_active = Fox_Remote_State::CommandActive(orsout != NULL);
+-		// orsout is non-NULL if a command is still running. Without tw_busy a running thread is about
+-		// to end, let the command wait for it.
+-		bool read_ors = ors_read_fd > 0 && !command_active &&
+-			(!GUIAction::Is_Thread_Running() || DataManager::GetIntValue("tw_busy") != 0);
++		// orsout is non-NULL if a command is still running. A twrp command is always read: one that
++		// does not need the action thread (xset, changepage, ...) is done at once, also for an
++		// action that waits for it, the others wait in ors_pending for the thread to end.
++		bool read_ors = ors_read_fd > 0 && !command_active;
+ 		if (read_ors) {
+ 			FD_SET(ors_read_fd, &fdset);
+ 		}
+-		if (Fox_Channel::InputFd() > 0 && !command_active) {
++		// A fox command runs in the action thread: while a thread without tw_busy is running (it is
++		// ending, or it is an action such as ftls) the request waits in the FIFO instead of being
++		// dropped with "Another threaded action is already running". With tw_busy it is refused.
++		bool read_fox = Fox_Channel::InputFd() > 0 && !command_active &&
++			(!GUIAction::Is_Thread_Running() || DataManager::GetIntValue("tw_busy") != 0);
++		if (read_fox) {
+ 			FD_SET(Fox_Channel::InputFd(), &fdset);
+ 		}
+ 		// Watched unconditionally -- cancellation must work while a command runs.
+@@ -839,7 +861,7 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ #ifndef TW_OEM_BUILD
+ 			if (read_ors && ors_read_fd > 0 && FD_ISSET(ors_read_fd, &fdset))
+ 				ors_command_read();
+-			if (Fox_Channel::InputFd() > 0 && !command_active && FD_ISSET(Fox_Channel::InputFd(), &fdset))
++			if (read_fox && Fox_Channel::InputFd() > 0 && FD_ISSET(Fox_Channel::InputFd(), &fdset))
+ 				Fox_Channel::HandleInput();
+ 			if (Fox_Channel::CancelFd() > 0 && FD_ISSET(Fox_Channel::CancelFd(), &fdset)) {
+ 				if (Fox_Channel::HandleCancel(orsout != NULL))
+-- 
+2.34.1
+
