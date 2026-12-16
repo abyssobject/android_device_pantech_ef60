@@ -11,7 +11,17 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # NullPointerException at every boot (11-28). Leave it out until audio works.
 TARGET_EXCLUDES_AUDIOFX := true
 
-# Lunaris AOSP (vendor/lineage/config/lunaris.mk reads these, so they come before it)
+# RisingOS Revived (vendor/rising/config, read while common_full_phone.mk is inherited below)
+# Design capacity of the specification sheet (the same value as battery.capacity in power_profile.xml)
+RISING_BATTERY_CAPACITY := 3150
+RISING_MAINTAINER := abyssobject
+PRODUCT_BUILD_PROP_OVERRIDES += \
+    RisingChipset="Snapdragon 800 (MSM8974)" \
+    RisingMaintainer="abyssobject"
+# VANILLA build (no Google apps built in; see README, RisingOS Revived)
+WITH_GMS := false
+
+# ROM feature flags read by vendor/lineage (Lunaris and RisingOS Revived share them)
 # Face unlock: its native libraries exist for arm64 only, ef60 is a 32-bit device
 TARGET_FACE_UNLOCK_SUPPORTED := false
 # Window blur: several full-screen passes per frame, too expensive for the Adreno 330

@@ -132,7 +132,9 @@ PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)
 
 # Firmware (modem/wcnss/adsp/a330 microcode) from the stock firmware partitions / vendor_pantech
-$(call inherit-product-if-exists, vendor/pantech/ef60-mainline/ef60-mainline-vendor.mk)
+# Required: without it the Adreno 330 microcode and the Venus firmware are missing from the image
+# and the GPU and the video codecs fail at run time, so a missing vendor tree must fail the build.
+$(call inherit-product, vendor/pantech/ef60/ef60-mainline-vendor.mk)
 
 # /vendor/firmware/{adsp,wcnss,modem,mba}.* -> /firmware/image/* (stock modem partition)
 include device/pantech/ef60/firmware/firmware.mk
