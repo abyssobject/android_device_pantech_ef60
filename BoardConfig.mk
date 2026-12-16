@@ -109,6 +109,8 @@ TW_EXCLUDE_APEX := true
 TW_EXCLUDE_PYTHON := true
 TW_EXCLUDE_LPDUMP := true
 TW_EXCLUDE_LPTOOLS := true
+# nothing in the recovery links or loads libxml2 (0.8 MB)
+TW_EXCLUDE_LIBXML2 := true
 # File based encryption (Adiantum, policy v1) with keystore2
 TW_INCLUDE_CRYPTO := true
 TW_INCLUDE_CRYPTO_FBE := true
