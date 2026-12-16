@@ -1,0 +1,73 @@
+From 87464daeb912c6b24bce5a7dcc33a503d0b868b8 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:54:27 +0900
+Subject: [PATCH 37/37] openrecoveryscript: sideload as the GUI does
+
+The ORS sideload (also "fox sideload") still followed the old
+apply_from_adb() flow: it called TWinstall_zip() on /sideload/package.zip
+after twrp_sideload() returned. twrp_sideload() installs the package
+itself and closes the FUSE package before it returns, so every sideload
+printed "Installing zip file" a second time and the outcome of the real
+install was replaced by that of a package that no longer exists.
+
+It also left MTP running while minadbd took the USB gadget: the MTP
+server lost its endpoints ("cannot open bulk in ep", "Failed to start usb
+driver!") and stayed down after the sideload.
+
+Take the result of twrp_sideload(), wipe cache/dalvik as the GUI action
+does, and stop MTP before / restore it after, as GUIAction::adbsideload.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ openrecoveryscript.cpp | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+
+diff --git a/openrecoveryscript.cpp b/openrecoveryscript.cpp
+index 595e65e..fb15578 100755
+--- a/openrecoveryscript.cpp
++++ b/openrecoveryscript.cpp
+@@ -411,24 +411,24 @@ int OpenRecoveryScript::run_script_file(void) {
+ 				DataManager::SetValue("tw_action_text2", gui_parse_text("{@sideload}"));
+ 				install_cmd = -1;
+ 
+-				int wipe_cache = 0;
+-				string result;
+-				// pid_t sideload_child_pid;
+-
+ 				gui_msg("start_sideload=Starting ADB sideload feature...");
++				// As the sideload action of the GUI: MTP shares the USB gadget with
++				// minadbd, so it stops first and comes back afterwards.
++				bool mtp_was_enabled = TWFunc::Toggle_MTP(false);
+ 
+-				// ret_val = apply_from_adb("/", &sideload_child_pid);
++				// twrp_sideload() installs the package itself (AdbInstallPackageHandler)
++				// and returns that result; the FUSE package is gone once it returns.
+ 				Device::BuiltinAction reboot_action = Device::REBOOT_BOOTLOADER;
+ 				ret_val = twrp_sideload("/", &reboot_action);
+ 				if (ret_val != 0) {
+ 					if (ret_val == -2)
+ 						gui_err("need_new_adb=You need adb 1.0.32 or newer to sideload to this device.");
+ 					ret_val = 1; // failure
+-				} else if (TWinstall_zip(FUSE_SIDELOAD_HOST_PATHNAME, &wipe_cache) == 0) {
+-					if (wipe_cache)
+-						PartitionManager.Wipe_By_Path("/cache");
+ 				} else {
+-					ret_val = 1; // failure
++					if (DataManager::GetIntValue("tw_wipe_cache"))
++						PartitionManager.Wipe_By_Path("/cache");
++					if (DataManager::GetIntValue("tw_wipe_dalvik"))
++						PartitionManager.Wipe_Dalvik_Cache();
+ 				}
+ 				PartitionManager.Unlock_Block_Partitions();
+ 				PartitionManager.Update_System_Details();
+@@ -447,6 +447,7 @@ int OpenRecoveryScript::run_script_file(void) {
+ 				}
+ 
+ 				property_set("ctl.start", "adbd");
++				TWFunc::Toggle_MTP(mtp_was_enabled);
+ 				gui_msg("done=Done.");
+ 			} else if (strcmp(command, "fixperms") == 0 || strcmp(command, "fixpermissions") == 0 || strcmp(command, "fixcontexts") == 0) {
+ 				ret_val = PartitionManager.Fix_Contexts();
+-- 
+2.34.1
+
