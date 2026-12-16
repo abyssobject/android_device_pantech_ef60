@@ -1,7 +1,7 @@
 From 77956c4c9296638fefd2aeb9b7a80989a6ddf994 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 13:38:02 +0900
-Subject: [PATCH 42/42] mtp: send the events from one thread
+Subject: [PATCH 42/43] mtp: send the events from one thread
 
 sendEvent() started a detached thread for each event, each blocked in a
 write to the interrupt endpoint until the host read it. A file that grows

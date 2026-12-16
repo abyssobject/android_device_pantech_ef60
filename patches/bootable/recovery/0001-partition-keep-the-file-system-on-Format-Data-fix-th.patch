@@ -1,7 +1,7 @@
 From f6b27817c6c8d911dc1e55adc2c7f99a22891e55 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:20:06 +0900
-Subject: [PATCH 01/42] partition: keep the file system on Format Data, fix the
+Subject: [PATCH 01/43] partition: keep the file system on Format Data, fix the
  f2fs format
 
 Format Data (Wipe_Encryption) formatted with the fstab type unless

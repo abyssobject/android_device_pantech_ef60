@@ -1,0 +1,70 @@
+From a226a6e7a96099629036cf2784d335a2e2ab7d59 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:01:34 +0900
+Subject: [PATCH 43/43] gui: close the output of a twrp command done in the GUI
+ loop at once
+
+0039 reads "twrp xset" while the ftls action runs, but the GUI loop
+closed orsout only when no action thread ran: xset was done, ftls waited
+for twrp, twrp read orsout until it was closed and the checksum page
+still stayed on "Calculating...".
+
+Commands done in the GUI loop itself (xset, changepage, reloadtheme,
+dumpstrings) have no thread to wait for: close their output and set up
+the FIFOs again right away. Commands run in the action thread are closed
+as before, after the thread has ended.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/gui.cpp | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index ef0876e..7910a42 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -657,6 +657,14 @@ static void ors_command_cleanup()
+ 	orsout = NULL;
+ }
+ 
++// a command done here in the GUI loop: no thread to wait for, the client may go on at once (it
++// can be the action thread itself, ftls runs "twrp xset" and waits for it)
++static void ors_command_done_inline()
++{
++	gui_set_FILE(NULL);
++	ors_command_cleanup();
++}
++
+ // run a CLI command in the action thread, orsout is open
+ static void ors_command_start(const std::string& command)
+ {
+@@ -706,14 +714,14 @@ static void ors_command_read()
+ 			if (strlen(command) == 11 && strncmp(command, "dumpstrings", 11) == 0) {
+ 				gui_set_FILE(orsout);
+ 				PageManager::GetResources()->DumpStrings();
+-				ors_command_done();
++				ors_command_done_inline();
+ 			} else if (strlen(command) == 11 && strncmp(command, "reloadtheme", 11) == 0) {
+ 				PageManager::RequestReload();
+-				ors_command_done();
++				ors_command_done_inline();
+ 			} else if (strlen(command) > 11 && strncmp(command, "changepage=", 11) == 0) {
+ 				char* pg = &command[11];
+ 				gui_changePage(pg);
+-				ors_command_done();
++				ors_command_done_inline();
+ 			} else if (strlen(command) > 5 && strncmp(command, "xset ", 5) == 0) {
+ 				char* xsetcom = &command[5];
+ 				std::string setst = string(xsetcom);
+@@ -722,7 +730,7 @@ static void ors_command_read()
+ 
+ 				DataManager::GetValue(value, value);
+ 				DataManager::SetValue(varName, value);
+-				ors_command_done();
++				ors_command_done_inline();
+ 			} else if (GUIAction::Is_Thread_Running()) {
+ 				// The action thread is still running (without tw_busy: it is ending, or it is an
+ 				// action such as ftls, which may itself wait for a "twrp xset"). The command needs
+-- 
+2.34.1
+

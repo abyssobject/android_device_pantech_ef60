@@ -100,10 +100,26 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0039 | `twrp xset` from a threaded action (file manager checksums hung on "Calculating..."), no lost fox request while an action thread ends |
 | bootable/recovery | 0040 | build: the relink packages depend on the files they copy (an incremental build kept old libraries in the ramdisk) |
 | bootable/recovery | 0041 | the language of the settings is loaded before the system_readonly page |
+| bootable/recovery | 0042 | MTP events from one thread (a large adb push to /sdcard piled up event threads, the MTP server aborted and took adb down) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
 | external/f2fs-tools | 0001 | mkfs.f2fs: discard in steps, no secure discard |
 
 ## Install
 
-<!-- filled in after the hardware tests -->
+The build writes `OrangeFox-R12.0_linux7-Unofficial-ef60.img` and `.zip` to
+`out/target/product/ef60/`. The recovery partition is 32 MiB; the image is a boot image v0 with a
+QCDT (`--dt`), the ramdisk must stay at or under 18874368 bytes (the bootloader loads it into a
+fixed window).
+
+1. Keep a copy of the recovery that is installed now:
+   `adb shell dd if=/dev/block/by-name/recovery of=/sdcard/recovery-old.img`.
+2. Try the image from RAM first, nothing is written: `fastboot boot OrangeFox-...img`.
+3. Install from the running OrangeFox (or any recovery): put the OrangeFox ZIP on the internal
+   storage (not in /tmp) and install it from the Files page, or `twrp install /sdcard/....zip`.
+   The ZIP writes only the recovery partition, puts the Fox files (Magisk, addons) in
+   `/sdcard/Fox/FoxFiles`, resets the Fox settings and reboots to the recovery.
+   `fastboot flash recovery OrangeFox-...img` writes the same partition.
+
+Lunaris does not write the recovery partition back: `install-recovery.sh` is on the system
+partition but no init service runs it, and `persist.vendor.recovery_update` is false.
