@@ -1,7 +1,7 @@
 From d5ac5f6367f1e805de1c2ffb7c88be3cf2259dc6 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:29:23 +0900
-Subject: [PATCH 13/27] openrecoveryscript: restore: check the digest unless M
+Subject: [PATCH 13/28] openrecoveryscript: restore: check the digest unless M
  is given
 
 The variable enables the check when it is 1 (restore_enable_digest_chk on

@@ -1,0 +1,134 @@
+From d951444793ca9a620af0929a478a330d7410b328 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:34:20 +0900
+Subject: [PATCH 28/28] fox_fifo: finish a command in the GUI loop, set up
+ foxin before foxout closes
+
+CommandDone() runs in the thread of the foxcmd action. It closed foxin and
+made the FIFOs again there while the GUI loop could be in select() on the
+same descriptor, and it closed foxout first: the client exits on that and
+may write its next request to the FIFO that is removed a moment later, so
+the request is lost.
+
+CommandDone() now only flushes the log and records the result code; the
+GUI loop finishes the command once the action thread has ended. Finish()
+writes the result, sets up foxin again and closes foxout last, so the next
+client always finds the new FIFO. It sets up foxin again only for a FIFO
+request (the unused was_fifo): a job transport is not the FIFO, and
+re-making foxin then could drop a FIFO request that arrives at that time.
+---
+ fox_fifo/fox_command_dispatcher.cpp | 28 ++++++++++++++++++++++------
+ fox_fifo/fox_command_dispatcher.hpp |  2 ++
+ gui/gui.cpp                         |  3 +++
+ 3 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/fox_fifo/fox_command_dispatcher.cpp b/fox_fifo/fox_command_dispatcher.cpp
+index add720b..9abbed6 100644
+--- a/fox_fifo/fox_command_dispatcher.cpp
++++ b/fox_fifo/fox_command_dispatcher.cpp
+@@ -10,6 +10,8 @@
+ 
+ #include "fox_command_dispatcher.hpp"
+ 
++#include <atomic>
++
+ #include "fox_channel.hpp"
+ #include "fox_fifo.hpp"
+ #include "fox_protocol.hpp"
+@@ -70,6 +72,9 @@ public:
+ 		return transport_ != nullptr;
+ 	}
+ 
++	// GUI thread only. The client exits when the transport is closed and may send the next request
++	// at once: foxin is set up again before that, else the request goes to the FIFO that is about to
++	// be removed. A job transport is not the FIFO: foxin stays as it is.
+ 	void Finish(int code)
+ 	{
+ 		if (!transport_)
+@@ -77,8 +82,9 @@ public:
+ 		bool was_fifo = fifo_;
+ 		CloseLog();  // flush trailing log output before the result event
+ 		Fox_Protocol::WriteResultEvent(transport_, id_, code);
++		if (was_fifo && DataManager::GetIntValue("tw_page_done") == 0)
++			Fox_Channel::RearmInput();
+ 		Close();
+-		Fox_Channel::RearmInput();
+ 	}
+ 
+ 	// Close just the log stream. fclose() runs the funopen close callback, which
+@@ -113,6 +119,9 @@ private:
+ 
+ CommandOutput g_output;
+ bool g_pending_screencap = false;
++// Set by CommandDone() in the action thread, handled by the GUI loop (FinishDoneCommand())
++std::atomic<bool> g_command_done{false};
++std::atomic<int> g_command_done_code{0};
+ 
+ // The positional control verbs (screenstream/input/base64-screencap) are
+ // handled inline from the typed request rather than going through the GUI
+@@ -270,16 +279,23 @@ bool Fox_Command_Dispatcher::CancelRequested(bool legacy_command_active)
+ 	return false;
+ }
+ 
++// Called in the thread of the action. Closing foxin and making the FIFOs again here races with the
++// select() of the GUI loop on the same descriptors, and the client could send its next request
++// before foxin is set up again: the GUI loop finishes the command once this thread has ended.
+ void Fox_Command_Dispatcher::CommandDone(int code)
+ {
+ 	gui_fox_progress_end();
+ 	g_output.CloseLog();  // flush trailing log output before the result event
+-	if (g_output.transport())
+-		Fox_Protocol::WriteResultEvent(g_output.transport(), g_output.id(), code);
+-	g_output.Close();
++	g_command_done_code.store(code);
++	g_command_done.store(true);
++}
+ 
+-	if (DataManager::GetIntValue("tw_page_done") == 0)
+-		Fox_Channel::RearmInput();
++bool Fox_Command_Dispatcher::FinishDoneCommand()
++{
++	if (!g_command_done.exchange(false))
++		return false;
++	g_output.Finish(g_command_done_code.load());
++	return true;
+ }
+ 
+ void Fox_Command_Dispatcher::ResetPendingIfIdle()
+diff --git a/fox_fifo/fox_command_dispatcher.hpp b/fox_fifo/fox_command_dispatcher.hpp
+index 8d5feaf..fc45f33 100644
+--- a/fox_fifo/fox_command_dispatcher.hpp
++++ b/fox_fifo/fox_command_dispatcher.hpp
+@@ -40,6 +40,8 @@ public:
+ 	static bool CapturePendingFrameIfNeeded();
+ 	static bool CancelRequested(bool legacy_command_active);
+ 	static void CommandDone(int code = 0);
++	// GUI loop, when no action thread runs: finish the command that CommandDone() ended
++	static bool FinishDoneCommand();
+ 	static void ResetPendingIfIdle();
+ };
+ 
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index bb3fe85..5573eab 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -55,6 +55,7 @@ extern "C"
+ #include "../openrecoveryscript.hpp"
+ #include "../orscmd/orscmd.h"
+ #include "../fox_fifo/fox_channel.hpp"
++#include "../fox_fifo/fox_command_dispatcher.hpp"
+ #include "../fox_fifo/fox_remote_state.hpp"
+ #include "../fox_fifo/fox_screen_service.hpp"
+ #include "../fox_fifo/fox_screen_stream.hpp"
+@@ -810,6 +811,8 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ #ifndef TW_OEM_BUILD
+ 		if (orsout && ors_done.get_value() && !GUIAction::Is_Thread_Running())
+ 			ors_command_cleanup();
++		if (!GUIAction::Is_Thread_Running())
++			Fox_Command_Dispatcher::FinishDoneCommand();
+ 		bool command_active = Fox_Remote_State::CommandActive(orsout != NULL);
+ 		// orsout is non-NULL if a command is still running. Without tw_busy a running thread is about
+ 		// to end, let the command wait for it.
+-- 
+2.34.1
+
