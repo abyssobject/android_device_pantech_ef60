@@ -1,0 +1,69 @@
+From 7e7522198f83437115dd527bb6cb6b1a86c2baf7 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:12:45 +0900
+Subject: [PATCH 60/63] partition: mount vfat with utf8, as vold does
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A vfat microSD card or USB stick was mounted without options, so the kernel
+gave the long names (UTF-16 on the disk) to user space in its default
+iocharset, iso8859-1 (CONFIG_FAT_DEFAULT_IOCHARSET, no
+CONFIG_FAT_DEFAULT_UTF8). Korean and other non-Latin names read as "??":
+"/external_sd/사진/여름 휴가.txt" listed as "??/?? ??.txt" and could not be
+opened, so such files could not be copied or backed up either, and a folder
+made in the recovery ("음악") was written to the card in the wrong letters.
+
+Mount vfat with "utf8" (also on the retry without the fstab options and on
+the vfat retry of a failed exfat mount), as Android's vold does. exfat needs
+nothing: its default iocharset is utf8.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partition.cpp | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/partition.cpp b/partition.cpp
+index 4f8cc64..174d2cd 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -1656,6 +1656,8 @@ bool TWPartition::Mount(bool Display_Error) {
+ 	int exfat_mounted = 0;
+ 	unsigned int flags = Mount_Flags;
+ 	string mount_fs = "";
++	string fs_options;
++	const char* fallback_options = NULL;
+ 
+ 	if (Is_Mounted()) {
+ 		Reinstall_FBE_Keys(); // the script of a zip may have mounted it
+@@ -1762,13 +1764,24 @@ bool TWPartition::Mount(bool Display_Error) {
+ 	if (Current_File_System == "exfat" && TWFunc::Path_Exists("/sys/module/texfat"))
+ 		mount_fs = "texfat";
+ 
++	// vfat keeps the long names in UTF-16. Without "utf8" the kernel gives them to user space in its
++	// default iocharset (CONFIG_FAT_DEFAULT_IOCHARSET, iso8859-1), which has no Korean or other
++	// non-Latin letters: such names read as "??", their files can be neither opened nor copied, and
++	// names made here are written wrong. Android's vold mounts vfat with "utf8" too.
++	fs_options = Mount_Options;
++	if (mount_fs == "vfat") {
++		if (fs_options.find("utf8") == string::npos && fs_options.find("iocharset") == string::npos)
++			fs_options += fs_options.empty() ? "utf8" : ",utf8";
++		fallback_options = "utf8";
++	}
++
+ 	if (!exfat_mounted &&
+-		mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), mount_fs.c_str(), flags, Mount_Options.c_str()) != 0 &&
+-		mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), mount_fs.c_str(), flags, NULL) != 0) {
++		mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), mount_fs.c_str(), flags, fs_options.c_str()) != 0 &&
++		mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), mount_fs.c_str(), flags, fallback_options) != 0) {
+ #ifdef TW_NO_EXFAT_FUSE
+ 		if (Current_File_System == "exfat") {
+ 			LOGINFO("Mounting exfat failed, trying vfat...\n");
+-			if (mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), "vfat", 0, NULL) != 0) {
++			if (mount(Actual_Block_Device.c_str(), Mount_Point.c_str(), "vfat", 0, "utf8") != 0) {
+ 				if (Display_Error)
+ 					gui_msg(Msg(msg::kError, "fail_mount=Failed to mount '{1}' ({2})")(Mount_Point)(strerror(errno)));
+ 				else
+-- 
+2.34.1
+

@@ -1,0 +1,44 @@
+From c0deb22b4c3c4ed5e31aff2bfaa4a30c2f3cd107 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:42:57 +0900
+Subject: [PATCH 63/63] partition: do not mount a removable partition with no
+ device
+
+With an NTFS card taken out, every "Updating partition details" ran
+"mount.ntfs -o ro /dev/block/mmcblk1p1 /external_sd" and printed
+"ntfs-3g: Failed to access volume ... No such file or directory" to the
+console. Mount() looked the block device up again but went on whether
+or not it was found, with the file system the card had last.
+
+Return after Find_Actual_Block_Device() when the partition is not
+present, with the usual mount error when the caller wants one.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ partition.cpp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/partition.cpp b/partition.cpp
+index 174d2cd..cf7a523 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -1669,6 +1669,16 @@ bool TWPartition::Mount(bool Display_Error) {
+ 
+ 	Find_Actual_Block_Device();
+ 
++	// No device (a card or stick taken out): nothing to mount. Going on would run the mount
++	// helper of the file system it had last, such as mount.ntfs, on a node that is gone.
++	if (!Is_Present) {
++		if (Display_Error)
++			gui_msg(Msg(msg::kError, "fail_mount=Failed to mount '{1}' ({2})")(Mount_Point)(strerror(ENOENT)));
++		else
++			LOGINFO("Unable to mount '%s': no block device\n", Mount_Point.c_str());
++		return false;
++	}
++
+ 	// Check the current file system before mounting
+ 	Check_FS_Type();
+ 	if (Current_File_System == "exfat" && TWFunc::Path_Exists("/system/bin/exfat-fuse")) {
+-- 
+2.34.1
+

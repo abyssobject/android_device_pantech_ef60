@@ -1,0 +1,256 @@
+From 87e16455948fc6a501ab3c7e887b5d05fc72b756 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:18:51 +0900
+Subject: [PATCH 61/63] minuitwrp: draw characters the theme font lacks with
+ wqy-microhei
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The theme fonts (Google Sans and the others) have no Korean, Chinese or
+Japanese letters, and the renderer drew what a font has no glyph for as the
+font's empty glyph. Only the languages whose language file swaps every theme
+font for wqy-microhei showed such text: in English (the default) and the
+other languages a file or folder named in Korean ("사진", "카카오톡 받은
+파일") was a blank line in the file manager, and so were such names in the
+backup list, the install list and the console.
+
+wqy-microhei comes with the theme fonts (TW_EXTRA_LANGUAGES). When a font has
+no glyph for a character, take it from that font, opened beside the font the
+first time it is needed (at the same size; no file, no fallback). Its glyphs
+are kept in the glyph cache under negative indexes, and kerning is looked up
+only between the font's own glyphs.
+
+Clip the glyph to the text surface when copying it: a glyph reaching over the
+base or below the font height (as the fallback glyphs can) was copied past
+the buffer, and one with a negative left was moved to the start of the
+buffer (the FIXME of 'j').
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ minuitwrp/include/minuitwrp/truetype.hpp |   7 ++
+ minuitwrp/truetype.cpp                   | 113 ++++++++++++++++++-----
+ 2 files changed, 99 insertions(+), 21 deletions(-)
+
+diff --git a/minuitwrp/include/minuitwrp/truetype.hpp b/minuitwrp/include/minuitwrp/truetype.hpp
+index 72b7620..bb44f4e 100755
+--- a/minuitwrp/include/minuitwrp/truetype.hpp
++++ b/minuitwrp/include/minuitwrp/truetype.hpp
+@@ -64,6 +64,11 @@ typedef struct {
+     int max_height;
+     int base;
+     FT_Face face;
++    // Face for the characters this font has no glyph for (Korean, Chinese or Japanese names in
++    // a Latin theme font), opened the first time one is needed. Its glyphs are kept in
++    // glyph_cache under -(index + 1).
++    FT_Face fallback_face;
++    bool fallback_tried;
+     std::map<int, TrueTypeCacheEntry*> glyph_cache;
+     std::map<StringCacheKey, StringCacheEntry*> string_cache;
+     pthread_mutex_t mutex;
+@@ -99,6 +104,8 @@ public:
+     static void* gr_ttf_scaleFont(void *font, int max_width, int measured_width);
+     static void gr_ttf_freeStringCache(void *key, void *value, void *context __unused);
+     static void gr_ttf_freeFont(void *font);
++    static FT_Face gr_ttf_fallback_face(TrueTypeFont *font);
++    static int gr_ttf_char_index(TrueTypeFont *font, unsigned int unicode);
+     static TrueTypeCacheEntry* gr_ttf_glyph_cache_peek(TrueTypeFont *font, int char_index);
+     static TrueTypeCacheEntry* gr_ttf_glyph_cache_get(TrueTypeFont *font, int char_index);
+     static int gr_ttf_copy_glyph_to_surface(GGLSurface *dest, FT_BitmapGlyph glyph, int offX, int offY, int base);
+diff --git a/minuitwrp/truetype.cpp b/minuitwrp/truetype.cpp
+index 22113af..8b04936 100644
+--- a/minuitwrp/truetype.cpp
++++ b/minuitwrp/truetype.cpp
+@@ -129,6 +129,8 @@ void* twrpTruetype::gr_ttf_loadFont(const char *filename, int size, int dpi) {
+ 	res->size = size;
+ 	res->dpi = dpi;
+ 	res->face = face;
++	res->fallback_face = NULL;
++	res->fallback_tried = false;
+ 	res->max_height = -1;
+ 	res->base = -1;
+ 	res->refcount = 1;
+@@ -193,6 +195,8 @@ void twrpTruetype::gr_ttf_freeFont(void *font) {
+ 		delete d->key;
+ 
+ 		FT_Done_Face(d->face);
++		if (d->fallback_face)
++			FT_Done_Face(d->fallback_face);
+ 
+ 		StringCacheMap::iterator stringCacheEntryIt = d->string_cache.begin();
+ 		while (stringCacheEntryIt != d->string_cache.end()) {
+@@ -217,6 +221,57 @@ void twrpTruetype::gr_ttf_freeFont(void *font) {
+ 	pthread_mutex_unlock(&font_data.mutex);
+ }
+ 
++// The theme fonts have Latin (and some Cyrillic and Greek) letters only. A file name in Korean,
++// Chinese or Japanese was drawn as blanks in every language but those, whose language file
++// swaps the theme fonts for wqy-microhei. That font comes with the theme fonts
++// (TW_EXTRA_LANGUAGES): use it, beside the font, for the characters the font has no glyph for.
++#define FALLBACK_FONT_FILE "wqy-microhei.ttf"
++
++FT_Face twrpTruetype::gr_ttf_fallback_face(TrueTypeFont *font) {
++	if (font->fallback_tried)
++		return font->fallback_face;
++	font->fallback_tried = true;
++
++	std::string path = font->key->path;
++	size_t slash = path.find_last_of('/');
++	std::string dir = slash == std::string::npos ? "" : path.substr(0, slash + 1);
++	std::string fallback = dir + FALLBACK_FONT_FILE;
++	if (path == fallback || access(fallback.c_str(), R_OK) != 0)
++		return NULL;
++
++	FT_Face face;
++	pthread_mutex_lock(&font_data.mutex); // FT_New_Face uses the shared library object
++	int error = FT_New_Face(font_data.ft_library, fallback.c_str(), 0, &face);
++	pthread_mutex_unlock(&font_data.mutex);
++	if (error) {
++		fprintf(stderr, "Failed to load truetype face %s: %d\n", fallback.c_str(), error);
++		return NULL;
++	}
++	error = FT_Set_Char_Size(face, 0, font->size*16, font->dpi, font->dpi);
++	if (error) {
++		fprintf(stderr, "Failed to set truetype face size to %d, dpi %d: %d\n", font->size, font->dpi, error);
++		FT_Done_Face(face);
++		return NULL;
++	}
++	font->fallback_face = face;
++	return face;
++}
++
++// Glyph of a character: its index in the font, or -(index + 1) in the fallback face when only
++// that one has it. 0 (no glyph) when neither has it.
++int twrpTruetype::gr_ttf_char_index(TrueTypeFont *font, unsigned int unicode) {
++	int char_idx = FT_Get_Char_Index(font->face, unicode);
++	if (char_idx || unicode < 0x80)
++		return char_idx;
++	FT_Face fallback = gr_ttf_fallback_face(font);
++	if (fallback) {
++		int fallback_idx = FT_Get_Char_Index(fallback, unicode);
++		if (fallback_idx)
++			return -(fallback_idx + 1);
++	}
++	return 0;
++}
++
+ TrueTypeCacheEntry* twrpTruetype::gr_ttf_glyph_cache_peek(TrueTypeFont *font, int char_index) {
+ 	TrueTypeCacheEntryMap::iterator glyphCacheItr = font->glyph_cache.find(char_index);
+ 
+@@ -231,7 +286,15 @@ TrueTypeCacheEntry* twrpTruetype::gr_ttf_glyph_cache_get(TrueTypeFont *font, int
+ 	TrueTypeCacheEntry* res = nullptr;
+ 	if(glyphCacheItr == font->glyph_cache.end())
+ 	{
+-		int error = FT_Load_Glyph(font->face, char_index, FT_LOAD_RENDER);
++		FT_Face face = font->face;
++		int glyph_index = char_index;
++		if (char_index < 0) {
++			face = font->fallback_face;
++			glyph_index = -char_index - 1;
++			if (!face)
++				return nullptr;
++		}
++		int error = FT_Load_Glyph(face, glyph_index, FT_LOAD_RENDER);
+ 		if(error)
+ 		{
+ 			fprintf(stderr, "Failed to load glyph idx %d: %d\n", char_index, error);
+@@ -239,7 +302,7 @@ TrueTypeCacheEntry* twrpTruetype::gr_ttf_glyph_cache_get(TrueTypeFont *font, int
+ 		}
+ 
+ 		FT_BitmapGlyph glyph;
+-		error = FT_Get_Glyph(font->face->glyph, (FT_Glyph*)&glyph);
++		error = FT_Get_Glyph(face->glyph, (FT_Glyph*)&glyph);
+ 		if(error)
+ 		{
+ 			fprintf(stderr, "Failed to copy glyph %d: %d\n", char_index, error);
+@@ -259,28 +322,35 @@ TrueTypeCacheEntry* twrpTruetype::gr_ttf_glyph_cache_get(TrueTypeFont *font, int
+ }
+ 
+ int twrpTruetype::gr_ttf_copy_glyph_to_surface(GGLSurface *dest, FT_BitmapGlyph glyph, int offX, int offY, int base) {
+-	unsigned y;
+-	uint8_t *src_itr = glyph->bitmap.buffer;
+-	uint8_t *dest_itr = dest->data;
+-
+ 	if(glyph->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
+ 	{
+ 		fprintf(stderr, "Unsupported pixel mode in FT_BitmapGlyph %d\n", glyph->bitmap.pixel_mode);
+ 		return -1;
+ 	}
+ 
+-	dest_itr += (offY + base - glyph->top)*dest->stride + (offX + glyph->left);
+-
+-	// FIXME: if glyph->left is negative and everything else is 0 (e.g. letter 'j' in Roboto-Regular),
+-	// the result might end up being before the buffer - I'm not sure how to properly handle this.
+-	if(dest_itr < dest->data)
+-		dest_itr = dest->data;
++	// Copy only the part of the glyph that lies on the surface. A glyph can reach out of it: on
++	// the left ('j' of Roboto-Regular has a negative left), above the base or below the font height
++	// the surface was made for (glyphs of the fallback face); the rows were copied in any case,
++	// before or past the buffer.
++	int x0 = offX + glyph->left;
++	int y0 = offY + base - glyph->top;
++	int src_x = 0, width = (int)glyph->bitmap.width;
++	if (x0 < 0) {
++		src_x = -x0;
++		width += x0;
++		x0 = 0;
++	}
++	if (x0 + width > (int)dest->width)
++		width = (int)dest->width - x0;
++	if (width <= 0)
++		return 0;
+ 
+-	for(y = 0; y < glyph->bitmap.rows; ++y)
++	for (unsigned y = 0; y < glyph->bitmap.rows; ++y)
+ 	{
+-		memcpy(dest_itr, src_itr, glyph->bitmap.width);
+-		src_itr += glyph->bitmap.pitch;
+-		dest_itr += dest->stride;
++		int dest_y = y0 + (int)y;
++		if (dest_y < 0 || dest_y >= (int)dest->height)
++			continue;
++		memcpy(dest->data + dest_y*dest->stride + x0, glyph->bitmap.buffer + y*glyph->bitmap.pitch + src_x, width);
+ 	}
+ 	return 0;
+ }
+@@ -359,14 +429,15 @@ int twrpTruetype::gr_ttf_render_text(TrueTypeFont *font, GGLSurface *surface, co
+ 		text_itr += utf_bytes;
+ 		bytes_rendered += utf_bytes;
+ 
+-		char_idx = FT_Get_Char_Index(f->face, unicode);
++		char_idx = gr_ttf_char_index(f, unicode);
+ 		char_idxs[char_idxs_len] = char_idx;
+ 		ent = gr_ttf_glyph_cache_get(f, char_idx);
+ 		if(ent)
+ 		{
+ 			diff = ent->glyph->root.advance.x >> 16;
+ 
+-			if(FT_HAS_KERNING(f->face) && prev_idx && char_idx)
++			// kerning pairs are of the font's own glyphs
++			if(FT_HAS_KERNING(f->face) && prev_idx > 0 && char_idx > 0)
+ 			{
+ 				FT_Get_Kerning(f->face, prev_idx, char_idx, FT_KERNING_DEFAULT, &delta);
+ 				diff += delta.x >> 6;
+@@ -406,7 +477,7 @@ int twrpTruetype::gr_ttf_render_text(TrueTypeFont *font, GGLSurface *surface, co
+ 	for(i = 0; i < char_idxs_len; ++i)
+ 	{
+ 		char_idx = char_idxs[i];
+-		if(FT_HAS_KERNING(f->face) && prev_idx && char_idx)
++		if(FT_HAS_KERNING(f->face) && prev_idx > 0 && char_idx > 0)
+ 		{
+ 			FT_Get_Kerning(f->face, prev_idx, char_idx, FT_KERNING_DEFAULT, &delta);
+ 			x += delta.x >> 6;
+@@ -526,8 +597,8 @@ int twrpTruetype::gr_ttf_maxExW(const char *s, void *font, int max_width) {
+ 		utf_bytes = utf8_to_unicode(s, &unicode);
+ 		s += utf_bytes;
+ 
+-		char_idx = FT_Get_Char_Index(f->face, unicode);
+-		if(FT_HAS_KERNING(f->face) && prev_idx && char_idx)
++		char_idx = gr_ttf_char_index(f, unicode);
++		if(FT_HAS_KERNING(f->face) && prev_idx > 0 && char_idx > 0)
+ 		{
+ 			FT_Get_Kerning(f->face, prev_idx, char_idx, FT_KERNING_DEFAULT, &delta);
+ 			total_w += delta.x >> 6;
+-- 
+2.34.1
+

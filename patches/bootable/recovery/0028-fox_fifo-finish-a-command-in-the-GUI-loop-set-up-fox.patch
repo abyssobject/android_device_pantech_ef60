@@ -1,7 +1,7 @@
 From d951444793ca9a620af0929a478a330d7410b328 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 10:34:20 +0900
-Subject: [PATCH 28/58] fox_fifo: finish a command in the GUI loop, set up
+Subject: [PATCH 28/63] fox_fifo: finish a command in the GUI loop, set up
  foxin before foxout closes
 
 CommandDone() runs in the thread of the foxcmd action. It closed foxin and

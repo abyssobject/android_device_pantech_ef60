@@ -1,0 +1,105 @@
+From c069a420f579d2695c18d133cf0dabdc5b09a473 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:40:09 +0900
+Subject: [PATCH 62/63] fox: open the command FIFOs close-on-exec
+
+"twrp mount /external_sd" never returned for an NTFS card. The mount
+itself worked: mount.ntfs is a FUSE daemon that stays running, and it
+had inherited the write end of orsout, which the GUI opened without
+O_CLOEXEC. The twrp client reads orsout until EOF, and with a second
+writer alive EOF never came.
+
+Open orsin/orsout, the fox input, output and cancel FIFOs and the
+screen stream writer with O_CLOEXEC, so no program a command starts
+holds them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fox_fifo/fox_channel.cpp       | 8 +++++---
+ fox_fifo/fox_screen_stream.cpp | 5 +++--
+ gui/gui.cpp                    | 6 ++++--
+ 3 files changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/fox_fifo/fox_channel.cpp b/fox_fifo/fox_channel.cpp
+index d17c403..a602775 100644
+--- a/fox_fifo/fox_channel.cpp
++++ b/fox_fifo/fox_channel.cpp
+@@ -47,7 +47,9 @@ void setup_command_fifo()
+ 		return;
+ 	}
+ 
+-	g_input_fd = open(FOX_INPUT_FILE, O_RDONLY | O_NONBLOCK);
++	// O_CLOEXEC on every fox FIFO: a program a command starts may stay running (the FUSE daemon of
++	// mount.ntfs) and must not hold them, or the client never sees EOF.
++	g_input_fd = open(FOX_INPUT_FILE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+ 	if (g_input_fd < 0) {
+ 		LOGINFO("Unable to open %s\n", FOX_INPUT_FILE);
+ 		unlink(FOX_INPUT_FILE);
+@@ -68,7 +70,7 @@ void setup_cancel_fifo()
+ 		set_select_fd();
+ 		return;
+ 	}
+-	g_cancel_fd = open(FOX_CANCEL_FILE, O_RDONLY | O_NONBLOCK);
++	g_cancel_fd = open(FOX_CANCEL_FILE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+ 	if (g_cancel_fd < 0) {
+ 		LOGINFO("Unable to open %s\n", FOX_CANCEL_FILE);
+ 		unlink(FOX_CANCEL_FILE);
+@@ -160,7 +162,7 @@ void Fox_Channel::HandleInput()
+ 
+ 	Fox_Rpc_Request request = Fox_Protocol::ParseRequestJson(buffer);
+ 
+-	FILE* out = fopen(FOX_OUTPUT_FILE, "w");
++	FILE* out = fopen(FOX_OUTPUT_FILE, "we");
+ 	if (!out) {
+ 		close_input_fd();
+ 		set_select_fd();
+diff --git a/fox_fifo/fox_screen_stream.cpp b/fox_fifo/fox_screen_stream.cpp
+index eb53761..4a6b549 100644
+--- a/fox_fifo/fox_screen_stream.cpp
++++ b/fox_fifo/fox_screen_stream.cpp
+@@ -116,7 +116,8 @@ void* writer_thread(void*)
+ 		pthread_mutex_unlock(&g_lock);
+ 
+ 		if (fd < 0) {
+-			fd = open(FOX_SCREEN_STREAM_FILE, O_WRONLY | O_NONBLOCK);
++			// O_CLOEXEC: a program started meanwhile must not keep the reader from seeing EOF
++			fd = open(FOX_SCREEN_STREAM_FILE, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+ 			if (fd < 0) {
+ 				usleep(100 * 1000);
+ 				continue;
+@@ -214,7 +215,7 @@ void Fox_Screen_Stream::Stop()
+ 
+ 	// If a client is blocked opening/reading the stream FIFO, briefly pair it
+ 	// with a writer so it sees EOF and the dashboard's cat process can exit.
+-	int fd = open(FOX_SCREEN_STREAM_FILE, O_WRONLY | O_NONBLOCK);
++	int fd = open(FOX_SCREEN_STREAM_FILE, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+ 	if (fd >= 0)
+ 		close(fd);
+ }
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 7095118..8c0ef41 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -670,7 +670,9 @@ static void setup_ors_command()
+ 		return;
+ 	}
+ 
+-	ors_read_fd = open(ORS_INPUT_FILE, O_RDONLY | O_NONBLOCK);
++	// O_CLOEXEC (here and for orsout): a program a command starts may stay running, such as the
++	// FUSE daemon of mount.ntfs; with these FIFOs it would keep the client from ever seeing EOF.
++	ors_read_fd = open(ORS_INPUT_FILE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+ 	if (ors_read_fd < 0) {
+ 		LOGINFO("Unable to open %s\n", ORS_INPUT_FILE);
+ 		unlink(ORS_INPUT_FILE);
+@@ -743,7 +745,7 @@ static void ors_command_read()
+ 		command[1022] = '\n';
+ 		command[1023] = '\0';
+ 		LOGINFO("Command '%s' received\n", command);
+-		orsout = fopen(ORS_OUTPUT_FILE, "w");
++		orsout = fopen(ORS_OUTPUT_FILE, "we");
+ 		if (!orsout) {
+ 			close(ors_read_fd);
+ 			ors_read_fd = -1;
+-- 
+2.34.1
+

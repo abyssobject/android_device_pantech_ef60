@@ -1,7 +1,7 @@
 From b2285092be811d19a0d9f9997949077adbe4376f Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 11:22:51 +0900
-Subject: [PATCH 30/58] Do not install libadbd and libadbd_services in the
+Subject: [PATCH 30/63] Do not install libadbd and libadbd_services in the
  recovery
 
 adbd and minadbd link the adb code statically (libadbd_binary_dependencies,

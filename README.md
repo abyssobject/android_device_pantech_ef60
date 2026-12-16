@@ -117,6 +117,11 @@ of bootable/recovery are new for OrangeFox.
 | bootable/recovery | 0056 | theme: inputs and underlines that start at `col1_x_caption` end inside the screen (`input_caption_w`, `input_caption_backup_w`): the end of a long name while renaming and of SHA-256/SHA-512 on the checksum page could not be seen |
 | bootable/recovery | 0057 | a file name without a dot has no extension (`TWFunc::File_Extension`): a text file named `zz` opened the "Unpack archive" page, files named `zip` or `img` the install or flash page, with the icon of that type |
 | bootable/recovery | 0058 | theme: the access, modify and change times of the file Information page are read with `stat -c`; the busybox `ls -e` it used is refused by the toybox of fox_16.0 and the values were empty |
+| bootable/recovery | 0059 | Fix Contexts keeps the MLS level Android 16 gives the files in `/data/media` (the per-app categories such as `c218,c256` were removed): a file is relabeled only when its type differs, failures are counted and reported, a failed `selabel_open` is an error |
+| bootable/recovery | 0060 | vfat is mounted with `utf8`, as vold does: the kernel default is `iso8859-1` and Korean names on a FAT card showed as `??` and could not be opened |
+| bootable/recovery | 0061 | minuitwrp: a character the theme font lacks is drawn with `wqy-microhei.ttf` from the same folder (Korean file names were blank in the file manager) |
+| bootable/recovery | 0062 | the ORS and fox command FIFOs and the screen stream writer are opened close-on-exec: the FUSE daemon of `mount.ntfs` kept `orsout` open and `twrp mount` of an NTFS card never returned |
+| bootable/recovery | 0063 | a partition with no block device (card or stick taken out) is not mounted: the mount helper of its last file system ran on the missing node at each partition update (`ntfs-3g: Failed to access volume`) |
 | vendor/recovery | 0001 | foxstart.sh `get_ROM`: the incremental and release versions are read again for each ROM property file (`ttmp3` typo, a stale value from the previous file) |
 | system/vold | 0001–0007 | FBE decryption in the recovery: password token, directories, no user 0 bind mount or keys, keystore2 wait, binder threads, no locksettings.db |
 | system/core | 0001 | init: reboot to recovery without a misc partition |
@@ -176,5 +181,12 @@ permissions, delete, checksums), terminal, log copy, Korean UI, clock, reboot to
 and bootloader. Format data, factory reset, file system change (EXT4/F2FS), repair and resize ran
 on loop images only, never on the real /data.
 
-Not tested: OTG (no OTG device), microSD, vibration strength (tests kept silent), unplugging the
-cable, use over many hours, scripts other than Latin, Hangul and CJK, Magisk and Fox addons.
+microSD and OTG paths (2026-12-17) with a card image on a loop device given the nodes of a card
+(`mmcblk1`, `mmcblk1p1`) or a USB stick (`sda`, `sda1`): mount (vfat, exFAT, EXT4, F2FS, NTFS),
+Korean file names, file system change in the GUI through all of them, repair (fsck.fat,
+fsck.exfat), backup to the card and to the stick with digests, the MTP storage added, taking the
+card out. Fix Contexts on the real /data (only the files with a wrong type relabeled).
+
+Not tested: a real microSD card and a real OTG device (card detect, USB host switch and VBUS),
+vibration strength (tests kept silent), unplugging the cable, use over many hours, scripts other
+than Latin, Hangul and CJK, Magisk and Fox addons.

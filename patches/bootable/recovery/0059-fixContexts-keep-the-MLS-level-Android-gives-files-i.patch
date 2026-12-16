@@ -1,0 +1,158 @@
+From f615f59ee0367a9aea8bc25ec96cbeb7792dfeb8 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:09:42 +0900
+Subject: [PATCH 59/63] fixContexts: keep the MLS level Android gives files in
+ /data/media
+
+Fix Contexts compared the whole context of each file with the file_contexts
+entry and relabeled every file whose context differed. On Android 11 and later
+the files of the internal storage carry the MLS level of the app that made
+them (u:object_r:media_rw_data_file:s0:c11,c257,c512,c768 for MediaProvider,
+the app's own categories in Android/data), which file_contexts does not give
+(it says s0): Fix Contexts stripped those categories from every such file
+(73 of 103 files on the test phone, the app-specific directories included),
+taking away the separation of the apps' files. Android does not relabel them
+either: its restorecon skips the tree while the security.sehash digest
+matches ("restorecon -nRv /data/media" changes nothing, "-F" would change the
+same 73 files).
+
+Relabel only a file whose user, role or type is wrong, so the level the
+system gave each file stays.
+
+Also report a failure instead of "Done" when nothing could be done: when
+/file_contexts cannot be opened, when a label cannot be set, and when the
+storage cannot be mounted (it was skipped). Close the directory and the
+label handle on the error paths.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fixContexts.cpp      | 47 ++++++++++++++++++++++++++++++++++++--------
+ partitionmanager.cpp | 10 ++++++----
+ 2 files changed, 45 insertions(+), 12 deletions(-)
+
+diff --git a/fixContexts.cpp b/fixContexts.cpp
+index 3977680..965d0d0 100644
+--- a/fixContexts.cpp
++++ b/fixContexts.cpp
+@@ -36,6 +36,23 @@ struct selabel_handle *sehandle;
+ struct selinux_opt selinux_options[] = {
+ 	{ SELABEL_OPT_PATH, "/file_contexts" }
+ };
++// files whose wrong label could not be set: the operation fails instead of ending with "Done"
++static int relabelFailures;
++
++// The user, role and type of a context: "u:object_r:media_rw_data_file" of
++// "u:object_r:media_rw_data_file:s0:c11,c257,c512,c768", everything before the MLS level.
++static string withoutLevel(const char *context) {
++	string s(context);
++	size_t p = 0;
++	for (int field = 0; field < 3; field++) {
++		p = s.find(':', p);
++		if (p == string::npos)
++			return s;
++		if (field < 2)
++			p++;
++	}
++	return s.substr(0, p);
++}
+ 
+ int fixContexts::restorecon(string entry) {
+ 	char *oldcontext, *newcontext;
+@@ -55,10 +72,17 @@ int fixContexts::restorecon(string entry) {
+ 		freecon(oldcontext);
+ 		return -1;
+ 	}
+-	if (strcmp(oldcontext, newcontext) != 0) {
++	// file_contexts gives the user, role and type; its level (s0) is not what Android keeps in
++	// /data/media: there a file has the MLS level of the app that made it (MediaProvider, or the
++	// app itself in Android/data, Android/obb and Android/media), and that level keeps the apps'
++	// files apart. Android does not relabel them either (restorecon skips the tree while the
++	// security.sehash digest matches). Only a wrong user, role or type is fixed here, which
++	// leaves the level the system gave each file in place.
++	if (withoutLevel(oldcontext) != withoutLevel(newcontext)) {
+ 		LOGINFO("Relabeling %s from %s to %s\n", entry.c_str(), oldcontext, newcontext);
+ 		if (lsetfilecon(entry.c_str(), newcontext) < 0) {
+-			LOGINFO("Couldn't label %s with %s: %s\n", entry.c_str(), newcontext, strerror(errno));
++			LOGERR("Couldn't label %s with %s: %s\n", entry.c_str(), newcontext, strerror(errno));
++			relabelFailures++;
+ 		}
+ 	}
+ 	freecon(oldcontext);
+@@ -73,8 +97,10 @@ int fixContexts::fixContextsRecursively(string name, int level) {
+ 
+ 	if (!(d = opendir(name.c_str())))
+ 		return -1;
+-	if (!(de = readdir(d)))
++	if (!(de = readdir(d))) {
++		closedir(d);
+ 		return -1;
++	}
+ 
+ 	do {
+ 		if (de->d_type ==  DT_DIR) {
+@@ -98,22 +124,26 @@ int fixContexts::fixDataMediaContexts(string Mount_Point) {
+ 	struct dirent *de;
+ 
+ 	LOGINFO("Fixing media contexts on '%s'\n", Mount_Point.c_str());
++	relabelFailures = 0;
+ 
+ 	sehandle = selabel_open(SELABEL_CTX_FILE, selinux_options, 1);
+ 	if (!sehandle) {
+-		LOGINFO("Unable to open /file_contexts\n");
+-		return 0;
++		// nothing can be fixed without the file contexts: report it, not "Done"
++		LOGERR("Unable to open /file_contexts: %s\n", strerror(errno));
++		return -1;
+ 	}
+ 
+ 	if (TWFunc::Path_Exists(Mount_Point + "/media/0")) {
+ 		string dir = Mount_Point + "/media";
+ 		if (!(d = opendir(dir.c_str()))) {
+-			LOGINFO("opendir failed (%s)\n", strerror(errno));
++			LOGERR("Unable to open '%s': %s\n", dir.c_str(), strerror(errno));
++			selabel_close(sehandle);
+ 			return -1;
+ 		}
+ 		if (!(de = readdir(d))) {
+-			LOGINFO("readdir failed (%s)\n", strerror(errno));
++			LOGERR("Unable to read '%s': %s\n", dir.c_str(), strerror(errno));
+ 			closedir(d);
++			selabel_close(sehandle);
+ 			return -1;
+ 		}
+ 
+@@ -143,8 +173,9 @@ int fixContexts::fixDataMediaContexts(string Mount_Point) {
+ 		fixContextsRecursively(Mount_Point + "/media", 0);
+ 	} else {
+ 		LOGINFO("fixDataMediaContexts: %s/media does not exist!\n", Mount_Point.c_str());
++		selabel_close(sehandle);
+ 		return 0;
+ 	}
+ 	selabel_close(sehandle);
+-	return 0;
++	return relabelFailures ? -1 : 0;
+ }
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index 1d83b62..708a3e2 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -2459,10 +2459,12 @@ int TWPartitionManager::Fix_Contexts(void) {
+ 	std::vector<TWPartition*>::iterator iter;
+ 	for (iter = Partitions.begin(); iter != Partitions.end(); iter++) {
+ 		if ((*iter)->Has_Data_Media) {
+-			if ((*iter)->Mount(true)) {
+-				if (fixContexts::fixDataMediaContexts((*iter)->Mount_Point) != 0)
+-					return -1;
+-			}
++			// an unmounted (or still encrypted) storage was skipped and the operation ended with
++			// "Done" though nothing was fixed; Mount() has shown why it failed
++			if (!(*iter)->Mount(true))
++				return -1;
++			if (fixContexts::fixDataMediaContexts((*iter)->Mount_Point) != 0)
++				return -1;
+ 		}
+ 	}
+ 	UnMount_Main_Partitions();
+-- 
+2.34.1
+

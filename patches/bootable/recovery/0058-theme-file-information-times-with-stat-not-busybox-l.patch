@@ -1,7 +1,7 @@
 From 2b57f6e81f00507c9e940945476ba3f5f82b9311 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 01:42:07 +0900
-Subject: [PATCH 58/58] theme: file information times with stat, not busybox ls
+Subject: [PATCH 58/63] theme: file information times with stat, not busybox ls
  -e
 
 The Information page of the file manager read the access, modify and

@@ -1,7 +1,7 @@
 From b4ee212ad0b7dedebf25d40c9ea69adc3b53817c Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 00:49:48 +0900
-Subject: [PATCH 52/58] gui: put values into the text as they are, quoted for
+Subject: [PATCH 52/63] gui: put values into the text as they are, quoted for
  the shell commands
 
 The file manager runs shell commands that the theme writes with the file
