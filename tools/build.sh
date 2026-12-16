@@ -12,8 +12,9 @@ export LC_ALL=C
 source build/envsetup.sh
 lunch twrp_ef60-bp2a-eng
 # The recovery copies files into the ramdisk with rules without dependencies: a second build keeps
-# the old ones. Start from an empty ramdisk, the compiled files stay.
-m installclean
+# the old ones. Start from an empty ramdisk, the compiled files stay (NOCLEAN=1 skips it while an
+# interrupted build is resumed).
+[ "${NOCLEAN:-0}" = 1 ] || m installclean
 m -j"${JOBS:-$(nproc)}" recoveryimage
 sha256sum "$TOP/out/target/product/ef60/recovery.img"
 ls -la "$TOP"/out/target/product/ef60/OrangeFox*.zip "$TOP"/out/target/product/ef60/OrangeFox*.img 2>/dev/null || true
