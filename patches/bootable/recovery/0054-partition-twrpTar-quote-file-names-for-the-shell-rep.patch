@@ -1,0 +1,148 @@
+From ab731bb70fcbedda653cb9ff747f57f7d0a8cd71 Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:51:50 +0900
+Subject: [PATCH 54/54] partition, twrpTar: quote file names for the shell,
+ report a failed sparse flash
+
+Flash_Sparse_Image ran simg2img '<file>' and returned true whatever came
+of it: an image with a ' in its name (picked in the file manager) did not
+run simg2img at all, and the flash was reported as done, the partition
+unchanged. A simg2img error was reported as done too.
+
+The size of a compressed backup (pigz -l '<file>') and of an encrypted
+one (openaes --key "<password>" --in '<file>') had the same quoting.
+
+TWFunc::Shell_Quote gives a text as one word of a shell command, whatever
+it holds; these commands, and the GUI terminal and ozip commands, use it.
+Flash_Sparse_Image returns whether simg2img ended without error.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/action.cpp     | 15 +++------------
+ partition.cpp      |  6 +++---
+ twrp-functions.cpp |  8 ++++++++
+ twrp-functions.hpp |  1 +
+ twrpTar.cpp        |  4 ++--
+ 5 files changed, 17 insertions(+), 17 deletions(-)
+
+diff --git a/gui/action.cpp b/gui/action.cpp
+index 7f43d16..eee8bcb 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -88,15 +88,6 @@ extern std::vector<users_struct> Users_List;
+ 
+ static void *ActionThread_work_wrapper(void *data);
+ 
+-// text as one word of a shell command, whatever it holds
+-static string shell_quoted(const string& text)
+-{
+-  string out = "'";
+-  for (char c : text)
+-    out += c == '\'' ? string("'\\''") : string(1, c);
+-  return out + "'";
+-}
+-
+ class ActionThread
+ {
+ public:
+@@ -1517,7 +1508,7 @@ int GUIAction::ozip_decrypt(string zip_path)
+          return 1;
+       }
+    gui_msg("ozip_decrypt_decryption=Starting Ozip Decryption...");
+-   TWFunc::Exec_Cmd("ozip_decrypt " + (string)TW_OZIP_DECRYPT_KEY + " '" + zip_path + "'");
++   TWFunc::Exec_Cmd("ozip_decrypt " + (string)TW_OZIP_DECRYPT_KEY + " " + TWFunc::Shell_Quote(zip_path));
+    gui_msg("ozip_decrypt_finish=Ozip Decryption Finished!");
+    return 0;
+ }
+@@ -1999,7 +1990,7 @@ int GUIAction::terminalcommand(std::string arg)
+     }
+   else
+     {
+-      command = "cd " + shell_quoted(cmdpath) + " && " + arg + " 2>&1";
++      command = "cd " + TWFunc::Shell_Quote(cmdpath) + " && " + arg + " 2>&1";
+       LOGINFO("Actual command is: '%s'\n", command.c_str());
+       DataManager::SetValue("tw_terminal_state", 1);
+       DataManager::SetValue("tw_background_thread_running", 1);
+@@ -2929,7 +2920,7 @@ int GUIAction::cmdf(std::string arg, std::string file)
+ 
+   //begin terminal
+   DataManager::GetValue("tw_terminal_location", cmdpath);
+-  command = "cd " + shell_quoted(cmdpath) + " && " + buff + " 2>&1";
++  command = "cd " + TWFunc::Shell_Quote(cmdpath) + " && " + buff + " 2>&1";
+   LOGINFO("Actual command is: '%s'\n", command.c_str());
+   DataManager::SetValue("tw_terminal_state", 1);
+   DataManager::SetValue("tw_background_thread_running", 1);
+diff --git a/partition.cpp b/partition.cpp
+index b30fc17..4f8cc64 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -3679,10 +3679,10 @@ bool TWPartition::Flash_Sparse_Image(const string& Filename) {
+ 
+ 	gui_msg(Msg("flashing=Flashing {1}...")(Display_Name));
+ 
+-	Command = "simg2img '" + Filename + "' '" + Actual_Block_Device + "'";
++	Command = "simg2img " + TWFunc::Shell_Quote(Filename) + " " + TWFunc::Shell_Quote(Actual_Block_Device);
+ 	LOGINFO("Flash command: '%s'\n", Command.c_str());
+-	TWFunc::Exec_Cmd(Command);
+-	return true;
++	// Exec_Cmd shows the error of simg2img
++	return TWFunc::Exec_Cmd(Command) == 0;
+ }
+ 
+ bool TWPartition::Flash_Image_FI(const string& Filename, ProgressTracking *progress) {
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index 713d180..93fb132 100755
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -806,6 +806,14 @@ void TWFunc::Strip_Quotes(char *&str)
+     str[strlen(str) - 1] = 0;
+ }
+ 
++std::string TWFunc::Shell_Quote(const std::string& text)
++{
++  std::string out = "'";
++  for (char c : text)
++    out += c == '\'' ? std::string("'\\''") : std::string(1, c);
++  return out + "'";
++}
++
+ vector < string > TWFunc::split_string(const string & in, char del,
+ 				       bool skip_empty)
+ {
+diff --git a/twrp-functions.hpp b/twrp-functions.hpp
+index 40ca332..f5319b0 100755
+--- a/twrp-functions.hpp
++++ b/twrp-functions.hpp
+@@ -85,6 +85,7 @@ public:
+ 	static std::string Remove_Trailing_Slashes(const std::string& path, bool leaveLast = false); // Normalizes the path, e.g /data//media/ -> /data/media
+ 	static std::string Remove_Beginning_Slash(const std::string& path);         // Remove the beginning slash of a path
+ 	static void Strip_Quotes(char* &str);                                       // Remove leading & trailing double-quotes from a string
++	static std::string Shell_Quote(const std::string& text);                    // text as one word of a shell command, whatever it holds
+ 	static vector<string> split_string(const string &in, char del, bool skip_empty);
+ 	static timespec timespec_diff(timespec& start, timespec& end);	            // Return a diff for 2 times
+ 	static int32_t timespec_diff_ms(timespec& start, timespec& end);            // Returns diff in ms
+diff --git a/twrpTar.cpp b/twrpTar.cpp
+index 9527b69..fafef81 100755
+--- a/twrpTar.cpp
++++ b/twrpTar.cpp
+@@ -1480,7 +1480,7 @@ unsigned long long twrpTar::uncompressedSize(string filename) {
+ 		total_size = TWFunc::Get_File_Size(filename);
+ 	} else if (current_archive_type == COMPRESSED) {
+ 		// Compressed
+-		Command = "pigz -l '" + filename + "'";
++		Command = "pigz -l " + TWFunc::Shell_Quote(filename);
+ 		/* if we set Command = "pigz -l " + tarfn + " | sed '1d' | cut -f5 -d' '";
+ 		we get the uncompressed size at once. */
+ 		TWFunc::Exec_Cmd(Command, result, false);
+@@ -1505,7 +1505,7 @@ unsigned long long twrpTar::uncompressedSize(string filename) {
+ 			LOGERR("Decrypted file is not in tar format.\n");
+ 			total_size = TWFunc::Get_File_Size(filename);
+ 		} else if (ret == 3) {
+-			Command = "openaes dec --key \"" + password + "\" --in '" + filename + "' | pigz -l";
++			Command = "openaes dec --key " + TWFunc::Shell_Quote(password) + " --in " + TWFunc::Shell_Quote(filename) + " | pigz -l";
+ 			/* if we set Command = "pigz -l " + tarfn + " | sed '1d' | cut -f5 -d' '";
+ 			we get the uncompressed size at once. */
+ 			TWFunc::Exec_Cmd(Command, result, false);
+-- 
+2.34.1
+

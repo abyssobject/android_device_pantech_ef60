@@ -1,7 +1,7 @@
 From 7640cffd17515f441e12f48437f68224f502a60a Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:28:33 +0900
-Subject: [PATCH 10/53] twrp-functions: do not lose the log of the recovery
+Subject: [PATCH 10/54] twrp-functions: do not lose the log of the recovery
 
 Copy_Log() did not wait for pigz. A reboot saved the log twice in a row
 (reboot() in twrp.cpp, then tw_reboot()): the second call found the empty

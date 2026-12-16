@@ -1,7 +1,7 @@
 From d492f40c69aa81cc820d926fde642b32b0efc40d Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 06:26:16 +0900
-Subject: [PATCH 22/53] gui: do not lose a twrp command that follows another
+Subject: [PATCH 22/54] gui: do not lose a twrp command that follows another
  one
 
 ors_command_done() is called by OpenRecoveryScript::Run_CLI_Command() in the

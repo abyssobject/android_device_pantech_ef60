@@ -1,7 +1,7 @@
 From b0c8272c4273bedf2329e46fd1f173750ea08773 Mon Sep 17 00:00:00 2001
 From: abyssobject <42962665+abyssobject@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 12:35:09 +0900
-Subject: [PATCH 34/53] fox_fifo: restore verifies the digests unless told not
+Subject: [PATCH 34/54] fox_fifo: restore verifies the digests unless told not
  to
 
 tw_skip_digest_check is 1 for "verify": the restore page binds it to
