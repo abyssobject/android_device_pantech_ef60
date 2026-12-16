@@ -1,0 +1,37 @@
+From 11ef3a91e3d75781a1e3b89a30c3ebd91d4c8d6f Mon Sep 17 00:00:00 2001
+From: abyssobject <42962665+abyssobject@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 12:38:10 +0900
+Subject: [PATCH 35/35] fox_fifo: internal go stays on the page it goes to
+
+A fox command runs on singleaction_page, and the dispatcher sets
+tw_action2 to "page <the page it came from>" so that the GUI goes back
+there when the command ends. "fox internal go <page>" changed the page
+from inside the command, and the end of the command changed it back: the
+requested page showed for a moment and the old one stayed.
+
+Set the page the command returns to instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ fox_fifo/fox_fifo.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/fox_fifo/fox_fifo.cpp b/fox_fifo/fox_fifo.cpp
+index 593d6f2..5188a1b 100644
+--- a/fox_fifo/fox_fifo.cpp
++++ b/fox_fifo/fox_fifo.cpp
+@@ -646,7 +646,10 @@ int Fox_Fifo::Cmd_Internal(const Json::Value& args) {
+ 			gui_print("fox: internal go requires a page name\n");
+ 			return 2;
+ 		}
+-		gui_changePage(page);
++		// A command runs on singleaction_page and goes back to the page it came from when it
++		// ends (tw_action2 "page", see start_action()): a page changed to here would be left
++		// at once. Make the requested page the one the command returns to.
++		DataManager::SetValue("tw_action2_param", page);
+ 		return 0;
+ 	}
+ 	gui_print("fox: unknown internal subcommand '%s'\n", sub.c_str());
+-- 
+2.34.1
+
