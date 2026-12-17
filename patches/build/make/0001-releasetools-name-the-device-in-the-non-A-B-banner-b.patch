@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 18 Dec 2026 06:59:17 +0900
+Subject: [PATCH] releasetools: name the device in the non-A/B banner by
+ ro.product.device
+
+The banner of a full non-A/B package read ro.build.product, which the build
+does not write into any build.prop any more (gen_build_prop.py has none, the
+SDK build even removes it), so ota_from_target_files stopped with
+"couldn't find ro.build.product in build.prop" and no ROM package was made.
+Take target_info.device, the ro.product.device that BuildInfo resolves from
+the partitions' build.prop files, as the rest of the release tools do.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/releasetools/non_ab_ota.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/tools/releasetools/non_ab_ota.py b/tools/releasetools/non_ab_ota.py
+index b0ceb72..66dc107 100644
+--- a/tools/releasetools/non_ab_ota.py
++++ b/tools/releasetools/non_ab_ota.py
+@@ -236,7 +236,9 @@ else if get_stage("%(bcb_dev)s") == "3/3" then
+   androidver = target_info.GetBuildProp("ro.build.version.release")
+   buildday = target_info.GetBuildProp("ro.build.date")
+   securep = target_info.GetBuildProp("ro.build.version.security_patch")
+-  device = target_info.GetBuildProp("ro.build.product")
++  # ro.build.product is no longer in any build.prop; ro.product.device is resolved from the
++  # partitions like the rest of the release tools do
++  device = target_info.device
+   manufacturer = target_info.GetBuildProp("ro.product.manufacturer")
+   script.Print("===============================================");
+   script.Print(" Android version  : %s"%(androidver));
+-- 
+2.34.1
+
