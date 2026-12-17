@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Thu, 17 Dec 2026 11:00:18 +0900
+Subject: [PATCH] audio_bluetooth_hw: let the ef60 Bluetooth audio module load
+ audio.bluetooth.default
+
+Android 17 limits audio.bluetooth.default to goldfish. The ef60 runs the
+HIDL audio HAL 7.1 with legacy modules; its Bluetooth module
+audio.bluetooth.ef60 (device/pantech/ef60/audio) loads this one and
+feeds the written PCM to dynamic vibration and the home key LED, so it
+names it in "required". The module is still built and kept here; name
+the ef60 audio directory in its visibility.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ system/audio_bluetooth_hw/Android.bp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/system/audio_bluetooth_hw/Android.bp b/system/audio_bluetooth_hw/Android.bp
+index 88f5c4f..cdff975 100644
+--- a/system/audio_bluetooth_hw/Android.bp
++++ b/system/audio_bluetooth_hw/Android.bp
+@@ -70,6 +70,7 @@ cc_library_shared {
+         "libhidlbase",
+     ],
+     visibility: [
++        "//device/pantech/ef60/audio",
+         "//device/generic/goldfish/hals/audio",
+     ],
+ }
+-- 
+2.34.1
+
