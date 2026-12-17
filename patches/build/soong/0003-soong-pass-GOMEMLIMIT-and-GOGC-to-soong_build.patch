@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Thu, 17 Dec 2026 13:58:36 +0900
+Subject: [PATCH] soong: pass GOMEMLIMIT and GOGC to soong_build
+
+soong_build runs under "env -i", so the Go runtime of the analysis never
+sees the memory settings of the caller. With the default GC target its heap
+grows to about twice the live data; analysing the full Android 17 tree on a
+12 GB RAM + 32 GB swap host it reached 47 GB and was killed by the OOM
+killer. Pass GOMEMLIMIT and GOGC when they are set, so such a host can make
+the garbage collector keep the heap below what it has (GOMEMLIMIT=30GiB: the
+analysis finishes at about 32 GB used). Nothing changes when they are unset.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ui/build/soong.go | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index 4521b4a..b5927f4 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -231,6 +231,15 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 		invocationEnv["GODEBUG"] = "asyncpreemptoff=1"
+ 	}
+ 
++	// soong_build runs with "env -i": pass the Go runtime memory settings of the caller, so that
++	// a build host with less memory than the analysis heap grows to (GC target 100: about twice
++	// the live heap) can make the garbage collector keep it lower. Unset: nothing changes.
++	for _, v := range []string{"GOMEMLIMIT", "GOGC"} {
++		if val, ok := os.LookupEnv(v); ok && val != "" {
++			invocationEnv[v] = val
++		}
++	}
++
+ 	var allArgs []string
+ 	allArgs = append(allArgs, pb.specificArgs...)
+ 
+-- 
+2.34.1
+
