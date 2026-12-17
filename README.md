@@ -1,4 +1,4 @@
-# device/pantech/ef60 — VEGA Secret UP on LineageOS 23.2 + mainline Linux 7.3
+# device/pantech/ef60 — VEGA Secret UP on RisingOS Revived (Android 17) + mainline Linux 7.3
 
 Android device tree for the Pantech VEGA Secret UP (IM-A900S/K/L, MSM8974) on a mainline kernel.
 What is not tied to this board - boot image format, graphics, codecs, radio, GNSS, Wi-Fi, Bluetooth,
@@ -28,32 +28,35 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 | `device/pantech/ef60` | this tree: what belongs to the ef60 board (audio, camera, sensors, lights, charging, touch, display settings, partitions, kernel command line) |
 | `device/pantech/msm8974-common` | the MSM8974 platform part, included by `BoardConfig.mk` and `device.mk` |
 | `kernel/pantech/ef60` | Linux 7.3 source (branch `ef60-l7-audio`); `prebuilt/`: zImage + dt.img that the ROM packs, `build-kernel.sh`, `VERSION` (source commit, hashes) |
-| `vendor/pantech/ef60-mainline` | firmware and the fingerprint matcher; origin of each file in its `proprietary-files.txt` |
+| `vendor/pantech/ef60` | firmware and the fingerprint matcher; origin of each file in its `proprietary-files.txt` |
 
 ## Building
 
-1. LineageOS 23.2 source:
+1. RisingOS Revived Android 17 source (branch `seventeen`: android-17.0.0_r1 + lineage-24.0):
 
-       repo init -u https://github.com/LineageOS/android.git -b lineage-23.2 --git-lfs
+       repo init -u https://github.com/RisingOS-Revived/android -b seventeen --git-lfs
        repo sync
 
-2. Extra projects: put this in `.repo/local_manifests/ef60.xml`, then `repo sync` again:
+2. Extra projects: put this in `.repo/local_manifests/ef60.xml`, then `repo sync` again
+   (branch `rising-17` of the three ef60 trees; the kernel is used as its prebuilt zImage + dt.img):
 
        <manifest>
+         <remote name="ef60gh" fetch="https://github.com/abyssobject" />
          <remote name="linux-msm" fetch="https://github.com/linux-msm" />
-         <project path="device/pantech/ef60" name="abyssobject/android_device_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
-         <project path="device/pantech/msm8974-common" name="abyssobject/android_device_pantech_msm8974-common-linux7" remote="github" revision="refs/heads/lineage-23.2" />
-         <project path="kernel/pantech/ef60" name="abyssobject/android_kernel_pantech_ef60-linux7" remote="github" revision="refs/heads/ef60-l7-audio" />
-         <project path="vendor/pantech/ef60-mainline" name="abyssobject/android_vendor_pantech_ef60-linux7" remote="github" revision="refs/heads/lineage-23.2" />
-         <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-23.2" />
+         <project path="device/pantech/ef60" name="android_device_pantech_ef60" remote="ef60gh" revision="refs/heads/rising-17" />
+         <project path="device/pantech/msm8974-common" name="device_pantech_msm8974-common" remote="ef60gh" revision="refs/heads/rising-17" />
+         <project path="kernel/pantech/ef60" name="android_kernel_pantech_ef60" remote="ef60gh" revision="refs/heads/Lunaris-AOSP-3.14/7.x" />
+         <project path="vendor/pantech/ef60" name="android_vendor_pantech_ef60" remote="ef60gh" revision="refs/heads/rising-17" />
+         <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-24.0" />
          <project path="external/linux-msm/qrtr" name="qrtr" remote="linux-msm" revision="refs/heads/master" />
          <project path="external/linux-msm/rmtfs" name="rmtfs" remote="linux-msm" revision="refs/heads/master" />
          <project path="external/linux-msm/tqftpserv" name="tqftpserv" remote="linux-msm" revision="refs/heads/master" />
          <project path="external/linux-msm/pd-mapper" name="pd-mapper" remote="linux-msm" revision="refs/heads/master" />
        </manifest>
 
-3. Changes to LineageOS projects (`patches/<project path>/NNNN-*.patch`, mail format; each one
-   says why it is needed):
+3. Changes to the platform projects (`patches/<project path>/NNNN-*.patch`, mail format; each one
+   says why it is needed; regenerated on Android 17, see the commit "patches: port the platform
+   patches to Android 17" for the ones rewritten or dropped):
 
        device/pantech/ef60/patches/apply-patches.sh --apply
 
@@ -64,11 +67,11 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
 4. Build:
 
        source build/envsetup.sh
-       lunch lineage_ef60-bp4a-userdebug
-       m bacon
+       lunch lineage_ef60-cp2a-userdebug      # or: riseup ef60 userdebug
+       m bacon                                # or: rise b
 
-   Output: `out/target/product/ef60/lineage-23.2-*-ef60.zip`. The zip does not contain a recovery
-   image; the recovery is installed separately.
+   Output: `out/target/product/ef60/RisingOS-*-ef60*.zip` (VANILLA: `WITH_GMS := false`). The zip
+   does not contain a recovery image; the recovery is installed separately.
 
 ## Storage layout (/data)
 

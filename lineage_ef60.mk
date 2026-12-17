@@ -7,10 +7,6 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_minimal.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 
-# No sound card on the mainline kernel yet (WCD9320 + q6): AudioFX crash-loops on a
-# NullPointerException at every boot (11-28). Leave it out until audio works.
-TARGET_EXCLUDES_AUDIOFX := true
-
 # RisingOS Revived (vendor/rising/config, read while common_full_phone.mk is inherited below)
 # Design capacity of the specification sheet (the same value as battery.capacity in power_profile.xml)
 RISING_BATTERY_CAPACITY := 3150
