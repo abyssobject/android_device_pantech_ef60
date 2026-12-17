@@ -82,10 +82,10 @@ index 000000000..edaadfd3f
 +        android:src="@drawable/haptics_panel_off" />
 +</LinearLayout>
 diff --git a/packages/SystemUI/res/values-ko/strings.xml b/packages/SystemUI/res/values-ko/strings.xml
-index da6c9cf6e..0c14763a5 100644
+index 40131f72a..ff062950c 100644
 --- a/packages/SystemUI/res/values-ko/strings.xml
 +++ b/packages/SystemUI/res/values-ko/strings.xml
-@@ -825,6 +825,7 @@
+@@ -905,6 +905,7 @@
      <string name="volume_ringer_hint_unmute" msgid="6119086890306456976">"음소거 해제"</string>
      <string name="volume_ringer_hint_vibrate" msgid="6211609047099337509">"진동"</string>
      <string name="volume_dialog_title" msgid="6502703403483577940">"%s 볼륨 컨트롤"</string>
@@ -94,10 +94,10 @@ index da6c9cf6e..0c14763a5 100644
      <string name="volume_dialog_guest_device_volume_description" msgid="9147246287155716705">"게스트 기기 볼륨"</string>
      <string name="volume_panel_enter_media_output_settings" msgid="8824244246272552669">"출력 설정 열기"</string>
 diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
-index 6d3c7903b..15500d3db 100644
+index 5ce7b8216..3eb25ad3e 100644
 --- a/packages/SystemUI/res/values/strings.xml
 +++ b/packages/SystemUI/res/values/strings.xml
-@@ -2084,6 +2084,8 @@
+@@ -2267,6 +2267,8 @@
      <string name="volume_ringer_hint_vibrate">vibrate</string>
  
      <string name="volume_dialog_title">%s volume controls</string>
@@ -228,3 +228,6 @@ index 8e7f61401..362aa6ef6 100644
          },
          thumb = { sliderState, interactions ->
              SliderDefaults.Thumb(
+-- 
+2.34.1
+

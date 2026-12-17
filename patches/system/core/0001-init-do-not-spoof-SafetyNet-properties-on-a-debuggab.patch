@@ -1,4 +1,4 @@
-From a5afe05bf2e4637b0c408cad096515b5bc5f48d5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ef60-port <ef60-port@localhost>
 Date: Tue, 15 Dec 2026 15:14:21 +0900
 Subject: [PATCH] init: do not spoof SafetyNet properties on a debuggable build
@@ -15,10 +15,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/init/property_service.cpp b/init/property_service.cpp
-index e54ea60..e85a30a 100644
+index e7006a8..be7dd79 100644
 --- a/init/property_service.cpp
 +++ b/init/property_service.cpp
-@@ -1382,9 +1382,16 @@ void PropertyLoadBootDefaults() {
+@@ -1521,9 +1521,16 @@ void PropertyLoadBootDefaults() {
      // checks pass. This needs to be done before parsing the kernel cmdline as
      // these properties are read-only and will be set to invalid values with
      // androidboot cmdline arguments.

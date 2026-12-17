@@ -94,3 +94,6 @@ index e6dffbacc..8e7f61401 100644
      val description = if (state.label != null) "${state.title}: ${state.label}" else state.title
  
      Slider(
+-- 
+2.34.1
+

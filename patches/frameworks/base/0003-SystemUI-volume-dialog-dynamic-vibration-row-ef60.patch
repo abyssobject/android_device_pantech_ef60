@@ -23,7 +23,7 @@ Change-Id: I7e900b85d9932f104e41747beabd1b403d64d510
  create mode 100644 packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogDynamicVibrationViewBinder.kt
 
 diff --git a/packages/SystemUI/res/layout/volume_dialog.xml b/packages/SystemUI/res/layout/volume_dialog.xml
-index ae16a2b50..ab7332fa7 100644
+index 8fc854b32..6d58c9ab6 100644
 --- a/packages/SystemUI/res/layout/volume_dialog.xml
 +++ b/packages/SystemUI/res/layout/volume_dialog.xml
 @@ -101,6 +101,27 @@
@@ -339,3 +339,6 @@ index 000000000..e6dffbacc
 +        accessibilityParams = AccessibilityParams(contentDescription = description),
 +    )
 +}
+-- 
+2.34.1
+

@@ -1,7 +1,7 @@
-From 0546750e8c9d12245d98003b7cf10a08c2bcbcf3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: abyssobject <abyssobject@gmail.com>
 Date: Tue, 15 Dec 2026 16:07:19 +0900
-Subject: [PATCH 7/7] CachedAppOptimizer: only reclaim memcgs that exist
+Subject: [PATCH] CachedAppOptimizer: only reclaim memcgs that exist
 
 compactSystem() applies the CompactFull task profile to every process
 below FIRST_APPLICATION_UID. init and the kernel threads stay in the
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 5 insertions(+)
 
 diff --git a/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp b/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
-index ec291d891..11419868c 100644
+index 7a1d577a4..937ea834e 100644
 --- a/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
 +++ b/services/core/jni/com_android_server_am_CachedAppOptimizer.cpp
-@@ -452,6 +452,11 @@ static std::string profileFromCompactionFlags(int compactionFlags) {
+@@ -465,6 +465,11 @@ static std::string profileFromCompactionFlags(int compactionFlags) {
  
  static void compactMemcg(int uid, int pid, int compactionFlags) {
      if (std::string profile = profileFromCompactionFlags(compactionFlags); !profile.empty()) {
