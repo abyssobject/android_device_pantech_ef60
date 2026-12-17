@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Thu, 17 Dec 2026 13:58:36 +0900
+Subject: [PATCH] TurboAdapter: build it for arm64 only
+
+Its JNI library libpowerstatshaldataprovider is a prebuilt for android_arm64
+only (system_ext/blobs/lib64). On a 32-bit ARM target the app asked for
+libpowerstatshaldataprovider:32, which does not exist, and the required-module
+check of Make stopped every build, even of products without GMS. Say what the
+prebuilts are: the app is skipped where there is no arm64.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ system_ext/packages/privileged_apps/TurboAdapter/Android.mk | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/system_ext/packages/privileged_apps/TurboAdapter/Android.mk b/system_ext/packages/privileged_apps/TurboAdapter/Android.mk
+index e04d255..724b7c9 100644
+--- a/system_ext/packages/privileged_apps/TurboAdapter/Android.mk
++++ b/system_ext/packages/privileged_apps/TurboAdapter/Android.mk
+@@ -31,5 +31,7 @@ LOCAL_MODULE_CLASS := APPS
+ LOCAL_SYSTEM_EXT_MODULE := true
+ LOCAL_PRIVILEGED_MODULE := true
+ LOCAL_JNI_SHARED_LIBRARIES := libpowerstatshaldataprovider
++# libpowerstatshaldataprovider is an arm64 prebuilt only (system_ext/blobs/lib64)
++LOCAL_MODULE_TARGET_ARCH := arm64
+ LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
+ include $(BUILD_PREBUILT)
+-- 
+2.34.1
+
