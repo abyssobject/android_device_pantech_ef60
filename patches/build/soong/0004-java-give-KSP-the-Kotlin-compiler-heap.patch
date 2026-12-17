@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 18 Dec 2026 00:57:44 +0900
+Subject: [PATCH] java: give KSP the Kotlin compiler heap
+
+The kotlinc rules pass KotlincHeapFlags (-J-Xmx8192M) to the compiler, the
+KSP rule passed nothing, so the heap of kotlin-ksp-client was the JVM default:
+a quarter of the RAM of the build host. With 10 GB that is 2.5 GB, and KSP of
+SystemUI-core (Dagger, Room) failed with "OutOfMemoryError: Java heap space".
+The kotlin-ksp-client wrapper turns -J flags into JVM options, like the
+kotlinc wrapper: give KSP the same heap as kotlinc.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ java/kotlin.go | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/java/kotlin.go b/java/kotlin.go
+index f47a169..e966ecf 100644
+--- a/java/kotlin.go
++++ b/java/kotlin.go
+@@ -475,7 +475,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
+ 			` . ${config.UsePartialCompileFile} && ` +
+ 			inputDeltaCmd + ` && ` +
+ 			kotlinZipSyncCmd + ` && ` +
+-			`${config.KotlinKspClientBinary} ` +
++			`${config.KotlinKspClientBinary} ${config.KotlincHeapFlags} ` +
+ 			` -jvm-target=$kotlinJvmTarget ` +
+ 			` -project-base-dir=. ` +
+ 			` -module-name=$name ` +
+-- 
+2.34.1
+
