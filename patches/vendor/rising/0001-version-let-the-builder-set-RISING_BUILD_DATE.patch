@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 18 Dec 2026 03:26:10 +0900
+Subject: [PATCH] version: let the builder set RISING_BUILD_DATE
+
+RISING_BUILD_DATE is the time of the Make run to the minute, and it reaches
+Soong through ro.rising.build.version (ProductSystemDefaultProperties in
+soong.<product>.variables). Every "m" therefore changes the product
+variables, and Soong analyses the whole tree again before building anything
+(about an hour on a 10 GB build host), also to resume a build that stopped
+halfway or to build one module. Take the value from the environment when the
+builder sets it, so the date of one build stays the same over its runs, like
+SOURCE_DATE_EPOCH; without it nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ config/version.mk | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/config/version.mk b/config/version.mk
+index 3f421fb..4db8a1a 100644
+--- a/config/version.mk
++++ b/config/version.mk
+@@ -11,7 +11,9 @@ RISING_CODENAME := elefthería
+ RISING_RELEASE_TYPE := STABLE
+ RISING_CODE := $(RISING_VERSION)
+ 
+-RISING_BUILD_DATE := $(shell date +%y%m%d-%H%M)
++# The builder may set it (one date for all the runs of a build: an unchanged product
++# configuration lets Soong keep its analysis), else the time of this run
++RISING_BUILD_DATE ?= $(shell date +%y%m%d-%H%M)
+ 
+ CURRENT_DEVICE := $(shell echo "$(TARGET_PRODUCT)" | cut -d'_' -f 2,3)
+ MAINTAINER_LIST := $(shell cat vendor/official_devices/OTA/risingOS.maintainers)
+-- 
+2.34.1
+
