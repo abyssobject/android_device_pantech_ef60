@@ -1,0 +1,31 @@
+From e0128f58af75117fb6c658c666a90469b3c6e1f4 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 19 Dec 2026 07:03:10 +0900
+Subject: [PATCH] sysprop: build dates in Korean time
+
+The build date properties are written in UTC, nine hours behind the date
+in the package name and in the kernel. Write them in Korean time. The .utc
+properties and the incremental version are seconds since the epoch and do
+not change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ core/main.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/main.mk b/core/main.mk
+index 3896f8a..d327ff4 100644
+--- a/core/main.mk
++++ b/core/main.mk
+@@ -48,7 +48,7 @@ $(KATI_obsolete_var FILE_NAME_TAG,https://android.googlesource.com/platform/buil
+ .KATI_RESTAT: $(BUILD_NUMBER_FILE)
+ .KATI_RESTAT: $(BUILD_HOSTNAME_FILE)
+ 
+-DATE_FROM_FILE := date -ud @$(BUILD_DATETIME_FROM_FILE)
++DATE_FROM_FILE := TZ=KST-9 date -d @$(BUILD_DATETIME_FROM_FILE)
+ .KATI_READONLY := DATE_FROM_FILE
+ 
+ 
+-- 
+2.34.1
+

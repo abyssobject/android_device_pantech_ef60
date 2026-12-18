@@ -1,0 +1,32 @@
+From b45f3c8c6dad164cb717fc1fe19600b11fd8527d Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 19 Dec 2026 07:03:10 +0900
+Subject: [PATCH] gen_build_prop: build date in Korean time
+
+The build date properties are written in UTC, nine hours behind the date
+in the package name and in the kernel. Write them in Korean time. The .utc
+properties and the incremental version are seconds since the epoch and do
+not change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/gen_build_prop.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index b52aaca..ae31575 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -113,7 +113,8 @@ def parse_args():
+   config["BuildVersionTags"] = build_version_tags
+ 
+   raw_date = args.date_file.read().strip()
+-  config["Date"] = subprocess.check_output(["date", "-ud", f"@{raw_date}"], text=True).strip()
++  config["Date"] = subprocess.check_output(["date", "-d", f"@{raw_date}"], text=True,
++                                           env={**os.environ, "TZ": "KST-9"}).strip()
+   config["DateUtc"] = subprocess.check_output(["date", "-ud", f"@{raw_date}", "+%s"], text=True).strip()
+ 
+   # build_desc is human readable strings that describe this build. This has the same info as the
+-- 
+2.34.1
+
