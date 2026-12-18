@@ -8,4 +8,3 @@ ro.power.brightness_setting_during_boot=true
 
 # Memory
 ro.config.low_ram=false
-persist.sys.purgeable_assets=1

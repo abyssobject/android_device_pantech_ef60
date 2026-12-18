@@ -120,12 +120,3 @@ drm_hwcomposer patch 0004 does that modeset directly and waits for it long enoug
 The MDP core clock is 240 MHz and goes up to 266.67 or 320 MHz (`mdp_opp_table` in the kernel device
 tree) only while a plane needs it: a video scaled down vertically at 75 Hz. The state file of the DRM
 debugfs shows the rate each CRTC needs as `core_clk_rate`.
-
-## Static overlays
-
-`overlay-static/` is merged at build time (not an RRO, see `device.mk`), for resources an RRO
-cannot replace safely. The SystemUI keyguard bouncer layouts there are the SystemUI files without
-the MotionLayout scene (`androidprv:layoutDescription`): with a scene MotionLayout re-solves both
-constraint sets on every measure (five solver runs per measure of the PIN pad), which made the
-bouncer stutter when it appears. Without a scene it lays out like a ConstraintLayout; ef60 has no
-fold postures and the keyguard does not rotate. Regenerate the files after a SystemUI update.

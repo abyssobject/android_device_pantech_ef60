@@ -26,9 +26,6 @@ WITH_GMS := false
 # Face unlock (vendor/rising/prebuilts/prebuilts.mk): its native libraries exist for arm64
 # only, ef60 is a 32-bit device
 TARGET_FACE_UNLOCK_SUPPORTED := false
-# Window blur (vendor/rising/config/properties.mk): several full-screen passes per frame, too
-# expensive for the Adreno 330
-TARGET_ENABLE_BLUR := false
 
 $(call inherit-product, device/pantech/ef60/device.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)

@@ -46,8 +46,7 @@
          (msm8974-common patches/frameworks/base/0009). -->
     <integer name="config_defaultRefreshRateSwitchingType">3</integer>
 
-    <!-- Navigation: 3-button by default; gesture nav stays selectable in Settings -->
-    <integer name="config_navBarInteractionMode">0</integer>
+    <!-- Navigation bar also with the hardware keys; its mode is the RisingOS default -->
     <bool name="config_showNavigationBar">true</bool>
 
     <!-- 2 GB RAM: keep fewer cached processes, rely on zRAM (2048 MB) + PSI lmkd -->
