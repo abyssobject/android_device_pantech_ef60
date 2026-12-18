@@ -1,0 +1,255 @@
+From dbfe785310f43de5be22c2f1a1005a6ed9f00268 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Fri, 18 Dec 2026 16:23:41 +0900
+Subject: [PATCH] About phone: keep the device cards' text inside the cards
+
+The hardware card had a fixed height of 225 dp. With Google Sans (head
+bbox 2.45 em) and the default font padding each row of the card is about
+40 dp high, so the rows did not fit: centred in the card they slid up
+over the device name, the storage row was cut off, and the values, only
+aligned to the end, ran over their titles when they were long (chipset).
+Let the card grow from that height, stack the device name above the rows,
+drop the font padding, and keep each value after its title.
+
+The software card's status text and icon were both aligned only to the
+card's edges: on a 360 dp wide screen "#community" wrapped to a second
+line under the icon. End the text before the icon and make it smaller
+until it fits on one line.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ res/layout/about_device_info_hw.xml | 78 ++++++++++++++++++++---------
+ res/layout/about_device_info_sw.xml | 16 ++++--
+ 2 files changed, 66 insertions(+), 28 deletions(-)
+
+diff --git a/res/layout/about_device_info_hw.xml b/res/layout/about_device_info_hw.xml
+index e9ac463..056edbc 100644
+--- a/res/layout/about_device_info_hw.xml
++++ b/res/layout/about_device_info_hw.xml
+@@ -5,10 +5,15 @@
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:app="http://schemas.android.com/apk/res-auto">
+ 
++    <!-- The card grows with its text: Google Sans (config_headlineFontFamilyMedium) has a
++         bounding box of 2.45 em, so with the font padding every 16sp row was 39dp high and
++         the four rows did not fit a fixed 225dp card (the rows were centered over the device
++         name and the last one was cut off). -->
+     <com.google.android.material.card.MaterialCardView
+         android:id="@+id/about_device_hardware"
+         android:layout_width="match_parent"
+-        android:layout_height="225dp"
++        android:layout_height="wrap_content"
++        android:minHeight="225dp"
+         android:layout_marginStart="@dimen/card_margin_start_aqua"
+         android:layout_marginEnd="@dimen/card_margin_end_aqua"
+         android:clickable="true"
+@@ -18,6 +23,11 @@
+         app:cardElevation="0dp"
+         app:cardCornerRadius="28dp">
+ 
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical">
++
+         <TextView
+             android:id="@+id/device_showcase"
+             android:layout_width="match_parent"
+@@ -26,19 +36,16 @@
+             android:layout_marginBottom="16dp"
+             style="@style/op_control_text_style_h6"
+             android:gravity="center_horizontal|top"
++            android:includeFontPadding="false"
+             android:textColor="@color/op_control_text_color_primary"
+             android:textSize="18sp"
+             android:textStyle="bold" />
+ 
+         <RelativeLayout
+             android:id="@+id/device_hardware"
+-            android:layout_width="wrap_content"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_centerVertical="true"
+-            android:layout_gravity="center_vertical"
+-            android:gravity="center_vertical"
+-            android:layout_marginTop="20dp"
+-            android:orientation="vertical">
++            android:gravity="center_vertical">
+ 
+                 <!-- Titles -->
+                 <TextView
+@@ -52,10 +59,11 @@
+                     android:drawableTint="?android:attr/colorAccent"
+                     style="@style/op_control_text_style_h6"
+                     android:layout_alignParentStart="true"
++                    android:includeFontPadding="false"
+                     android:textColor="@color/op_control_text_color_primary"
+                     android:text="@string/device_info_battery"
+                     android:textSize="16sp" />
+-                    
++
+                 <TextView
+                     android:id="@+id/device_chipset_title"
+                     android:layout_width="wrap_content"
+@@ -67,6 +75,7 @@
+                     android:layout_below="@+id/device_battery_capacity_title"
+                     style="@style/op_control_text_style_h6"
+                     android:layout_alignParentStart="true"
++                    android:includeFontPadding="false"
+                     android:text="@string/device_info_chipset"
+                     android:drawableTint="?android:attr/colorAccent"
+                     android:textColor="@color/op_control_text_color_primary"
+@@ -85,9 +94,10 @@
+                     android:text="@string/device_info_resolution"
+                     style="@style/op_control_text_style_h6"
+                     android:layout_alignParentStart="true"
++                    android:includeFontPadding="false"
+                     android:textColor="@color/op_control_text_color_primary"
+                     android:textSize="16sp" />
+-                    
++
+                 <TextView
+                     android:id="@+id/device_storage_title"
+                     android:layout_width="wrap_content"
+@@ -100,32 +110,41 @@
+                     android:text="@string/device_info_storage"
+                     style="@style/op_control_text_style_h6"
+                     android:layout_alignParentStart="true"
++                    android:includeFontPadding="false"
+                     android:drawableTint="?android:attr/colorAccent"
+                     android:textColor="@color/op_control_text_color_primary"
+                     android:textSize="16sp" />
+ 
+-                <!-- Summaries -->
+-                
++                <!-- Summaries: each one between its title and the end of the card, aligned
++                     with its title's row -->
++
+                 <TextView
+                     android:id="@+id/device_battery_capacity"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:layout_marginTop="24dp"
++                    android:layout_alignBaseline="@+id/device_battery_capacity_title"
++                    android:layout_toEndOf="@+id/device_battery_capacity_title"
++                    android:layout_marginStart="16dp"
+                     style="@style/op_control_text_style_body1"
+                     android:layout_alignParentEnd="true"
+                     android:layout_marginEnd="20dp"
++                    android:gravity="end"
++                    android:includeFontPadding="false"
+                     android:textColor="@color/op_control_text_color_secondary"
+                     android:textSize="16sp" />
+-                    
++
+                 <TextView
+                     android:id="@+id/device_chipset"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:layout_marginTop="16dp"
++                    android:layout_alignBaseline="@+id/device_chipset_title"
++                    android:layout_toEndOf="@+id/device_chipset_title"
++                    android:layout_marginStart="16dp"
+                     android:layout_marginEnd="20dp"
+-                    android:layout_below="@+id/device_battery_capacity"
+                     style="@style/op_control_text_style_body1"
+                     android:layout_alignParentEnd="true"
++                    android:gravity="end"
++                    android:includeFontPadding="false"
+                     android:textColor="@color/op_control_text_color_secondary"
+                     android:textSize="16sp" />
+ 
+@@ -133,32 +152,41 @@
+                     android:id="@+id/device_resolution"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:layout_marginTop="16dp"
++                    android:layout_alignBaseline="@+id/device_resolution_title"
++                    android:layout_toEndOf="@+id/device_resolution_title"
++                    android:layout_marginStart="16dp"
+                     style="@style/op_control_text_style_body1"
+                     android:layout_alignParentEnd="true"
+-                    android:textAlignment="viewStart"
+-                    android:gravity="start"
++                    android:gravity="end"
++                    android:includeFontPadding="false"
+                     android:layout_marginEnd="20dp"
+-                    android:layout_below="@+id/device_chipset"
+                     android:textColor="@color/op_control_text_color_secondary"
+                     android:textSize="16sp" />
+-                    
++
+                 <TextView
+                     android:id="@+id/device_storage"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:layout_marginTop="16dp"
++                    android:layout_alignBaseline="@+id/device_storage_title"
++                    android:layout_toEndOf="@+id/device_storage_title"
++                    android:layout_marginStart="16dp"
+                     android:layout_marginEnd="20dp"
+-                    android:layout_marginBottom="24dp"
+-                    android:layout_below="@+id/device_resolution"
+                     style="@style/op_control_text_style_body1"
+                     android:layout_alignParentEnd="true"
+-                    android:textAlignment="viewStart"
+-                    android:gravity="start"
++                    android:gravity="end"
++                    android:includeFontPadding="false"
+                     android:textColor="@color/op_control_text_color_secondary"
+                     android:textSize="16sp" />
+ 
++                <!-- the card's bottom padding below the last row -->
++                <Space
++                    android:layout_width="match_parent"
++                    android:layout_height="24dp"
++                    android:layout_below="@+id/device_storage_title" />
++
+         </RelativeLayout>
+ 
++    </LinearLayout>
++
+     </com.google.android.material.card.MaterialCardView>
+ </RelativeLayout>
+diff --git a/res/layout/about_device_info_sw.xml b/res/layout/about_device_info_sw.xml
+index 2d7cbd4..49a9765 100644
+--- a/res/layout/about_device_info_sw.xml
++++ b/res/layout/about_device_info_sw.xml
+@@ -56,21 +56,31 @@
+                     android:paddingEnd="24dp"
+                     android:paddingStart="24dp">
+ 
++                    <!-- Ends before the status icon. On a 360dp wide screen the card leaves
++                         about 84dp for the text: "#community" in 16sp bold wrapped to a second
++                         line and ran under the icon; it is made smaller until it fits. -->
+                     <LinearLayout
+-                        android:layout_width="wrap_content"
++                        android:layout_width="match_parent"
+                         android:layout_height="wrap_content"
+                         android:orientation="vertical"
+                         android:gravity="start"
+-                        android:layout_alignParentStart="true">
++                        android:layout_alignParentStart="true"
++                        android:layout_toStartOf="@+id/firmware_status_icon"
++                        android:layout_marginEnd="4dp">
+ 
+                         <TextView
+                             android:id="@+id/firmware_status"
+-                            android:layout_width="wrap_content"
++                            android:layout_width="match_parent"
+                             android:layout_height="wrap_content"
+                             android:textColor="#FFFFFF"
+                             android:textStyle="bold"
+                             android:layout_marginTop="18dp"
+                             android:textSize="16sp"
++                            android:maxLines="1"
++                            android:autoSizeTextType="uniform"
++                            android:autoSizeMinTextSize="10sp"
++                            android:autoSizeMaxTextSize="16sp"
++                            android:autoSizeStepGranularity="1sp"
+                             android:gravity="start|center_vertical" />
+ 
+                         <TextView
+-- 
+2.34.1
+

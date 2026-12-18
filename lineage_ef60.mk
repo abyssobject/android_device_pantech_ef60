@@ -15,21 +15,20 @@ RISING_MAINTAINER := abyssobject
 RISING_STORAGE := 16GB
 RISING_RAM := 2GB
 RISING_DISPLAY := 1080x1920
+# ro.rising.chipset (build/soong gen_build_prop.py), shown by the About phone hardware card
 PRODUCT_BUILD_PROP_OVERRIDES += \
-    RisingChipset="Snapdragon 800 (MSM8974)" \
+    RisingChipset="Snapdragon 800" \
     RisingMaintainer="abyssobject"
 # VANILLA build (no Google apps built in; see README, RisingOS Revived)
 WITH_GMS := false
 
-# ROM feature flags read by vendor/lineage (Lunaris and RisingOS Revived share them)
-# Face unlock: its native libraries exist for arm64 only, ef60 is a 32-bit device
+# RisingOS Revived feature flags
+# Face unlock (vendor/rising/prebuilts/prebuilts.mk): its native libraries exist for arm64
+# only, ef60 is a 32-bit device
 TARGET_FACE_UNLOCK_SUPPORTED := false
-# Window blur: several full-screen passes per frame, too expensive for the Adreno 330
+# Window blur (vendor/rising/config/properties.mk): several full-screen passes per frame, too
+# expensive for the Adreno 330
 TARGET_ENABLE_BLUR := false
-# 720p boot animation: less decoding and fill during the boot
-TARGET_BOOT_ANIMATION_RES := 720
-# Panel modes (README.md, Display refresh rate)
-TARGET_SUPPORTED_REFRESH_RATES := 60,75
 
 $(call inherit-product, device/pantech/ef60/device.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)

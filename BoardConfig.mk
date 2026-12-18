@@ -73,20 +73,19 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
-# The stock /system holds 2448 MB. Lunaris fills it to 67 MB free, too little for any GApps
-# package (LiteGapps core alone needs ~260 MB on /system/product). Most of it is dex stored
-# uncompressed in the APKs because the apps are preopted, while most apps are preopted only to
-# "verify" (odex ~1 MB beside up to 56 MB of dex: the Lunaris apps are built without R8). Those
-# apps gain nothing at runtime from preopt: the device verifies them once at first boot. Do not
-# preopt them, and keep the dex of privileged apps that are not preopted compressed, which frees
-# ~350 MB. The apps compiled at build time (SystemUI, Settings, Launcher3QuickStep, GameSpace,
-# AppLocker ...) and the boot-time persistent ones (TeleService, NetworkStack, providers ...)
-# stay preopted. Needs patches/build/soong 0002 (Soong stores the dex of these modules
-# compressed).
+# The stock /system holds 2448 MB. Most of a ROM's /system is dex stored uncompressed in the APKs
+# because the apps are preopted, while most apps are preopted only to "verify" (odex ~1 MB beside
+# up to 56 MB of dex: these apps are built without R8). Those apps gain nothing at runtime from
+# preopt: the device verifies them once at first boot. Do not preopt them, and keep the dex of
+# privileged apps that are not preopted compressed, which frees ~350 MB (room for a GApps package:
+# LiteGapps core alone needs ~260 MB on /system/product). The apps compiled at build time
+# (SystemUI, Settings, Launcher3QuickStep ...) and the boot-time persistent ones (TeleService,
+# NetworkStack, providers ...) stay preopted. Every module named here is built by RisingOS
+# Revived (out/target/product/ef60/module-info.json). Needs patches/build/soong 0002 (Soong
+# stores the dex of these modules compressed).
 DONT_UNCOMPRESS_PRIV_APPS_DEXS := true
 DEXPREOPT_DISABLED_MODULES += \
     AxSandbox \
-    OptimizationEngine \
     OmniJaws \
     OmniStyle \
     AxQuickLook \
@@ -94,7 +93,6 @@ DEXPREOPT_DISABLED_MODULES += \
     ThemePicker \
     Seedvault \
     Dialer \
-    LunarisMonet \
     AppDataBackup \
     DeviceDiagnostics \
     CredentialManager \
@@ -105,7 +103,6 @@ DEXPREOPT_DISABLED_MODULES += \
     EmergencyInfo \
     Etar \
     Updater \
-    AxThemeStore \
     LineageSetupWizard \
     PackageInstaller \
     ImsServiceEntitlement \
@@ -137,8 +134,8 @@ $(call soong_config_set_bool,lineage_health,charging_control_supports_limit,true
 $(call soong_config_set,lineage_health,charging_control_limit_start_path,/sys/class/power_supply/smb347-usb/charge_control_start_threshold)
 $(call soong_config_set,lineage_health,charging_control_limit_stop_path,/sys/class/power_supply/smb347-usb/charge_control_end_threshold)
 
-# Lunaris FaceUnlock (not installed here): its native libraries do not exist on a 32-bit target
-# (patches/packages/apps/FaceUnlock)
+# packages/apps/FaceUnlock (not installed here, TARGET_FACE_UNLOCK_SUPPORTED := false): its native
+# libraries do not exist on a 32-bit target (patches/packages/apps/FaceUnlock)
 $(call soong_config_set_bool,faceunlock,target_is_32_bit_only,true)
 
 # SELinux
