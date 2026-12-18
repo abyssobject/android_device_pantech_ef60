@@ -25,5 +25,5 @@
 
 - [hiru (rlawoehd187)](https://github.com/rlawoehd187)
 - [SKY_VEGA_DEV_TEAM](https://github.com/sky-vega-dev-team)
-- [LineageOS](https://github.com/lineageos)
+- [RisingOS Revived](https://github.com/RisingOS-Revived)
 - ETC
