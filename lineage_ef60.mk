@@ -11,6 +11,10 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # Design capacity of the specification sheet (the same value as battery.capacity in power_profile.xml)
 RISING_BATTERY_CAPACITY := 3150
 RISING_MAINTAINER := abyssobject
+# About phone: hardware as fitted (eMMC MAG2GC 14.6 GiB, 2 GB LPDDR3, R63311 1080x1920 panel)
+RISING_STORAGE := 16GB
+RISING_RAM := 2GB
+RISING_DISPLAY := 1080x1920
 PRODUCT_BUILD_PROP_OVERRIDES += \
     RisingChipset="Snapdragon 800 (MSM8974)" \
     RisingMaintainer="abyssobject"
