@@ -73,6 +73,9 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+# The default, one inode per 16 KB, reserves 39 MB of inode tables for 156800 files. The ROM has about
+# 8900 and a GApps package adds about 50.
+BOARD_SYSTEMIMAGE_EXTFS_INODE_COUNT := 16384
 # The stock /system holds 2448 MB. An app that is preopted keeps its dex stored uncompressed in the
 # APK, so the modules below, which are not opened in daily use or carry 20-60 MB of dex, are not
 # preopted and keep their dex compressed (room for a GApps package on /system/product).
