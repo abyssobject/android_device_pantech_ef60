@@ -7,4 +7,6 @@ on init
 # The kernel starts the home key boot rainbow (leds-lp5523); recovery has no lights HAL to
 # end it, so end it once recovery is up.
 on boot
+    # Recovery is up: no time limit for it (kernel drivers/misc/ef60_bootguard.c).
+    write /sys/module/ef60_bootguard/parameters/armed 0
     write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0

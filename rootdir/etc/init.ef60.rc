@@ -64,6 +64,9 @@ on charger
     start ef60-chargerd
 
 on property:sys.boot_completed=1
+    # The boot has completed: an unexpected restart from here on starts Android again and not
+    # recovery (kernel drivers/misc/ef60_bootguard.c).
+    write /sys/module/ef60_bootguard/parameters/armed 0
     # Home key boot rainbow (leds-lp5523): as on the stock phone it runs until the boot has
     # finished and the home screen is up; the kernel then applies the lights HAL's LED state.
     write /sys/devices/platform/soc/f9965000.i2c/i2c-3/3-0032/boot_rainbow 0

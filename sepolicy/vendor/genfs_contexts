@@ -30,3 +30,5 @@ genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wake_gesture u:ob
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/gpio-keys/disabled_keys u:object_r:ef60_sysfs_hw_keys:s0
 genfscon sysfs /devices/platform/soc/f9924000.i2c/i2c-1/1-004a/keys_enabled u:object_r:ef60_sysfs_hw_keys:s0
+# boot guard switch: written by init (recovery) and vendor_init (Android), see file.te
+genfscon sysfs /module/ef60_bootguard/parameters/armed u:object_r:ef60_sysfs_bootguard:s0

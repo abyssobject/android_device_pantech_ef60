@@ -22,5 +22,10 @@ type ef60_sysfs_hw_keys, fs_type, sysfs_type;
 type ef60_sysfs_boot_led, fs_type, sysfs_type;
 allow init ef60_sysfs_boot_led:file w_file_perms;
 
+# ef60_bootguard armed: switched off by init when the boot has completed (Android: vendor_init)
+# and when recovery is up (its rc file is read by init itself, as above).
+type ef60_sysfs_bootguard, fs_type, sysfs_type;
+allow init ef60_sysfs_bootguard:file w_file_perms;
+
 # /dev/socket/ef60_musicled: music colours of the dynamic RGB illumination, audio HAL -> lights HAL
 type ef60_musicled_socket, file_type;
