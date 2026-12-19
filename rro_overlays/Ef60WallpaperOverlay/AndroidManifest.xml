@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same partition as com.plus.android.overlay.partnerandroidoverlay (priority 1), which holds the
+     original picture: the higher priority wins. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.pantech.ef60.overlay.wallpaper"
+    android:versionCode="1"
+    android:versionName="1.0">
+    <application android:hasCode="false" />
+    <overlay android:targetPackage="android" android:priority="2" android:isStatic="true" />
+</manifest>

@@ -73,16 +73,15 @@ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PERSISTIMAGE_PARTITION_SIZE := 33554432
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2566914048
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
-# The stock /system holds 2448 MB. Most of a ROM's /system is dex stored uncompressed in the APKs
-# because the apps are preopted, while most apps are preopted only to "verify" (odex ~1 MB beside
-# up to 56 MB of dex: these apps are built without R8). Those apps gain nothing at runtime from
-# preopt: the device verifies them once at first boot. Do not preopt them, and keep the dex of
-# privileged apps that are not preopted compressed, which frees ~350 MB (room for a GApps package:
-# LiteGapps core alone needs ~260 MB on /system/product). The apps compiled at build time
-# (SystemUI, Settings, Launcher3QuickStep ...) and the boot-time persistent ones (TeleService,
-# NetworkStack, providers ...) stay preopted. Every module named here is built by RisingOS
-# Revived (out/target/product/ef60/module-info.json). Needs patches/build/soong 0002 (Soong
-# stores the dex of these modules compressed).
+# The stock /system holds 2448 MB. An app that is preopted keeps its dex stored uncompressed in the
+# APK, so the modules below, which are not opened in daily use or carry 20-60 MB of dex, are not
+# preopted and keep their dex compressed (room for a GApps package on /system/product).
+# Do not add apps the user opens: an app without vdex is verified again every time it starts until
+# the device has compiled it, and after an update ART only does that at boot for apps used in the
+# last 10 days (pm.dexopt.downgrade_after_inactive_days), the others wait for the idle maintenance
+# job. Measured: DeskClock cold start 1140 ms without vdex, 955 ms with it. Every module named here
+# is built by RisingOS Revived (out/target/product/ef60/module-info.json). Needs
+# patches/build/soong 0002 (Soong stores the dex of these modules compressed).
 DONT_UNCOMPRESS_PRIV_APPS_DEXS := true
 DEXPREOPT_DISABLED_MODULES += \
     AxSandbox \
@@ -92,27 +91,13 @@ DEXPREOPT_DISABLED_MODULES += \
     LunarisLockStyles \
     ThemePicker \
     Seedvault \
-    Dialer \
     AppDataBackup \
     DeviceDiagnostics \
-    CredentialManager \
-    messaging \
-    Contacts \
-    Aperture \
-    DocumentsUI \
-    EmergencyInfo \
-    Etar \
-    Updater \
     LineageSetupWizard \
-    PackageInstaller \
     ImsServiceEntitlement \
-    StorageManager \
     BatteryStatsViewer \
     LMOFreeformSidebar \
-    DeskClock \
-    LineageParts \
-    ManagedProvisioning \
-    AvatarPicker
+    ManagedProvisioning
 # /data = the "Data" partition (fstab.ef60): 8625569280 bytes (blockdev) on the 16 GB unit. The old
 # value (26534215680) came from the community ef60 trees and matched no partition of this unit.
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 8625569280

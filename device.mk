@@ -115,6 +115,10 @@ PRODUCT_COPY_FILES += \
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
+# Default wallpaper at the size of this panel (see its Android.bp)
+PRODUCT_PACKAGES += \
+    Ef60WallpaperOverlay
+
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)

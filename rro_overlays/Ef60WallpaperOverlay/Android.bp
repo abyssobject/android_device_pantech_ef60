@@ -1,0 +1,14 @@
+// The default wallpaper of RisingOS Revived (vendor/rising/overlays/AndroidOverlay), the same picture
+// at the size this panel shows it.
+//
+// The original is 2160x4800. On the 1080x1920 panel the launcher shows it as 1188x2640 (aspect ratio
+// of the picture, config_wallpaperMaxScale 1.10), but the window buffer keeps the size of the
+// picture: 40.8 MB, and the GPU has to minify it by 1.8 in every frame that SurfaceFlinger composes
+// (blur, notification shade, app drawer). Measured on the Adreno 330, wallpaper plus one layer:
+// 7.3 ms per frame with 2160x4800, 4.9 ms with 1188x2640.
+//
+// Wallpapers the user picks are not concerned: WallpaperCropper scales those to the display.
+runtime_resource_overlay {
+    name: "Ef60WallpaperOverlay",
+    product_specific: true,
+}
