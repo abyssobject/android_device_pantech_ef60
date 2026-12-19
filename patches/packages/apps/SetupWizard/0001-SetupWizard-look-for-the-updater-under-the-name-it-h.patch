@@ -1,0 +1,30 @@
+From 2a59768326cfcca953a1ffe5e7f7cf76cb53ae66 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 04:57:05 +0900
+Subject: [PATCH 1/2] SetupWizard: look for the updater under the name it has
+
+RisingOS ships the updater as com.rising.updater. config_hideRecoveryUpdate
+was read from org.lineageos.updater, which does not exist: the page about
+the recovery could not be hidden.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/org/lineageos/setupwizard/util/SetupWizardUtils.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/org/lineageos/setupwizard/util/SetupWizardUtils.java b/src/org/lineageos/setupwizard/util/SetupWizardUtils.java
+index e500cc4..4be66a6 100644
+--- a/src/org/lineageos/setupwizard/util/SetupWizardUtils.java
++++ b/src/org/lineageos/setupwizard/util/SetupWizardUtils.java
+@@ -61,7 +61,7 @@ public class SetupWizardUtils {
+     private static final String GMS_PACKAGE = "com.google.android.gms";
+     private static final String GMS_SUW_PACKAGE = "com.google.android.setupwizard";
+     private static final String GMS_TV_SUW_PACKAGE = "com.google.android.tungsten.setupwraith";
+-    private static final String UPDATER_PACKAGE = "org.lineageos.updater";
++    private static final String UPDATER_PACKAGE = "com.rising.updater";
+ 
+     private static final String UPDATE_RECOVERY_EXEC = "/vendor/bin/install-recovery.sh";
+     private static final String CONFIG_HIDE_RECOVERY_UPDATE = "config_hideRecoveryUpdate";
+-- 
+2.34.1
+

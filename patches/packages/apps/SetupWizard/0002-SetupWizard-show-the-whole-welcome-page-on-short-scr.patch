@@ -1,0 +1,97 @@
+From cdcfa6f40c7404a3c533aa176e55c4498353227e Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 04:57:05 +0900
+Subject: [PATCH 2/2] SetupWizard: show the whole welcome page on short screens
+
+The logo is as wide as the screen. With 16:9 the page did not fit, the
+title was cut off and the start button was out of sight until the page
+was scrolled. Shrink the logo to what is left.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ res/values/dimens.xml                         |  1 +
+ .../setupwizard/WelcomeActivity.java          | 41 +++++++++++++++++++
+ 2 files changed, 42 insertions(+)
+
+diff --git a/res/values/dimens.xml b/res/values/dimens.xml
+index 27fc4c5..7671bd4 100644
+--- a/res/values/dimens.xml
++++ b/res/values/dimens.xml
+@@ -16,6 +16,7 @@
+     <dimen name="welcome_content_container_padding_bottom">30dp</dimen>
+     <dimen name="welcome_content_container_padding_end">24dp</dimen>
+     <dimen name="welcome_content_container_padding_start">40dp</dimen>
++    <dimen name="welcome_logo_min_height">64dp</dimen>
+     <dimen name="welcome_title_text_size">56sp</dimen>
+     <dimen name="welcome_title_padding_bottom">16dp</dimen>
+     <dimen name="welcome_title_line_height">64dp</dimen>
+diff --git a/src/org/lineageos/setupwizard/WelcomeActivity.java b/src/org/lineageos/setupwizard/WelcomeActivity.java
+index 0e2fa92..81455a7 100644
+--- a/src/org/lineageos/setupwizard/WelcomeActivity.java
++++ b/src/org/lineageos/setupwizard/WelcomeActivity.java
+@@ -12,7 +12,11 @@ import android.content.Intent;
+ import android.os.Bundle;
+ import android.os.Build;
+ import android.view.View;
++import android.view.ViewGroup;
++import android.view.ViewTreeObserver;
+ import android.widget.Button;
++import android.widget.ImageView;
++import android.widget.ScrollView;
+ import android.widget.TextView;
+ 
+ import com.google.android.setupcompat.template.FooterButtonStyleUtils;
+@@ -35,6 +39,7 @@ public class WelcomeActivity extends SubBaseActivity {
+         onSetupStart();
+         SystemBarHelper.setBackButtonVisible(getWindow(), false);
+         setNextText(R.string.start);
++        fitLogo();
+         Button startButton = findViewById(R.id.start);
+         Button emergButton = findViewById(R.id.emerg_dialer);
+         Button skipButton = findViewById(R.id.skip);
+@@ -71,6 +76,42 @@ public class WelcomeActivity extends SubBaseActivity {
+         }
+     }
+ 
++    /**
++     * The page scrolls when it is higher than the screen, which leaves the start button out of
++     * sight. On short screens make the logo as small as it takes to show the whole page.
++     */
++    private void fitLogo() {
++        final ScrollView scrollView = getGlifLayout().getScrollView();
++        final ImageView logo = findViewById(R.id.brand_logo);
++        if (scrollView == null || logo == null) {
++            return;
++        }
++        // There is no title on this page, only the space for it
++        final View header = findViewById(R.id.sud_layout_header);
++        if (header != null) {
++            header.setVisibility(View.GONE);
++        }
++        final int minHeight = getResources().getDimensionPixelSize(R.dimen.welcome_logo_min_height);
++        logo.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
++            @Override
++            public boolean onPreDraw() {
++                final View content = scrollView.getChildAt(0);
++                final int visible = scrollView.getHeight() - scrollView.getPaddingTop()
++                        - scrollView.getPaddingBottom();
++                final int height = Math.max(minHeight,
++                        logo.getHeight() - (content.getHeight() - visible));
++                if (visible <= 0 || height >= logo.getHeight()) {
++                    return true;
++                }
++                final ViewGroup.LayoutParams params = logo.getLayoutParams();
++                params.height = height;
++                logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
++                logo.setLayoutParams(params);
++                return false;
++            }
++        });
++    }
++
+     @Override
+     public void onBackPressed() {
+     }
+-- 
+2.34.1
+

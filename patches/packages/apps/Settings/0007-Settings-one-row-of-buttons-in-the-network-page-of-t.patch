@@ -1,0 +1,33 @@
+From 98ef4da975ab95e6f39da037a06629fc52f113fc Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 04:57:05 +0900
+Subject: [PATCH] Settings: one row of buttons in the network page of the setup
+
+With the expressive setup style the page has its own footer. The button
+bar that the setup wizard asks for was shown below it: skip and next
+twice, the second next enabled without a connection.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../android/settings/network/NetworkProviderSettings.java    | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/com/android/settings/network/NetworkProviderSettings.java b/src/com/android/settings/network/NetworkProviderSettings.java
+index 40eb5b6..8cc1652 100644
+--- a/src/com/android/settings/network/NetworkProviderSettings.java
++++ b/src/com/android/settings/network/NetworkProviderSettings.java
+@@ -442,6 +442,11 @@ public class NetworkProviderSettings extends RestrictedDashboardFragment
+                 }
+                 layout.setDividerInsets(Integer.MAX_VALUE, 0);
+                 mFooterBarMixin = layout.getMixin(FooterBarMixin.class);
++                // The footer has the same buttons as the bar that the setup wizard asks for
++                final View buttonBar = activity.findViewById(R.id.button_bar);
++                if (buttonBar != null) {
++                    buttonBar.setVisibility(View.GONE);
++                }
+                 AccessibilitySetupWizardUtils.setPrimaryButton(getContext(), mFooterBarMixin,
+                         R.string.next_label, () -> {
+                             activity.setResult(Activity.RESULT_OK);
+-- 
+2.34.1
+

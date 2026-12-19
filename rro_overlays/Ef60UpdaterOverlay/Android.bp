@@ -1,0 +1,8 @@
+// The updater and the setup wizard offer to "update the recovery alongside the OS". Nothing in this
+// build would do it: there is no service that runs install-recovery.sh on
+// persist.vendor.recovery_update and no vendor applypatch. The recovery of this phone (OrangeFox) is
+// installed by the user and has to stay.
+runtime_resource_overlay {
+    name: "Ef60UpdaterOverlay",
+    product_specific: true,
+}
