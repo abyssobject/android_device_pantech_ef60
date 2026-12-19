@@ -1,0 +1,53 @@
+From 52a69cd53b7d7d87780d86d78e44dd8ccecff399 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 19 Dec 2026 17:30:36 +0900
+Subject: [PATCH 2/3] Settings: leave the unused depth model out of the APK
+
+The whole assets directory of Personalizations was packed, with depth_model.tflite (66 MB). Nothing in
+Settings opens it: PortraitSegmenter opens the three other models, and LunarisLockStyles, the only user
+of a file of that name, downloads its own copy to its data directory.
+
+Settings.apk: 206.6 MB -> 140.2 MB.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Android.bp | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/Android.bp b/Android.bp
+index 5536006..d733653 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -79,7 +79,9 @@ android_library {
+         "Personalizations/res",
+     ],
+ 
+-    asset_dirs: ["Personalizations/assets"],
++    // Not the whole Personalizations/assets: its depth_model.tflite (66 MB) is never opened here.
++    asset_dirs: [],
++    assets: [":Settings_personalizations_models"],
+ 
+     optional_uses_libs: ["com.android.extensions.appfunctions"],
+ 
+@@ -270,6 +272,18 @@ android_library_import {
+     aars: ["libs/appfunctions_schema_androidx_archive.aar"],
+ }
+ 
++// The models PortraitSegmenter opens. depth_model.tflite is used by LunarisLockStyles only, which
++// downloads its own copy.
++filegroup {
++    name: "Settings_personalizations_models",
++    path: "Personalizations/assets",
++    srcs: [
++        "Personalizations/assets/deep_matting.tflite",
++        "Personalizations/assets/foreground_estimator_5680_512_512.tflite",
++        "Personalizations/assets/mobile_bg_removal_mosaic_dm1_w_metadata.f16.tflite",
++    ],
++}
++
+ filegroup {
+     name: "Settings_proguard_flags",
+     srcs: ["proguard.flags"],
+-- 
+2.34.1
+

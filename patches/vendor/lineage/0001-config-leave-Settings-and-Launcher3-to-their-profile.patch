@@ -1,0 +1,26 @@
+From ed4917b672a3ff48b62d9e9cfd2a167c1405f742 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sat, 19 Dec 2026 19:04:44 +0900
+Subject: [PATCH] config: leave Settings and Launcher3 to their profiles
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ config/common.mk | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/config/common.mk b/config/common.mk
+index cb4d2eb..5935400 100644
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -366,8 +366,6 @@ endif
+ # SystemUI
+ PRODUCT_DEXPREOPT_SPEED_APPS += \
+     AxSandbox \
+-    Launcher3QuickStep \
+-    Settings \
+     SettingsGoogle \
+     CarSystemUI \
+     NexusLauncherRelease \
+-- 
+2.34.1
+
