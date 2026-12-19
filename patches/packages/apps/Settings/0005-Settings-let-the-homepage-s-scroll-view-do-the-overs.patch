@@ -1,0 +1,38 @@
+From 2a16c3d4c76f13e886947938a45293a85936a7f8 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 00:11:43 +0900
+Subject: [PATCH 5/5] Settings: let the homepage's scroll view do the
+ overscroll
+
+The preference list of the homepage is laid out in full, 1080x5644 on
+ef60, inside a NestedScrollView. Pulling it past the end stretched the
+list itself, so HWUI rendered and distorted a layer of three screens for
+every frame: 81 ms p50. The same pull started on the title, where the
+scroll view of 1080x1860 stretches, takes 15 ms.
+
+Disable the nested scrolling of the list. The scroll view gets the drag
+and stretches the page, wherever it starts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/com/android/settings/homepage/TopLevelSettings.java | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/com/android/settings/homepage/TopLevelSettings.java b/src/com/android/settings/homepage/TopLevelSettings.java
+index 1beccb674ea5d0631d68b3a184b33ba1e2f113e6..db0a4876334f4d0558060d498ad05571547976d2 100644
+--- a/src/com/android/settings/homepage/TopLevelSettings.java
++++ b/src/com/android/settings/homepage/TopLevelSettings.java
+@@ -312,6 +312,10 @@ public class TopLevelSettings extends DashboardFragment implements SplitLayoutLi
+             Bundle savedInstanceState) {
+         RecyclerView recyclerView = super.onCreateRecyclerView(inflater, parent,
+                 savedInstanceState);
++        // The list is laid out in full inside the homepage's scroll view and never scrolls itself.
++        // Leave the dragging to the scroll view: an overscroll that starts on the list would
++        // otherwise stretch the whole list, a layer several screens tall, for every frame.
++        recyclerView.setNestedScrollingEnabled(false);
+         recyclerView.setVerticalScrollBarEnabled(false);
+         recyclerView.setHorizontalScrollBarEnabled(false);
+ 
+-- 
+2.34.1
+

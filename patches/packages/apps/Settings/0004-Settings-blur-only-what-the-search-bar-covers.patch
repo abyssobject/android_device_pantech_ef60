@@ -1,0 +1,2280 @@
+From 42e02535ec7d2d3521b99a001ec895400cb47994 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 00:08:00 +0900
+Subject: [PATCH 4/5] Settings: blur only what the search bar covers
+
+BlurView 3.2.0 makes its blur layer as large as the BlurTarget. On the
+homepage that is the whole screen: every frame renders the complete list
+a second time and blurs it, of which 858x180 pixels are visible.
+
+Build the library from its source and limit the layer to the BlurView
+plus the reach of the blur. Measured on ef60, same app, only the layer
+size changed: dragging the homepage 25..27 ms p50 and 8..13% janky
+before, 18..20 ms and 0.2..2% after; the pixels of the search bar differ
+by at most 1 of 255.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Android.bp                                    |  11 +-
+ libs/BlurView-3.2.0.aar                       | Bin 27184 -> 0 bytes
+ libs/blurview/AndroidManifest.xml             |   5 +
+ libs/blurview/LICENSE.md                      | 201 ++++++++++++
+ .../res/drawable-nodpi/blue_noise.webp        | Bin 0 -> 6386 bytes
+ libs/blurview/res/values/styles.xml           |   6 +
+ .../com/blurview/BlurAlgorithm.java           |  41 +++
+ .../com/blurview/BlurController.java          |  26 ++
+ .../eightbitlab/com/blurview/BlurTarget.java  |  60 ++++
+ .../eightbitlab/com/blurview/BlurView.java    | 198 +++++++++++
+ .../com/blurview/BlurViewCanvas.java          |  14 +
+ .../com/blurview/BlurViewFacade.java          |  48 +++
+ .../com/blurview/NoOpController.java          |  47 +++
+ .../src/eightbitlab/com/blurview/Noise.java   |  43 +++
+ .../com/blurview/PreDrawBlurController.java   | 258 +++++++++++++++
+ .../blurview/RenderNodeBlurController.java    | 309 ++++++++++++++++++
+ .../com/blurview/RenderScriptBlur.java        | 105 ++++++
+ .../eightbitlab/com/blurview/SizeScaler.java  |  93 ++++++
+ 18 files changed, 1463 insertions(+), 2 deletions(-)
+ delete mode 100644 libs/BlurView-3.2.0.aar
+ create mode 100644 libs/blurview/AndroidManifest.xml
+ create mode 100644 libs/blurview/LICENSE.md
+ create mode 100644 libs/blurview/res/drawable-nodpi/blue_noise.webp
+ create mode 100644 libs/blurview/res/values/styles.xml
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurAlgorithm.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurController.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurTarget.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurView.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurViewCanvas.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/BlurViewFacade.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/NoOpController.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/Noise.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/PreDrawBlurController.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/RenderNodeBlurController.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/RenderScriptBlur.java
+ create mode 100644 libs/blurview/src/eightbitlab/com/blurview/SizeScaler.java
+
+diff --git a/Android.bp b/Android.bp
+index a5e8ba41a06abe73c453b78b8a12bb260775913c..48a27d1bdc148b6e16e7a1274a526bbc28317c23 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -292,9 +292,16 @@ filegroup {
+     srcs: ["proguard.flags"],
+ }
+ 
+-android_library_import {
++// BlurView 3.2.0 (https://github.com/Dimezis/BlurView, Apache 2.0) with a blur layer of the size of
++// the blurred area instead of the whole screen.
++android_library {
+     name: "blurview",
+-    aars: ["libs/BlurView-3.2.0.aar"],
++    srcs: ["libs/blurview/src/**/*.java"],
++    resource_dirs: ["libs/blurview/res"],
++    manifest: "libs/blurview/AndroidManifest.xml",
++    static_libs: ["androidx.annotation_annotation"],
++    sdk_version: "system_current",
++    min_sdk_version: "31",
+ }
+ 
+ android_library_import {
+diff --git a/libs/BlurView-3.2.0.aar b/libs/BlurView-3.2.0.aar
+deleted file mode 100644
+index d068802916bbd822295c87e4aaca2fe72f653f43..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 27184
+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
+
+diff --git a/libs/blurview/AndroidManifest.xml b/libs/blurview/AndroidManifest.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f717aa29c4f74d1663988e9db0564d5f6b185b0
+--- /dev/null
++++ b/libs/blurview/AndroidManifest.xml
+@@ -0,0 +1,5 @@
++<manifest package="com.eightbitlab.blurview">
++
++    <application/>
++
++</manifest>
+diff --git a/libs/blurview/LICENSE.md b/libs/blurview/LICENSE.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dada3edaf50dbc082c9a125058f25def75e625a
+--- /dev/null
++++ b/libs/blurview/LICENSE.md
+@@ -0,0 +1,201 @@
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "{}"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright {yyyy} {name of copyright owner}
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git a/libs/blurview/res/drawable-nodpi/blue_noise.webp b/libs/blurview/res/drawable-nodpi/blue_noise.webp
+new file mode 100644
+index 0000000000000000000000000000000000000000..1259d170fe1fc50ddfa9a3a73bb8d19be8e64eed
+GIT binary patch
+literal 6386
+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
+A)c^nh
+
+literal 0
+HcmV?d00001
+
+diff --git a/libs/blurview/res/values/styles.xml b/libs/blurview/res/values/styles.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..49b896836cf7f82719bb5dc7829712d1287a0c88
+--- /dev/null
++++ b/libs/blurview/res/values/styles.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <declare-styleable name="BlurView">
++        <attr name="blurOverlayColor" format="color"/>
++    </declare-styleable>
++</resources>
+\ No newline at end of file
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurAlgorithm.java b/libs/blurview/src/eightbitlab/com/blurview/BlurAlgorithm.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d409f3be31fcb73e8706cb53da184437d9272eac
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurAlgorithm.java
+@@ -0,0 +1,41 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++
++import androidx.annotation.NonNull;
++
++public interface BlurAlgorithm {
++    /**
++     * @param bitmap     bitmap to be blurred
++     * @param blurRadius blur radius
++     * @return blurred bitmap
++     */
++    Bitmap blur(@NonNull Bitmap bitmap, float blurRadius);
++
++    /**
++     * Frees allocated resources
++     */
++    void destroy();
++
++    /**
++     * @return true if this algorithm returns the same instance of bitmap as it accepted
++     * false if it creates a new instance.
++     * <p>
++     * If you return false from this method, you'll be responsible to swap bitmaps in your
++     * {@link BlurAlgorithm#blur(Bitmap, float)} implementation
++     * (assign input bitmap to your field and return the instance algorithm just blurred).
++     */
++    boolean canModifyBitmap();
++
++    /**
++     * Retrieve the {@link android.graphics.Bitmap.Config} on which the {@link BlurAlgorithm}
++     * can actually work.
++     *
++     * @return bitmap config supported by the given blur algorithm.
++     */
++    @NonNull
++    Bitmap.Config getSupportedBitmapConfig();
++
++    void render(@NonNull Canvas canvas, @NonNull Bitmap bitmap);
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurController.java b/libs/blurview/src/eightbitlab/com/blurview/BlurController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..99d64a24fbc248de81616380a9289a84dfb0b1a0
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurController.java
+@@ -0,0 +1,26 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Canvas;
++
++public interface BlurController extends BlurViewFacade {
++
++    float DEFAULT_SCALE_FACTOR = 4f;
++    float DEFAULT_BLUR_RADIUS = 16f;
++
++    /**
++     * Draws blurred content on given canvas
++     *
++     * @return true if BlurView should proceed with drawing itself and its children
++     */
++    boolean draw(Canvas canvas);
++
++    /**
++     * Must be used to notify Controller when BlurView's size has changed
++     */
++    void updateBlurViewSize();
++
++    /**
++     * Frees allocated resources
++     */
++    void destroy();
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurTarget.java b/libs/blurview/src/eightbitlab/com/blurview/BlurTarget.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c98e92c411d3f4b5fd3ae1060ac82df071963b3d
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurTarget.java
+@@ -0,0 +1,60 @@
++package eightbitlab.com.blurview;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.RecordingCanvas;
++import android.graphics.RenderNode;
++import android.os.Build;
++import android.util.AttributeSet;
++import android.widget.FrameLayout;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.annotation.RequiresApi;
++
++/**
++ * A FrameLayout that records a snapshot of its children on a RenderNode.
++ * This snapshot is used by the BlurView to apply blur effect.
++ */
++public class BlurTarget extends FrameLayout {
++    // Need both RenderNode (API 29) and RenderEffect (API 31) to be available for a full hardware rendering pipeline
++    static final boolean canUseHardwareRendering = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
++
++    RenderNode renderNode;
++
++    {
++        if (canUseHardwareRendering) {
++            renderNode = new RenderNode("BlurViewHost node");
++        }
++    }
++
++    public BlurTarget(@NonNull Context context) {
++        super(context);
++    }
++
++    public BlurTarget(@NonNull Context context, @Nullable AttributeSet attrs) {
++        super(context, attrs);
++    }
++
++    public BlurTarget(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
++        super(context, attrs, defStyleAttr);
++    }
++
++    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
++    public BlurTarget(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr, int defStyleRes) {
++        super(context, attrs, defStyleAttr, defStyleRes);
++    }
++
++    @Override
++    protected void dispatchDraw(@NonNull Canvas canvas) {
++        if (canUseHardwareRendering && canvas.isHardwareAccelerated()) {
++            renderNode.setPosition(0, 0, getWidth(), getHeight());
++            RecordingCanvas recordingCanvas = renderNode.beginRecording();
++            super.dispatchDraw(recordingCanvas);
++            renderNode.endRecording();
++            canvas.drawRenderNode(renderNode);
++        } else {
++            super.dispatchDraw(canvas);
++        }
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurView.java b/libs/blurview/src/eightbitlab/com/blurview/BlurView.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4c15775cf05252b33966704138548b4f51e3942
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurView.java
+@@ -0,0 +1,198 @@
++package eightbitlab.com.blurview;
++
++import static eightbitlab.com.blurview.BlurController.DEFAULT_SCALE_FACTOR;
++import static eightbitlab.com.blurview.PreDrawBlurController.TRANSPARENT;
++
++import android.annotation.SuppressLint;
++import android.content.Context;
++import android.content.res.TypedArray;
++import android.graphics.Canvas;
++import android.util.AttributeSet;
++import android.util.Log;
++import android.widget.FrameLayout;
++
++import androidx.annotation.ColorInt;
++import androidx.annotation.NonNull;
++
++import com.eightbitlab.blurview.R;
++
++/**
++ * FrameLayout that blurs its underlying content.
++ * Can have children and draw them over blurred background.
++ */
++public class BlurView extends FrameLayout {
++
++    BlurController blurController = new NoOpController();
++
++    @ColorInt
++    private int overlayColor;
++    private boolean blurAutoUpdate = true;
++
++    public BlurView(Context context) {
++        super(context);
++        init(null, 0);
++    }
++
++    public BlurView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        init(attrs, 0);
++    }
++
++    public BlurView(Context context, AttributeSet attrs, int defStyleAttr) {
++        super(context, attrs, defStyleAttr);
++        init(attrs, defStyleAttr);
++    }
++
++    private void init(AttributeSet attrs, int defStyleAttr) {
++        TypedArray a = getContext().obtainStyledAttributes(attrs, R.styleable.BlurView, defStyleAttr, 0);
++        overlayColor = a.getColor(R.styleable.BlurView_blurOverlayColor, TRANSPARENT);
++        a.recycle();
++    }
++
++    @Override
++    public void draw(@NonNull Canvas canvas) {
++        boolean shouldDraw = blurController.draw(canvas);
++        if (shouldDraw) {
++            super.draw(canvas);
++        }
++    }
++
++    @Override
++    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
++        super.onSizeChanged(w, h, oldw, oldh);
++        blurController.updateBlurViewSize();
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        super.onDetachedFromWindow();
++        blurController.setBlurAutoUpdate(false);
++    }
++
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        if (!isHardwareAccelerated()) {
++            Log.e("BlurView", "BlurView can't be used in not hardware-accelerated window!");
++        } else {
++            blurController.setBlurAutoUpdate(this.blurAutoUpdate);
++        }
++    }
++
++    /**
++     * @param target      the root to start blur from.
++     * @param algorithm   sets the blur algorithm. Ignored on API >= 31 where efficient hardware rendering pipeline is used.
++     * @param scaleFactor a scale factor to downscale the view snapshot before blurring.
++     *                    Helps achieving stronger blur and potentially better performance at the expense of blur precision.
++     *                    The blur radius is essentially the radius * scaleFactor.
++     * @param applyNoise  optional blue noise texture over the blurred content to make it look more natural. True by default.
++     * @return {@link BlurView} to setup needed params.
++     */
++    public BlurViewFacade setupWith(@NonNull BlurTarget target, BlurAlgorithm algorithm, float scaleFactor, boolean applyNoise) {
++        blurController.destroy();
++        if (BlurTarget.canUseHardwareRendering) {
++            // Ignores the blur algorithm, always uses RenderEffect
++            blurController = new RenderNodeBlurController(this, target, overlayColor, scaleFactor, applyNoise);
++        } else {
++            blurController = new PreDrawBlurController(this, target, overlayColor, algorithm, scaleFactor, applyNoise);
++        }
++
++        return blurController;
++    }
++
++    /**
++     * @param rootView    the root to start blur from.
++     *                    BlurAlgorithm is automatically picked based on the API version.
++     *                    It uses RenderEffect on API 31+, and RenderScriptBlur on older versions.
++     * @param scaleFactor a scale factor to downscale the view snapshot before blurring.
++     *                    Helps achieving stronger blur and potentially better performance at the expense of blur precision.
++     *                    The blur radius is essentially the radius * scaleFactor.
++     * @param applyNoise  optional blue noise texture over the blurred content to make it look more natural. True by default.
++     * @return {@link BlurView} to setup needed params.
++     */
++    public BlurViewFacade setupWith(@NonNull BlurTarget rootView, float scaleFactor, boolean applyNoise) {
++        BlurAlgorithm algorithm;
++        if (BlurTarget.canUseHardwareRendering) {
++            // Ignores the blur algorithm, always uses RenderNodeBlurController and RenderEffect
++            algorithm = null;
++        } else {
++            algorithm = new RenderScriptBlur(getContext());
++        }
++        return setupWith(rootView, algorithm, scaleFactor, applyNoise);
++    }
++
++    /**
++     * @param rootView root to start blur from.
++     *                 BlurAlgorithm is automatically picked based on the API version.
++     *                 It uses RenderEffect on API 31+, and RenderScriptBlur on older versions.
++     *                 The {@link DEFAULT_SCALE_FACTOR} scale factor for view snapshot is used.
++     *                 Blue noise texture is applied by default.
++     * @return {@link BlurView} to setup needed params.
++     */
++    public BlurViewFacade setupWith(@NonNull BlurTarget rootView) {
++        return setupWith(rootView, DEFAULT_SCALE_FACTOR, true);
++    }
++
++    // Setters duplicated to be able to conveniently change these settings outside of setupWith chain
++
++    /**
++     * @see BlurViewFacade#setBlurRadius(float)
++     */
++    public BlurViewFacade setBlurRadius(float radius) {
++        return blurController.setBlurRadius(radius);
++    }
++
++    /**
++     * @see BlurViewFacade#setOverlayColor(int)
++     */
++    public BlurViewFacade setOverlayColor(@ColorInt int overlayColor) {
++        this.overlayColor = overlayColor;
++        return blurController.setOverlayColor(overlayColor);
++    }
++
++    /**
++     * @see BlurViewFacade#setBlurAutoUpdate(boolean)
++     */
++    public BlurViewFacade setBlurAutoUpdate(boolean enabled) {
++        this.blurAutoUpdate = enabled;
++        return blurController.setBlurAutoUpdate(enabled);
++    }
++
++    /**
++     * @see BlurViewFacade#setBlurEnabled(boolean)
++     */
++    public BlurViewFacade setBlurEnabled(boolean enabled) {
++        return blurController.setBlurEnabled(enabled);
++    }
++
++    @Override
++    public void setRotation(float rotation) {
++        super.setRotation(rotation);
++        notifyRotationChanged(rotation);
++    }
++
++    @SuppressLint("NewApi")
++    public void notifyRotationChanged(float rotation) {
++        if (usingRenderNode()) {
++            ((RenderNodeBlurController) blurController).updateRotation(rotation);
++        }
++    }
++
++    @SuppressLint("NewApi")
++    public void notifyScaleXChanged(float scaleX) {
++        if (usingRenderNode()) {
++            ((RenderNodeBlurController) blurController).updateScaleX(scaleX);
++        }
++    }
++
++    @SuppressLint("NewApi")
++    public void notifyScaleYChanged(float scaleY) {
++        if (usingRenderNode()) {
++            ((RenderNodeBlurController) blurController).updateScaleY(scaleY);
++        }
++    }
++
++    private boolean usingRenderNode() {
++        return blurController instanceof RenderNodeBlurController;
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurViewCanvas.java b/libs/blurview/src/eightbitlab/com/blurview/BlurViewCanvas.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..880ee1b37286910523716b98229602400994dec8
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurViewCanvas.java
+@@ -0,0 +1,14 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++
++import androidx.annotation.NonNull;
++
++// Serves purely as a marker of a Canvas used in BlurView
++// to skip drawing itself and other BlurViews on the View hierarchy snapshot
++public class BlurViewCanvas extends Canvas {
++    public BlurViewCanvas(@NonNull Bitmap bitmap) {
++        super(bitmap);
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/BlurViewFacade.java b/libs/blurview/src/eightbitlab/com/blurview/BlurViewFacade.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1248254dd7d14a086a0fcff4356867e53e2a50c
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/BlurViewFacade.java
+@@ -0,0 +1,48 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.drawable.Drawable;
++
++import androidx.annotation.ColorInt;
++import androidx.annotation.Nullable;
++
++public interface BlurViewFacade {
++
++    /**
++     * Enables/disables the blur. Enabled by default
++     *
++     * @param enabled true to enable, false otherwise
++     * @return {@link BlurViewFacade}
++     */
++    BlurViewFacade setBlurEnabled(boolean enabled);
++
++    /**
++     * Can be used to stop blur auto update or resume if it was stopped before.
++     * Enabled by default.
++     *
++     * @return {@link BlurViewFacade}
++     */
++    BlurViewFacade setBlurAutoUpdate(boolean enabled);
++
++    /**
++     * @param frameClearDrawable sets the drawable to draw before view hierarchy.
++     *                           Can be used to draw Activity's window background if your root layout doesn't provide any background
++     *                           Optional, by default frame is cleared with a transparent color.
++     * @return {@link BlurViewFacade}
++     */
++    BlurViewFacade setFrameClearDrawable(@Nullable Drawable frameClearDrawable);
++
++    /**
++     * @param radius sets the blur radius. The real blur radius is radius * scaleFactor.
++     *               Default value is {@link BlurController#DEFAULT_BLUR_RADIUS}
++     * @return {@link BlurViewFacade}
++     */
++    BlurViewFacade setBlurRadius(float radius);
++
++    /**
++     * Sets the color overlay to be drawn on top of blurred content
++     *
++     * @param overlayColor int color
++     * @return {@link BlurViewFacade}
++     */
++    BlurViewFacade setOverlayColor(@ColorInt int overlayColor);
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/NoOpController.java b/libs/blurview/src/eightbitlab/com/blurview/NoOpController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc9f471acdd6ade8c32fdbc45582b728fa5d4189
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/NoOpController.java
+@@ -0,0 +1,47 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Canvas;
++import android.graphics.drawable.Drawable;
++
++import androidx.annotation.Nullable;
++
++// Used in edit mode and in case if no BlurController was set
++public class NoOpController implements BlurController {
++    @Override
++    public boolean draw(Canvas canvas) {
++        return true;
++    }
++
++    @Override
++    public void updateBlurViewSize() {
++    }
++
++    @Override
++    public void destroy() {
++    }
++
++    @Override
++    public BlurViewFacade setBlurRadius(float radius) {
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setOverlayColor(int overlayColor) {
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setFrameClearDrawable(@Nullable Drawable windowBackground) {
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurEnabled(boolean enabled) {
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurAutoUpdate(boolean enabled) {
++        return this;
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/Noise.java b/libs/blurview/src/eightbitlab/com/blurview/Noise.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..95632c323ad42bbceaee5b501deda0d6c8cd33cf
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/Noise.java
+@@ -0,0 +1,43 @@
++package eightbitlab.com.blurview;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.PorterDuff;
++import android.graphics.PorterDuffXfermode;
++import android.graphics.Shader;
++
++import androidx.annotation.NonNull;
++
++class Noise {
++    private static Paint noisePaint;
++
++    static void apply(Canvas canvas, Context context, int width, int height) {
++        initPaint(context);
++        canvas.drawRect(0, 0, width, height, noisePaint);
++    }
++
++    private static void initPaint(Context context) {
++        if (noisePaint == null) {
++            Bitmap alphaBitmap = getNoiseBitmap(context);
++            noisePaint = new Paint();
++            noisePaint.setAntiAlias(true);
++            noisePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
++            noisePaint.setShader(new BitmapShader(alphaBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
++        }
++    }
++
++    @NonNull
++    private static Bitmap getNoiseBitmap(Context context) {
++        Bitmap bitmap = BitmapFactory.decodeResource(context.getResources(), com.eightbitlab.blurview.R.drawable.blue_noise);
++        Bitmap alphaBitmap = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
++        Canvas canvas = new Canvas(alphaBitmap);
++        Paint paint = new Paint();
++        paint.setAlpha(38); // 15% opacity
++        canvas.drawBitmap(bitmap, 0, 0, paint);
++        return alphaBitmap;
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/PreDrawBlurController.java b/libs/blurview/src/eightbitlab/com/blurview/PreDrawBlurController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e94f9dfa8800af04bb11ebeef9413eca5b897f25
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/PreDrawBlurController.java
+@@ -0,0 +1,258 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.drawable.Drawable;
++import android.util.Log;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.ViewTreeObserver;
++
++import androidx.annotation.ColorInt;
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++/**
++ * Blur Controller that handles all blur logic for the attached View.
++ * It honors View size changes, View animation and Visibility changes.
++ * <p>
++ * The basic idea is to draw the view hierarchy on a bitmap, excluding the attached View,
++ * then blur and draw it on the system Canvas.
++ * <p>
++ * It uses {@link ViewTreeObserver.OnPreDrawListener} to detect when
++ * blur should be updated.
++ * <p>
++ */
++public final class PreDrawBlurController implements BlurController {
++
++    @ColorInt
++    public static final int TRANSPARENT = 0;
++
++    private float blurRadius = DEFAULT_BLUR_RADIUS;
++
++    private final BlurAlgorithm blurAlgorithm;
++    private final float scaleFactor;
++    private final boolean applyNoise;
++    private BlurViewCanvas internalCanvas;
++    private Bitmap internalBitmap;
++
++    @SuppressWarnings("WeakerAccess")
++    final View blurView;
++    private int overlayColor;
++    private final ViewGroup rootView;
++    private final int[] rootLocation = new int[2];
++    private final int[] blurViewLocation = new int[2];
++
++    private final ViewTreeObserver.OnPreDrawListener drawListener = new ViewTreeObserver.OnPreDrawListener() {
++        @Override
++        public boolean onPreDraw() {
++            // Not invalidating a View here, just updating the Bitmap.
++            // This relies on the HW accelerated bitmap drawing behavior in Android
++            // If the bitmap was drawn on HW accelerated canvas, it holds a reference to it and on next
++            // drawing pass the updated content of the bitmap will be rendered on the screen
++            updateBlur();
++            return true;
++        }
++    };
++
++    private boolean blurEnabled = true;
++    private boolean initialized;
++
++    @Nullable
++    private Drawable frameClearDrawable;
++
++    /**
++     * @param blurView    View which will draw it's blurred underlying content
++     * @param rootView    Root View where blurView's underlying content starts drawing.
++     *                    Can be Activity's root content layout (android.R.id.content)
++     * @param algorithm   sets the blur algorithm
++     * @param scaleFactor a scale factor to downscale the view snapshot before blurring.
++     *                    Helps achieving stronger blur and potentially better performance at the expense of blur precision.
++     * @param applyNoise  optional blue noise texture over the blurred content to make it look more natural. True by default.
++     */
++    public PreDrawBlurController(@NonNull View blurView,
++                                 @NonNull ViewGroup rootView,
++                                 @ColorInt int overlayColor,
++                                 BlurAlgorithm algorithm,
++                                 float scaleFactor,
++                                 boolean applyNoise) {
++        this.rootView = rootView;
++        this.blurView = blurView;
++        this.overlayColor = overlayColor;
++        this.blurAlgorithm = algorithm;
++        this.scaleFactor = scaleFactor;
++        this.applyNoise = applyNoise;
++
++        int measuredWidth = blurView.getMeasuredWidth();
++        int measuredHeight = blurView.getMeasuredHeight();
++
++        init(measuredWidth, measuredHeight);
++    }
++
++    @SuppressWarnings("WeakerAccess")
++    void init(int measuredWidth, int measuredHeight) {
++        setBlurAutoUpdate(true);
++        SizeScaler sizeScaler = new SizeScaler(scaleFactor);
++        if (sizeScaler.isZeroSized(measuredWidth, measuredHeight)) {
++            // Will be initialized later when the View reports a size change
++            blurView.setWillNotDraw(true);
++            return;
++        }
++
++        blurView.setWillNotDraw(false);
++        SizeScaler.Size bitmapSize = sizeScaler.scale(measuredWidth, measuredHeight);
++        internalBitmap = Bitmap.createBitmap(bitmapSize.width, bitmapSize.height, blurAlgorithm.getSupportedBitmapConfig());
++        internalCanvas = new BlurViewCanvas(internalBitmap);
++        initialized = true;
++        // Usually it's not needed, because `onPreDraw` updates the blur anyway.
++        // But it handles cases when the PreDraw listener is attached to a different Window, for example
++        // when the BlurView is in a Dialog window, but the root is in the Activity.
++        // Previously it was done in `draw`, but it was causing potential side effects and Jetpack Compose crashes
++        updateBlur();
++    }
++
++    @SuppressWarnings("WeakerAccess")
++    void updateBlur() {
++        if (!blurEnabled || !initialized) {
++            return;
++        }
++
++        if (frameClearDrawable == null) {
++            internalBitmap.eraseColor(Color.TRANSPARENT);
++        } else {
++            frameClearDrawable.draw(internalCanvas);
++        }
++
++        internalCanvas.save();
++        setupInternalCanvasMatrix();
++        try {
++            rootView.draw(internalCanvas);
++        } catch (Exception e) {
++            // Can potentially fail on rendering Hardware Bitmaps or something like that
++            Log.e("BlurView", "Error during snapshot capturing", e);
++        }
++        internalCanvas.restore();
++
++        blurAndSave();
++    }
++
++    /**
++     * Set up matrix to draw starting from blurView's position
++     */
++    private void setupInternalCanvasMatrix() {
++        rootView.getLocationOnScreen(rootLocation);
++        blurView.getLocationOnScreen(blurViewLocation);
++
++        int left = blurViewLocation[0] - rootLocation[0];
++        int top = blurViewLocation[1] - rootLocation[1];
++
++        // https://github.com/Dimezis/BlurView/issues/128
++        float scaleFactorH = (float) blurView.getHeight() / internalBitmap.getHeight();
++        float scaleFactorW = (float) blurView.getWidth() / internalBitmap.getWidth();
++
++        float scaledLeftPosition = -left / scaleFactorW;
++        float scaledTopPosition = -top / scaleFactorH;
++
++        internalCanvas.translate(scaledLeftPosition, scaledTopPosition);
++        internalCanvas.scale(1 / scaleFactorW, 1 / scaleFactorH);
++    }
++
++    @Override
++    public boolean draw(Canvas canvas) {
++        if (!blurEnabled || !initialized) {
++            return true;
++        }
++        // Not blurring itself or other BlurViews to not cause recursive draw calls
++        // Related: https://github.com/Dimezis/BlurView/issues/110
++        if (canvas instanceof BlurViewCanvas) {
++            return false;
++        }
++
++        // https://github.com/Dimezis/BlurView/issues/128
++        float scaleFactorH = (float) blurView.getHeight() / internalBitmap.getHeight();
++        float scaleFactorW = (float) blurView.getWidth() / internalBitmap.getWidth();
++
++        canvas.save();
++        // Don't draw outside of the BlurView bounds if parent has clipChildren = false
++        canvas.clipRect(0f, 0f, blurView.getWidth(), blurView.getHeight());
++        canvas.save();
++        canvas.scale(scaleFactorW, scaleFactorH);
++        blurAlgorithm.render(canvas, internalBitmap);
++        // restore scale so we don't upscale the noise texture
++        canvas.restore();
++        if (applyNoise) {
++            Noise.apply(canvas, blurView.getContext(), blurView.getWidth(), blurView.getHeight());
++        }
++        if (overlayColor != TRANSPARENT) {
++            canvas.drawColor(overlayColor);
++        }
++        // restore clip rect
++        canvas.restore();
++        return true;
++    }
++
++    private void blurAndSave() {
++        internalBitmap = blurAlgorithm.blur(internalBitmap, blurRadius);
++        if (!blurAlgorithm.canModifyBitmap()) {
++            internalCanvas.setBitmap(internalBitmap);
++        }
++    }
++
++    @Override
++    public void updateBlurViewSize() {
++        int measuredWidth = blurView.getMeasuredWidth();
++        int measuredHeight = blurView.getMeasuredHeight();
++
++        init(measuredWidth, measuredHeight);
++    }
++
++    @Override
++    public void destroy() {
++        setBlurAutoUpdate(false);
++        blurAlgorithm.destroy();
++        initialized = false;
++    }
++
++    @Override
++    public BlurViewFacade setBlurRadius(float radius) {
++        this.blurRadius = radius;
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setFrameClearDrawable(@Nullable Drawable frameClearDrawable) {
++        this.frameClearDrawable = frameClearDrawable;
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurEnabled(boolean enabled) {
++        this.blurEnabled = enabled;
++        setBlurAutoUpdate(enabled);
++        blurView.invalidate();
++        return this;
++    }
++
++    public BlurViewFacade setBlurAutoUpdate(final boolean enabled) {
++        rootView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
++        blurView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
++        if (enabled) {
++            rootView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++            // Track changes in the blurView window too, for example if it's in a bottom sheet dialog
++            if (rootView.getWindowId() != blurView.getWindowId()) {
++                blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++            }
++        }
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setOverlayColor(int overlayColor) {
++        if (this.overlayColor != overlayColor) {
++            this.overlayColor = overlayColor;
++            blurView.invalidate();
++        }
++        return this;
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/RenderNodeBlurController.java b/libs/blurview/src/eightbitlab/com/blurview/RenderNodeBlurController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ea2c89de3dea73fb00d669a75ffc17302aefc3c
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/RenderNodeBlurController.java
+@@ -0,0 +1,309 @@
++package eightbitlab.com.blurview;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.RecordingCanvas;
++import android.graphics.Rect;
++import android.graphics.RenderEffect;
++import android.graphics.RenderNode;
++import android.graphics.Shader;
++import android.graphics.drawable.Drawable;
++import android.os.Build;
++import android.util.Log;
++import android.view.ViewTreeObserver;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.annotation.RequiresApi;
++
++import eightbitlab.com.blurview.SizeScaler.Size;
++
++@RequiresApi(api = Build.VERSION_CODES.S)
++public class RenderNodeBlurController implements BlurController {
++    private final int[] targetLocation = new int[2];
++    private final int[] blurViewLocation = new int[2];
++
++    private final BlurView blurView;
++    private final BlurTarget target;
++    private final RenderNode blurNode = new RenderNode("BlurView node");
++    // The part of the target the blurNode holds, in the target's coordinates
++    private final Rect snapshotBounds = new Rect();
++    private final Rect newSnapshotBounds = new Rect();
++    private final float scaleFactor;
++    private final boolean applyNoise;
++
++    private Drawable frameClearDrawable;
++    private int overlayColor;
++    private float blurRadius = 1f;
++    private boolean enabled = true;
++
++    // Potentially cached stuff from the slow software path
++    @Nullable
++    private Bitmap cachedBitmap;
++    @Nullable
++    private RenderScriptBlur fallbackBlur;
++
++    // This tracks BlurView location in scrollable containers, during animations, etc.
++    private final ViewTreeObserver.OnPreDrawListener drawListener = () -> {
++        saveOnScreenLocation();
++        if (blurNode.hasDisplayList() && updateSnapshotBounds()) {
++            // The BlurView moved over the target without being redrawn itself
++            drawSnapshot();
++        }
++        updateRenderNodeProperties();
++        return true;
++    };
++
++    public RenderNodeBlurController(@NonNull BlurView blurView, @NonNull BlurTarget target, int overlayColor, float scaleFactor, boolean applyNoise) {
++        this.blurView = blurView;
++        this.overlayColor = overlayColor;
++        this.target = target;
++        this.scaleFactor = scaleFactor;
++        this.applyNoise = applyNoise;
++        blurView.setWillNotDraw(false);
++        blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++    }
++
++    @Override
++    public boolean draw(Canvas canvas) {
++        if (!enabled) {
++            return true;
++        }
++        saveOnScreenLocation();
++
++        if (canvas.isHardwareAccelerated()) {
++            hardwarePath(canvas);
++        } else {
++            // Rendering on a software canvas.
++            // Presumably this is something taking a programmatic screenshot,
++            // or maybe a software-based View/Fragment transition.
++            // This is slow and shouldn't be a common case for this controller.
++            softwarePath(canvas);
++        }
++        return true;
++    }
++
++    // Not doing any scaleFactor-related manipulations here, because RenderEffect blur internally
++    // already scales down the snapshot depending on the blur radius.
++    // https://cs.android.com/android/platform/superproject/main/+/main:external/skia/src/core/SkImageFilterTypes.cpp;drc=61197364367c9e404c7da6900658f1b16c42d0da;l=2103
++    // https://cs.android.com/android/platform/superproject/main/+/main:frameworks/base/libs/hwui/jni/RenderEffect.cpp;l=39;drc=61197364367c9e404c7da6900658f1b16c42d0da?q=nativeCreateBlurEffect&ss=android%2Fplatform%2Fsuperproject%2Fmain
++    private void hardwarePath(Canvas canvas) {
++        updateSnapshotBounds();
++        updateRenderNodeProperties();
++
++        drawSnapshot();
++
++        canvas.save();
++        // Don't draw outside of the BlurView bounds if parent has clipChildren = false
++        canvas.clipRect(0f, 0f, blurView.getWidth(), blurView.getHeight());
++        // Draw on the system canvas
++        canvas.drawRenderNode(blurNode);
++        if (applyNoise) {
++            Noise.apply(canvas, blurView.getContext(), blurView.getWidth(), blurView.getHeight());
++        }
++        if (overlayColor != Color.TRANSPARENT) {
++            canvas.drawColor(overlayColor);
++        }
++        canvas.restore();
++    }
++
++    /**
++     * The blurNode is a layer: everything inside its bounds is rendered a second time and goes
++     * through the blur, whatever is clipped away afterwards. Keep it to what is visible through the
++     * BlurView plus the distance the blur reaches. A rotated or scaled BlurView shows other parts of
++     * the target, it gets the whole target.
++     *
++     * @return true if the bounds changed
++     */
++    private boolean updateSnapshotBounds() {
++        newSnapshotBounds.set(0, 0, target.getWidth(), target.getHeight());
++        if (blurView.getRotation() == 0f && blurView.getRotationX() == 0f
++                && blurView.getRotationY() == 0f && blurView.getScaleX() == 1f
++                && blurView.getScaleY() == 1f) {
++            // Skia samples 3 sigma, and HWUI's sigma is 0.57735 * radius + 0.5
++            int reach = (int) Math.ceil(blurRadius * scaleFactor * 2f) + 2;
++            int left = getLeft();
++            int top = getTop();
++            if (!newSnapshotBounds.intersect(left - reach, top - reach,
++                    left + blurView.getWidth() + reach, top + blurView.getHeight() + reach)) {
++                // Not over the target at all, nothing to crop to
++                newSnapshotBounds.set(0, 0, target.getWidth(), target.getHeight());
++            }
++        }
++        if (newSnapshotBounds.equals(snapshotBounds)) {
++            return false;
++        }
++        snapshotBounds.set(newSnapshotBounds);
++        blurNode.setPosition(0, 0, snapshotBounds.width(), snapshotBounds.height());
++        return true;
++    }
++
++    private void updateRenderNodeProperties() {
++        float layoutTranslationX = snapshotBounds.left - getLeft();
++        float layoutTranslationY = snapshotBounds.top - getTop();
++
++        // Pivot point for the rotation and scale (in case it's applied)
++        blurNode.setPivotX(blurView.getWidth() / 2f - layoutTranslationX);
++        blurNode.setPivotY(blurView.getHeight() / 2f - layoutTranslationY);
++        blurNode.setTranslationX(layoutTranslationX);
++        blurNode.setTranslationY(layoutTranslationY);
++
++        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.S) {
++            // There's a bug on API 31 - blurNode doesn't get re-rendered on setting new translation/scale/rotation,
++            // so we need to re-apply the blur effect to trigger a redraw.
++            applyBlur();
++        }
++    }
++
++    private void drawSnapshot() {
++        RecordingCanvas recordingCanvas = blurNode.beginRecording();
++        recordingCanvas.translate(-snapshotBounds.left, -snapshotBounds.top);
++        if (frameClearDrawable != null) {
++            frameClearDrawable.draw(recordingCanvas);
++        }
++        recordingCanvas.drawRenderNode(target.renderNode);
++        // Looks like the order of this doesn't matter
++        applyBlur();
++        blurNode.endRecording();
++    }
++
++    private void softwarePath(Canvas canvas) {
++        SizeScaler sizeScaler = new SizeScaler(scaleFactor);
++        Size original = new Size(blurView.getWidth(), blurView.getHeight());
++        Size scaled = sizeScaler.scale(original);
++        if (cachedBitmap == null || cachedBitmap.getWidth() != scaled.width || cachedBitmap.getHeight() != scaled.height) {
++            cachedBitmap = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888);
++        }
++        Canvas softwareCanvas = new Canvas(cachedBitmap);
++
++        softwareCanvas.save();
++        setupCanvasMatrix(softwareCanvas, original, scaled);
++        if (frameClearDrawable != null) {
++            frameClearDrawable.draw(canvas);
++        }
++        try {
++            target.draw(softwareCanvas);
++        } catch (Exception e) {
++            // Can potentially fail on rendering Hardware Bitmaps or something like that
++            Log.e("BlurView", "Error during snapshot capturing", e);
++        }
++        softwareCanvas.restore();
++
++        if (fallbackBlur == null) {
++            fallbackBlur = new RenderScriptBlur(blurView.getContext());
++        }
++        fallbackBlur.blur(cachedBitmap, blurRadius);
++        canvas.save();
++        canvas.scale((float) original.width / scaled.width, (float) original.height / scaled.height);
++        fallbackBlur.render(canvas, cachedBitmap);
++        canvas.restore();
++        if (applyNoise) {
++            Noise.apply(canvas, blurView.getContext(), blurView.getWidth(), blurView.getHeight());
++        }
++        if (overlayColor != Color.TRANSPARENT) {
++            canvas.drawColor(overlayColor);
++        }
++    }
++
++    /**
++     * Set up matrix to draw starting from blurView's position
++     */
++    private void setupCanvasMatrix(Canvas canvas, Size targetSize, Size scaledSize) {
++        // https://github.com/Dimezis/BlurView/issues/128
++        float scaleFactorH = (float) targetSize.height / scaledSize.height;
++        float scaleFactorW = (float) targetSize.width / scaledSize.width;
++
++        float scaledLeftPosition = -getLeft() / scaleFactorW;
++        float scaledTopPosition = -getTop() / scaleFactorH;
++
++        canvas.translate(scaledLeftPosition, scaledTopPosition);
++        canvas.scale(1 / scaleFactorW, 1 / scaleFactorH);
++    }
++
++    private int getTop() {
++        return blurViewLocation[1] - targetLocation[1];
++    }
++
++    private int getLeft() {
++        return blurViewLocation[0] - targetLocation[0];
++    }
++
++    @Override
++    public void updateBlurViewSize() {
++        // No-op, the size is updated in draw method, it's cheap and not called frequently
++    }
++
++    @Override
++    public void destroy() {
++        blurNode.discardDisplayList();
++        if (fallbackBlur != null) {
++            fallbackBlur.destroy();
++            fallbackBlur = null;
++        }
++    }
++
++    @Override
++    public BlurViewFacade setBlurEnabled(boolean enabled) {
++        this.enabled = enabled;
++        blurView.invalidate();
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurAutoUpdate(boolean enabled) {
++        blurView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
++        if (enabled) {
++            blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++        }
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setFrameClearDrawable(@Nullable Drawable frameClearDrawable) {
++        this.frameClearDrawable = frameClearDrawable;
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurRadius(float radius) {
++        this.blurRadius = radius;
++        applyBlur();
++        blurView.invalidate();
++        return this;
++    }
++
++    private void applyBlur() {
++        // scaleFactor is only used to increase the blur radius
++        // because RenderEffect already scales down the snapshot when needed.
++        float realBlurRadius = blurRadius * scaleFactor;
++        RenderEffect blur = RenderEffect.createBlurEffect(realBlurRadius, realBlurRadius, Shader.TileMode.CLAMP);
++        blurNode.setRenderEffect(blur);
++    }
++
++    @Override
++    public BlurViewFacade setOverlayColor(int overlayColor) {
++        if (this.overlayColor != overlayColor) {
++            this.overlayColor = overlayColor;
++            blurView.invalidate();
++        }
++        return this;
++    }
++
++    void updateRotation(float rotation) {
++        blurNode.setRotationZ(-rotation);
++    }
++
++    public void updateScaleX(float scaleX) {
++        blurNode.setScaleX(1 / scaleX);
++    }
++
++    public void updateScaleY(float scaleY) {
++        blurNode.setScaleY(1 / scaleY);
++    }
++
++    private void saveOnScreenLocation() {
++        target.getLocationOnScreen(targetLocation);
++        blurView.getLocationOnScreen(blurViewLocation);
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/RenderScriptBlur.java b/libs/blurview/src/eightbitlab/com/blurview/RenderScriptBlur.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..45c7e9b13e257665a0cc50187fc4b51021d7bd0c
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/RenderScriptBlur.java
+@@ -0,0 +1,105 @@
++package eightbitlab.com.blurview;
++
++import static java.lang.Math.min;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.renderscript.Allocation;
++import android.renderscript.Element;
++import android.renderscript.RenderScript;
++import android.renderscript.ScriptIntrinsicBlur;
++import android.util.Log;
++
++import androidx.annotation.NonNull;
++
++/**
++ * Blur using RenderScript, processed on GPU when device drivers support it.
++ * Requires API 17+
++ *
++ * @deprecated because RenderScript is deprecated and its hardware acceleration is not guaranteed.
++ * On API 31+ an alternative hardware accelerated blur implementation is automatically used.
++ */
++@Deprecated
++public class RenderScriptBlur implements BlurAlgorithm {
++    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
++    private final RenderScript renderScript;
++    private final ScriptIntrinsicBlur blurScript;
++    private Allocation outAllocation;
++
++    private int lastBitmapWidth = -1;
++    private int lastBitmapHeight = -1;
++
++    /**
++     * @param context Context to create the {@link RenderScript}
++     */
++    public RenderScriptBlur(@NonNull Context context) {
++        renderScript = RenderScript.create(context);
++        blurScript = ScriptIntrinsicBlur.create(renderScript, Element.U8_4(renderScript));
++    }
++
++    private boolean canReuseAllocation(@NonNull Bitmap bitmap) {
++        return bitmap.getHeight() == lastBitmapHeight && bitmap.getWidth() == lastBitmapWidth;
++    }
++
++    /**
++     * @param bitmap     bitmap to blur
++     * @param blurRadius blur radius (1..25)
++     * @return blurred bitmap
++     */
++    @Override
++    public Bitmap blur(@NonNull Bitmap bitmap, float blurRadius) {
++        try {
++            //Allocation will use the same backing array of pixels as bitmap if created with USAGE_SHARED flag
++            Allocation inAllocation = Allocation.createFromBitmap(renderScript, bitmap);
++
++            if (!canReuseAllocation(bitmap)) {
++                if (outAllocation != null) {
++                    outAllocation.destroy();
++                }
++                outAllocation = Allocation.createTyped(renderScript, inAllocation.getType());
++                lastBitmapWidth = bitmap.getWidth();
++                lastBitmapHeight = bitmap.getHeight();
++            }
++
++            blurScript.setRadius(min(blurRadius, 25f));
++            blurScript.setInput(inAllocation);
++            //do not use inAllocation in forEach. it will cause visual artifacts on blurred Bitmap
++            blurScript.forEach(outAllocation);
++            outAllocation.copyTo(bitmap);
++
++            inAllocation.destroy();
++        } catch (Exception e) {
++            // Can potentially crash because RenderScript context was released by someone else via RenderScript.releaseAllContexts()
++            // Some Glide transformations can cause this.
++            Log.e("BlurView", "RenderScript blur failed. Rendering unblurred snapshot", e);
++        }
++        return bitmap;
++    }
++
++    @Override
++    public final void destroy() {
++        blurScript.destroy();
++        renderScript.destroy();
++        if (outAllocation != null) {
++            outAllocation.destroy();
++        }
++    }
++
++    @Override
++    public boolean canModifyBitmap() {
++        return true;
++    }
++
++    @NonNull
++    @Override
++    public Bitmap.Config getSupportedBitmapConfig() {
++        return Bitmap.Config.ARGB_8888;
++    }
++
++    @Override
++    public void render(@NonNull Canvas canvas, @NonNull Bitmap bitmap) {
++        canvas.drawBitmap(bitmap, 0f, 0f, paint);
++    }
++}
+diff --git a/libs/blurview/src/eightbitlab/com/blurview/SizeScaler.java b/libs/blurview/src/eightbitlab/com/blurview/SizeScaler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee83a3b7070d1129490796d7c5986554bc4f4b0c
+--- /dev/null
++++ b/libs/blurview/src/eightbitlab/com/blurview/SizeScaler.java
+@@ -0,0 +1,93 @@
++package eightbitlab.com.blurview;
++
++import java.util.Objects;
++
++/**
++ * Scales width and height by [scaleFactor],
++ * and then rounds the size proportionally so the width is divisible by [ROUNDING_VALUE]
++ */
++public class SizeScaler {
++
++    // Bitmap size should be divisible by ROUNDING_VALUE to meet stride requirement.
++    // This will help avoiding an extra bitmap allocation when passing the bitmap to RenderScript for blur.
++    // Usually it's 16, but on Samsung devices it's 64 for some reason.
++    private static final int ROUNDING_VALUE = 64;
++    private final float scaleFactor;
++    private final boolean noStrideAlignment;
++
++    public SizeScaler(float scaleFactor) {
++        this(scaleFactor, false);
++    }
++
++    public SizeScaler(float scaleFactor, boolean noStrideAlignment) {
++        this.scaleFactor = scaleFactor;
++        this.noStrideAlignment = noStrideAlignment;
++    }
++
++    Size scale(int width, int height) {
++        int nonRoundedScaledWidth = downscaleSize(width);
++        int scaledWidth = roundSize(nonRoundedScaledWidth);
++        //Only width has to be aligned to ROUNDING_VALUE
++        float roundingScaleFactor = (float) width / scaledWidth;
++        //Ceiling because rounding or flooring might leave empty space on the View's bottom
++        int scaledHeight = (int) Math.ceil(height / roundingScaleFactor);
++
++        return new Size(scaledWidth, scaledHeight);
++    }
++
++    Size scale(Size size) {
++        return scale(size.width, size.height);
++    }
++
++    boolean isZeroSized(int measuredWidth, int measuredHeight) {
++        return downscaleSize(measuredHeight) == 0 || downscaleSize(measuredWidth) == 0;
++    }
++
++    /**
++     * Rounds a value to the nearest divisible by {@link #ROUNDING_VALUE} to meet stride requirement
++     */
++    private int roundSize(int value) {
++        if (noStrideAlignment) {
++            return value;
++        }
++        if (value % ROUNDING_VALUE == 0) {
++            return value;
++        }
++        return value - (value % ROUNDING_VALUE) + ROUNDING_VALUE;
++    }
++
++    private int downscaleSize(float value) {
++        return (int) Math.ceil(value / scaleFactor);
++    }
++
++    static class Size {
++
++        final int width;
++        final int height;
++
++        Size(int width, int height) {
++            this.width = width;
++            this.height = height;
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (o == null || getClass() != o.getClass()) return false;
++            Size size = (Size) o;
++            return width == size.width && height == size.height;
++        }
++
++        @Override
++        public int hashCode() {
++            return Objects.hash(width, height);
++        }
++
++        @Override
++        public String toString() {
++            return "Size{" +
++                    "width=" + width +
++                    ", height=" + height +
++                    '}';
++        }
++    }
++}
+-- 
+2.34.1
+
