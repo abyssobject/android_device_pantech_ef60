@@ -14,6 +14,11 @@ $(call inherit-product, device/pantech/msm8974-common/msm8974.mk)
 # Low-RAM friendly runtime defaults (2 GB) — not Go: keep the full SystemUI / M3 Expressive
 # 2 GB RAM
 $(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
+# That file raises ART's 64 MB limit of the JIT cache to 128 MB. A process maps the limit three times
+# (data, code, writable code view) and the zygote's copy of it as well: 384 MB of the 3 GB a 32-bit
+# process has, with less than 1 MB of it in use. system_server was left without room for a mapping
+# of 64 MB. Keep ART's own limit.
+PRODUCT_PRODUCT_PROPERTIES += dalvik.vm.jitmaxsize=64m
 
 PRODUCT_CHARACTERISTICS := nosdcard
 PRODUCT_AAPT_CONFIG := normal
