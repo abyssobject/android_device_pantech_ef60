@@ -1,0 +1,40 @@
+From a956dc165d03fb0346bb2c785e89ee7155001bc5 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 01:08:34 +0900
+Subject: [PATCH] Settings: keep the end of the homepage above the search bar
+
+The search bar at the bottom moves up by the height of the navigation
+bar, the space reserved for it below the list did not. With three button
+navigation the last entry stayed behind the search bar.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../settings/homepage/SettingsHomepageActivity.java  | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/com/android/settings/homepage/SettingsHomepageActivity.java b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+index f824710..3bc2c72 100644
+--- a/src/com/android/settings/homepage/SettingsHomepageActivity.java
++++ b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+@@ -415,6 +415,18 @@ public class SettingsHomepageActivity extends FragmentActivity implements
+                         );
+                     }
+ 
++                    // The search bar moves up by the bottom insets, so does the end of the list
++                    View scrollView = findViewById(R.id.main_content_scrollable_container);
++                    if (scrollView != null) {
++                        scrollView.setPadding(
++                            scrollView.getPaddingLeft(),
++                            scrollView.getPaddingTop(),
++                            scrollView.getPaddingRight(),
++                            getResources().getDimensionPixelSize(
++                                    R.dimen.search_bar_bottom_reserved_space) + insets.bottom
++                        );
++                    }
++
+                     // Return CONSUMED if you don't want the window insets to keep being
+                     // passed down to descendant views.
+                     return WindowInsetsCompat.CONSUMED;
+-- 
+2.34.1
+
