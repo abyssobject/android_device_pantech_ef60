@@ -38,14 +38,14 @@ Layout derived from sky-vega-dev-team/android_device_pantech_ef71 @ lineage-21.0
        repo sync
 
 2. Extra projects: put this in `.repo/local_manifests/ef60.xml`, then `repo sync` again
-   (branch `rising-17` of the three ef60 trees; the kernel is used as its prebuilt zImage + dt.img):
+   (branch `rising-17` of the four ef60 repositories; the kernel is used as its prebuilt zImage + dt.img):
 
        <manifest>
          <remote name="ef60gh" fetch="https://github.com/abyssobject" />
          <remote name="linux-msm" fetch="https://github.com/linux-msm" />
          <project path="device/pantech/ef60" name="android_device_pantech_ef60" remote="ef60gh" revision="refs/heads/rising-17" />
          <project path="device/pantech/msm8974-common" name="device_pantech_msm8974-common" remote="ef60gh" revision="refs/heads/rising-17" />
-         <project path="kernel/pantech/ef60" name="android_kernel_pantech_ef60" remote="ef60gh" revision="refs/heads/Lunaris-AOSP-3.14/7.x" />
+         <project path="kernel/pantech/ef60" name="android_kernel_pantech_ef60" remote="ef60gh" revision="refs/heads/rising-17" />
          <project path="vendor/pantech/ef60" name="android_vendor_pantech_ef60" remote="ef60gh" revision="refs/heads/rising-17" />
          <project path="external/mesa" name="LineageOS/android_external_mesa" remote="github" revision="refs/heads/lineage-24.0" />
          <project path="external/linux-msm/qrtr" name="qrtr" remote="linux-msm" revision="refs/heads/master" />
