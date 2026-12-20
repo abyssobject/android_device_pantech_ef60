@@ -52,6 +52,22 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.lmk.lowmem_min_oom_score=1001
 
+# The zram compression ratio lmkd counts with. With zram the free swap lmkd looks at is
+# min(SwapFree, (free pages + inactive file pages) * ratio) - the swap that the free RAM can
+# still hold - and "swap is low" is that being under swap_free_low_percentage (10 %) of the swap
+# size. The default ratio is 1, i.e. no compression: with the 2048 MB zram "swap is low" was
+# "less than 210 MB of free RAM and inactive file cache", and lmkd then kills everything above
+# the perceptible apps. Measured 2026-12-21, 19 apps opened in turn, twice: up to 11 kills with
+# "watermark is breached and swap is low (202796kB < 209712kB)" while 1.4 GB of the swap were
+# free, among them the apps opened a minute earlier (cold starts of 1.0-1.3 s instead of 0.3 s).
+# The ratio measured on this phone (zram mm_stat, orig_data_size / mem_used_total, lz4) was
+# 2.80 to 3.15 in nine samples; 2.8 does not promise more than was measured. Three runs each:
+# 11, 9 and 1 kills before, 1 each ("device is not responding") with the ratio told, memory stall
+# time (PSI some 12.4-14.1 s against 14.2-14.4 s) and slow frames in the same range.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.lmk.swap_compression_ratio=28 \
+    ro.lmk.swap_compression_ratio_div=10
+
 # ---- Health / power / lights / vibrator ----
 PRODUCT_PACKAGES += \
     android.hardware.health-service.ef60 \
