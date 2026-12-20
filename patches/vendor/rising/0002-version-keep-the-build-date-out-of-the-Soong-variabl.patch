@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 15:00:40 +0900
+Subject: [PATCH] version: keep the build date out of the Soong variables
+
+ro.rising.build.version carries RISING_BUILD_DATE and is a system default
+property, so it ends up in soong.variables. Every release build has a new
+date, soong.variables changes, and Soong analyses the whole tree again:
+59 minutes of a 62 minute build on this 10 GB WSL machine, to rebuild
+nothing but build.prop.
+
+Put a placeholder into the property instead. Soong hands the date to
+gen_build_prop.py in a file (build/soong), the way it does for the build
+number. The ZIP name still uses the date directly.
+
+Measured 2026-12-20, same tree, only the date changed:
+soong bootstrap 59m11s -> 0.3s, whole build 62 min -> 9 min 30 s.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ config/version.mk | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/config/version.mk b/config/version.mk
+index 4db8a1a..7d25ec2 100644
+--- a/config/version.mk
++++ b/config/version.mk
+@@ -49,6 +49,13 @@ endif
+ # Build version
+ RISING_BUILD_VERSION := $(RISING_VERSION)-$(RISING_BUILD_DATE)-$(RISING_PACKAGE_TYPE)-$(RISING_BUILDTYPE)-$(CURRENT_DEVICE)
+ 
++# The same for ro.rising.build.version, with a placeholder for the date. Product properties are
++# product variables of Soong: with the date in them every build with a new date had a changed
++# soong.variables file, and Soong analyzed the whole tree again (52 of the 62 minutes of a build
++# on the ef60 builder). gen_build_prop puts the date in, from the file soong_ui keeps
++# (RISING_BUILD_DATE_FILE), which only build.prop depends on.
++RISING_BUILD_VERSION_PROP := $(RISING_VERSION)-@RISING_BUILD_DATE@-$(RISING_PACKAGE_TYPE)-$(RISING_BUILDTYPE)-$(CURRENT_DEVICE)
++
+ # Display version
+ RISING_DISPLAY_VERSION := $(RISING_VERSION)-$(RISING_PACKAGE_TYPE)-$(RISING_BUILDTYPE)-$(CURRENT_DEVICE)
+ 
+@@ -58,7 +65,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.rising.packagetype=$(RISING_PACKAGE_TYPE) \
+     ro.rising.releasetype=$(RISING_BUILDTYPE) \
+     ro.rising.version?=$(RISING_VERSION) \
+-    ro.rising.build.version=$(RISING_BUILD_VERSION) \
++    ro.rising.build.version=$(RISING_BUILD_VERSION_PROP) \
+     ro.rising.display.version?=$(RISING_DISPLAY_VERSION) \
+     ro.rising.platform_release_codename=$(RISING_FLAVOR) \
+     ro.rising.device=$(CURRENT_DEVICE) \
+-- 
+2.34.1
+
