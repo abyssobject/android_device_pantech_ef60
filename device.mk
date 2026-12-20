@@ -35,8 +35,11 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.lmk.thrashing_limit_decay=50 \
     ro.lmk.psi_partial_stall_ms=150 \
     ro.lmk.psi_complete_stall_ms=700 \
-    ro.lmk.kill_heaviest_task=true \
     ro.lmk.swap_util_max=100
+# vendor/rising sets "ro.lmk.kill_heaviest_task?=false" as a product property and /product is
+# read after /vendor, so as a vendor property this value never took effect (getprop: false).
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.lmk.kill_heaviest_task=true
 
 # lmkd's kill of cached apps on "free pages below the high watermark" alone (kill reason
 # LOW_MEM) is off. lmkd compares the free pages with the sum of the zones' high watermarks plus
