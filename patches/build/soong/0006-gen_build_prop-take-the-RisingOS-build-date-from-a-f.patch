@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Sun, 20 Dec 2026 15:00:41 +0900
+Subject: [PATCH] gen_build_prop: take the RisingOS build date from a file
+
+vendor/rising writes @RISING_BUILD_DATE@ into ro.rising.build.version so
+that the date is not part of soong.variables (a new date made Soong
+analyse the whole tree again, 59 minutes here). soong_ui writes the date
+to out/soong/rising_build_date.txt when it changed, the system build.prop
+rule depends on that file, and gen_build_prop.py puts the date in. The
+script fails if the placeholder is left or the file is empty.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ android/build_prop.go     |  4 ++++
+ android/config.go         | 10 ++++++++++
+ scripts/gen_build_prop.py | 22 +++++++++++++++++++++-
+ ui/build/build.go         |  4 ++++
+ ui/build/config.go        |  8 ++++++++
+ 5 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/android/build_prop.go b/android/build_prop.go
+index f29662d..67bbb36 100644
+--- a/android/build_prop.go
++++ b/android/build_prop.go
+@@ -155,6 +155,10 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+ 	// build.
+ 	cmd.FlagWithArg("--date-file=", ctx.Config().Getenv("BUILD_DATETIME_FILE"))
+ 	cmd.OrderOnly(config.BuildDateFile(ctx))
++	if partition == "system" {
++		// ro.rising.build.version: a real input, the property has to follow the package name.
++		cmd.FlagWithInput("--rising-build-date-file=", config.RisingBuildDateFile(ctx))
++	}
+ 	cmd.FlagWithInput("--platform-preview-sdk-fingerprint-file=", ApiFingerprintPath(ctx))
+ 	cmd.FlagWithInput("--product-config=", PathForModuleSrc(ctx, proptools.String(p.properties.Product_config)))
+ 	cmd.FlagWithArg("--partition=", partition)
+diff --git a/android/config.go b/android/config.go
+index 1cef8c9..86f31dd 100644
+--- a/android/config.go
++++ b/android/config.go
+@@ -1254,6 +1254,16 @@ func (c *config) BuildDateFile(ctx PathContext) Path {
+ 	return PathForArbitraryOutput(ctx, relPath)
+ }
+ 
++// RisingBuildDateFile is the file with the date of ro.rising.build.version, kept by soong_ui.
++func (c *config) RisingBuildDateFile(ctx PathContext) Path {
++	risingBuildDateFile := c.Getenv("RISING_BUILD_DATE_FILE")
++	relPath, err := filepath.Rel(ctx.Config().OutDir(), risingBuildDateFile)
++	if err != nil {
++		panic("rising_build_date.txt is outside of OUT_DIR")
++	}
++	return PathForArbitraryOutput(ctx, relPath)
++}
++
+ // DeviceName returns the name of the current device target.
+ // TODO: take an AndroidModuleContext to select the device name for multi-device builds
+ func (c *config) DeviceName() string {
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index ae31575..27ced9f 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -18,6 +18,7 @@
+ 
+ import argparse
+ import contextlib
++import io
+ import json
+ import os
+ import subprocess
+@@ -80,6 +81,7 @@ def parse_args():
+   parser.add_argument("--build-thumbprint-file", type=argparse.FileType("r"))
+   parser.add_argument("--build-username", required=True)
+   parser.add_argument("--date-file", required=True, type=argparse.FileType("r"))
++  parser.add_argument("--rising-build-date-file", type=argparse.FileType("r"))
+   parser.add_argument("--platform-preview-sdk-fingerprint-file", required=True, type=argparse.FileType("r"))
+   parser.add_argument("--prop-files", action="append", type=argparse.FileType("r"), default=[])
+   parser.add_argument("--product-config", required=True, type=argparse.FileType("r"))
+@@ -672,10 +674,28 @@ def build_prop(args, gen_build_info, gen_common_build_props, variables):
+     if variable in config:
+       write_properties_from_variable(variable, config[variable], args.build_broken_dup_sysprop)
+ 
++# The date of ro.rising.build.version is no product variable (see vendor/rising/config/version.mk):
++# the property comes with this placeholder and the date is put in here.
++RISING_BUILD_DATE_PLACEHOLDER = "@RISING_BUILD_DATE@"
++
+ def main():
+   args = parse_args()
+ 
+-  with contextlib.redirect_stdout(args.out):
++  props = io.StringIO()
++  generate(args, props)
++  text = props.getvalue()
++  if args.rising_build_date_file:
++    rising_build_date = args.rising_build_date_file.read().strip()
++    if not rising_build_date:
++      sys.exit("the file of --rising-build-date-file is empty")
++    text = text.replace(RISING_BUILD_DATE_PLACEHOLDER, rising_build_date)
++  if RISING_BUILD_DATE_PLACEHOLDER in text:
++    sys.exit(f"{RISING_BUILD_DATE_PLACEHOLDER} in the properties of {args.partition}, "
++             "and no --rising-build-date-file")
++  args.out.write(text)
++
++def generate(args, out):
++  with contextlib.redirect_stdout(out):
+     match args.partition:
+       case "system":
+         build_system_prop(args)
+diff --git a/ui/build/build.go b/ui/build/build.go
+index cf7ab3b..7c83c12 100644
+--- a/ui/build/build.go
++++ b/ui/build/build.go
+@@ -52,6 +52,10 @@ func SetupOutDir(ctx Context, config Config) {
+ 	}
+ 
+ 	writeValueIfChanged(ctx, filepath.Join(config.OutDir(), "file_name_tag.txt"), config.DistFileNameTag())
++	if risingBuildDateFile, ok := config.environ.Get("RISING_BUILD_DATE_FILE"); ok {
++		risingBuildDate, _ := config.environ.Get("RISING_BUILD_DATE")
++		writeValueIfChanged(ctx, risingBuildDateFile, risingBuildDate)
++	}
+ 	// Write the build number to a file so it can be read back in
+ 	// without changing the command line every time.  Avoids rebuilds
+ 	// when using ninja.
+diff --git a/ui/build/config.go b/ui/build/config.go
+index 38da050..7c5494f 100644
+--- a/ui/build/config.go
++++ b/ui/build/config.go
+@@ -620,6 +620,14 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
+ 
+ 	ret.environ.Set("BUILD_DATETIME_FILE", buildDateTimeFile)
+ 
++	// RisingOS: the date in the package name and in ro.rising.build.version. Make (version.mk)
++	// takes it from the environment, gen_build_prop from the file written in SetupOutDir(),
++	// so that it is no product variable and a new date leaves Soong's analysis valid.
++	if risingBuildDate, ok := ret.environ.Get("RISING_BUILD_DATE"); !ok || risingBuildDate == "" {
++		ret.environ.Set("RISING_BUILD_DATE", time.Now().Format("060102-1504"))
++	}
++	ret.environ.Set("RISING_BUILD_DATE_FILE", filepath.Join(ret.SoongOutDir(), "rising_build_date.txt"))
++
+ 	if _, ok := ret.environ.Get("BUILD_USERNAME"); !ok {
+ 		username := "unknown"
+ 		if u, err := user.Current(); err == nil {
+-- 
+2.34.1
+
