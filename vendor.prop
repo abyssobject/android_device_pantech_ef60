@@ -2,3 +2,8 @@
 # The 60 Hz and 75 Hz modes of the panel are one config group: Android only picks a refresh rate
 # inside the group of the default mode (drm_hwcomposer patch 0003; a switch is a full modeset).
 ro.vendor.hwc.drm.use_config_groups=1
+# Because that switch is visible SurfaceFlinger must not pick the highest refresh rate of the group
+# on its own before DisplayManager has set the policy: it did at power on (60 -> 75 Hz one second
+# into the boot animation) and DisplayManager went back to the 60 Hz of the settings 25 s later,
+# two modesets with the panel off for 0.6 s each (measured 2026-12-21; frameworks/native patch 0003).
+ro.surface_flinger.keep_active_mode_until_policy=true
