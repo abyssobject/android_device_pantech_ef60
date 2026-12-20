@@ -13,13 +13,6 @@ on fs
 on late-fs
     mount_all /vendor/etc/fstab.ef60 --late
 
-on post-fs-data
-    # Backlight: the level the panel had before this boot, at the first moment /data can be
-    # read (the kernel lit the panel with its own start value; lights/Lights.cpp). The lights
-    # HAL itself starts later, with class hal.
-    mkdir /data/vendor/ef60_bl 0770 system system
-    exec u:r:hal_light_default:s0 system system -- /vendor/bin/hw/android.hardware.light-service.ef60 --restore
-
 on boot
     # Turn on zRAM swap (2048 MB) once userdata is available
     swapon_all /vendor/etc/fstab.ef60

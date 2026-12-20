@@ -4,9 +4,6 @@ type ef60_sysfs_charge_mode, fs_type, sysfs_type;
 # smb347-usb charge_control_{start,end}_threshold (charging limit, written by the Lineage health HAL)
 type ef60_sysfs_charge_limit, fs_type, sysfs_type;
 
-# /data/vendor/ef60_bl: backlight level kept for the next boot (lights HAL)
-type ef60_bl_data_file, file_type, data_file_type;
-
 # maXTouch touchscreen wake_gesture (Tap to wake, written by the power HAL)
 type ef60_sysfs_tap_to_wake, fs_type, sysfs_type;
 

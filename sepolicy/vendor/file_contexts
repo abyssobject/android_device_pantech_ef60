@@ -3,7 +3,6 @@
 /(vendor|system/vendor)/bin/hw/android\.hardware\.light-service\.ef60 u:object_r:hal_light_default_exec:s0
 # dynamic RGB illumination: music colours, audio HAL -> lights HAL
 /dev/socket/ef60_musicled                                              u:object_r:ef60_musicled_socket:s0
-/data/vendor/ef60_bl(/.*)?                                 u:object_r:ef60_bl_data_file:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.sensors-service\.ef60 u:object_r:hal_sensors_default_exec:s0
 /(vendor|system/vendor)/bin/ef60-sns-regd                  u:object_r:ef60_sns_regd_exec:s0
 /data/vendor/sensors(/.*)?                                u:object_r:sensors_vendor_data_file:s0

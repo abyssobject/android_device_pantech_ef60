@@ -2,9 +2,13 @@
 
 # Display
 ro.sf.lcd_density=480
-# The brightness setting applies during the boot too (patches/frameworks/base 0007): the lights
-# HAL restores the panel's last level before the boot animation, see lights/Lights.cpp
-ro.power.brightness_setting_during_boot=true
+# Brightness of the boot screens, as on the stock phone: the stock boot loader lights the panel
+# with DCS brightness 0x6e = 110 of 216 (LK panel table and stock device tree on-sequence,
+# IM-A900S S0223237) and the kernel starts the panel with the same level. The display is held
+# at it until the boot has completed (patches/frameworks/base 0007). 0.5079 is that level as a
+# framework brightness: the lights HAL gets round(1 + 254 * 0.5079) = 130 and writes
+# 130 * 216 / 255 = 110.
+ro.power.bootloader_brightness=0.5079
 
 # Memory
 ro.config.low_ram=false

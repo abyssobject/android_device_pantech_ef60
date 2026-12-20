@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <dirent.h>
 #include <stdio.h>
+#include <thread>
 #include <unistd.h>
 
 namespace aidl::android::hardware::light {
@@ -25,22 +26,6 @@ constexpr char kLedDir[] = "/sys/class/leds/";
 // Never write 0 while the panel is on: the framework turns the display off through the
 // composer, and a zero level here would only leave a lit-but-black panel state.
 constexpr int kMinBrightness = 2;
-
-/*
- * The level the panel had, kept for the next boot. The kernel lights the panel 1.5 s into the
- * boot and cannot know the user's brightness (it starts with the panel's on-sequence value,
- * 110 of 216); Android only writes its level when the display power controller starts, about
- * 30 s later, with the boot animation already running. "--restore" (init, post-fs-data: the
- * first moment /data can be read) writes the kept level, so the boot animation starts with it.
- *
- * Kept is a level that stayed for kSaveHold: not the steps of a brightness ramp, and not the
- * dimmed level before the screen times out (the framework dims for at most 7 s,
- * config_maximumScreenDimDuration). Off (0) is never kept.
- */
-constexpr char kSavedLevelDir[] = "/data/vendor/ef60_bl";
-constexpr char kSavedLevelPath[] = "/data/vendor/ef60_bl/level";
-constexpr char kSavedLevelTmp[] = "/data/vendor/ef60_bl/level.tmp";
-constexpr auto kSaveHold = std::chrono::seconds(10);
 
 enum : int32_t {
     kBacklightId = 0,
@@ -119,55 +104,7 @@ void setLed(const char* led, int level, int onMs, int offMs) {
 
 }  // namespace
 
-bool Lights::restoreBacklight() {
-    if (mBrightnessPath.empty() || mSaved <= 0) {
-        LOG(INFO) << "backlight restore: nothing kept";
-        return false;
-    }
-    if (!::android::base::WriteStringToFile(std::to_string(mSaved), mBrightnessPath)) {
-        PLOG(ERROR) << "backlight restore: write " << mBrightnessPath;
-        return false;
-    }
-    LOG(INFO) << "backlight restore: " << mSaved << " of " << mMaxBrightness;
-    return true;
-}
-
-void Lights::noteBacklight(int value) {
-    std::lock_guard<std::mutex> lock(mSaveLock);
-    if (value <= 0) {
-        mPending = 0;
-    } else if (value != mPending) {
-        mPending = value;
-        mPendingSince = std::chrono::steady_clock::now();
-        mSaveCv.notify_one();
-    }
-}
-
-void Lights::saverLoop() {
-    std::unique_lock<std::mutex> lock(mSaveLock);
-    for (;;) {
-        if (mPending == 0 || mPending == mSaved) {
-            mSaveCv.wait(lock);
-            continue;
-        }
-        const auto due = mPendingSince + kSaveHold;
-        if (std::chrono::steady_clock::now() < due) {
-            mSaveCv.wait_until(lock, due);
-            continue;  // look again: the level may have changed or gone off meanwhile
-        }
-        const int value = mPending;
-        lock.unlock();
-        bool ok = ::android::base::WriteStringToFile(std::to_string(value) + "\n",
-                                                     kSavedLevelTmp) &&
-                  rename(kSavedLevelTmp, kSavedLevelPath) == 0;
-        if (!ok) PLOG(WARNING) << "keep backlight level " << value;
-        lock.lock();
-        // a failed write is not retried until the level changes again
-        mSaved = value;
-    }
-}
-
-Lights::Lights(bool restoreOnly) {
+Lights::Lights() {
     // The backlight device is the DSI panel's (fd922800.dsi.0); take the first entry.
     if (DIR* d = opendir(kBacklightDir)) {
         while (struct dirent* e = readdir(d)) {
@@ -186,18 +123,6 @@ Lights::Lights(bool restoreOnly) {
     mHasButtons = access((std::string(kLedDir) + kButtons[0] + "/brightness").c_str(), F_OK) == 0;
     LOG(INFO) << "backlight: " << (mBrightnessPath.empty() ? "none" : mBrightnessPath) << " max "
               << mMaxBrightness << ", rgb led " << mHasRgb << ", button backlight " << mHasButtons;
-
-    std::string kept;
-    int level = 0;
-    if (::android::base::ReadFileToString(kSavedLevelPath, &kept) &&
-        ::android::base::ParseInt(::android::base::Trim(kept), &level) &&
-        level >= kMinBrightness && level <= mMaxBrightness) {
-        mSaved = level;
-    }
-    if (!restoreOnly && !mBrightnessPath.empty() && access(kSavedLevelDir, W_OK) == 0) {
-        mSaver = std::thread(&Lights::saverLoop, this);
-        mSaver.detach();
-    }
 }
 
 /*
@@ -355,7 +280,6 @@ ndk::ScopedAStatus Lights::setLightState(int32_t id, const HwLightState& state) 
                 PLOG(ERROR) << "write " << mBrightnessPath;
                 return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
             }
-            noteBacklight(value);
             return ndk::ScopedAStatus::ok();
         }
         case kButtonsId: {
