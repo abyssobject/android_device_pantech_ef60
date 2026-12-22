@@ -7,7 +7,7 @@
         android:key="category_smartcover"
         android:title="@string/category_soundcover">
 
-        <SwitchPreferenceCompat
+        <SwitchPreference
             android:key="use_piezo"
             android:persistent="false"
             android:title="@string/use_piezo"

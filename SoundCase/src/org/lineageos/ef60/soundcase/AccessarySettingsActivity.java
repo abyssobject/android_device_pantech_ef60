@@ -1,11 +1,13 @@
 /*
  * Sound case for the ef60: stock Settings VEGAAccessarySettings, the entries its page keeps when
  * a sound case is attached: the category "Sound Case" with "Use Vibrating Speaker" and "Tips".
- * The frame (toolbar, theme, preference widgets) is the platform's (SettingsLib).
+ * A framework PreferenceFragment, as the stock page.
  * SPDX-License-Identifier: Apache-2.0
  */
 package org.lineageos.ef60.soundcase;
 
+import android.app.ActionBar;
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -13,35 +15,46 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.preference.Preference;
+import android.preference.PreferenceFragment;
+import android.preference.SwitchPreference;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.TextView;
 
-import androidx.preference.Preference;
-import androidx.preference.SwitchPreferenceCompat;
-
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-import com.android.settingslib.widget.SettingsBasePreferenceFragment;
-
-public class AccessarySettingsActivity extends CollapsingToolbarBaseActivity {
+public class AccessarySettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        final ActionBar bar = getActionBar();
+        if (bar != null) {
+            bar.setDisplayHomeAsUpEnabled(true);
+        }
         if (savedInstanceState == null) {
-            getSupportFragmentManager().beginTransaction()
-                    .replace(com.android.settingslib.collapsingtoolbar.R.id.content_frame,
-                            new SettingsFragment())
+            getFragmentManager().beginTransaction()
+                    .replace(android.R.id.content, new SettingsFragment())
                     .commit();
         }
     }
 
-    public static class SettingsFragment extends SettingsBasePreferenceFragment
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    public static class SettingsFragment extends PreferenceFragment
             implements SharedPreferences.OnSharedPreferenceChangeListener {
         private static final String KEY_USE_PIEZO = "use_piezo";
         private static final String KEY_TIP_SETTING = "tip_setting";
 
-        private SwitchPreferenceCompat mUsePiezo;
+        private SwitchPreference mUsePiezo;
+        private boolean mRegistered;
 
         /** stock VEGAAccessarySettings$1: the case comes or goes while the page is open */
         private final BroadcastReceiver mCaseReceiver = new BroadcastReceiver() {
@@ -53,20 +66,21 @@ public class AccessarySettingsActivity extends CollapsingToolbarBaseActivity {
                 if (SoundCase.getPiezoSpkState()) {
                     updateSwitch();
                 } else {
-                    requireActivity().finish();
+                    getActivity().finish();
                 }
             }
         };
 
         @Override
-        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
-            setPreferencesFromResource(R.xml.sound_case_settings, rootKey);
+        public void onCreate(Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            addPreferencesFromResource(R.xml.sound_case_settings);
 
-            mUsePiezo = findPreference(KEY_USE_PIEZO);
+            mUsePiezo = (SwitchPreference) findPreference(KEY_USE_PIEZO);
             mUsePiezo.setOnPreferenceChangeListener((preference, value) -> {
                 // stock onPreferenceChange(): the value, then the audio
                 final boolean use = (Boolean) value;
-                final Context context = requireContext();
+                final Context context = getActivity();
 
                 SoundCase.setValue(context, SoundCase.KEY_USE_PIEZO, use ? "1" : "0");
                 SoundCase.setSmartCoverAudio(context,
@@ -87,11 +101,11 @@ public class AccessarySettingsActivity extends CollapsingToolbarBaseActivity {
         @Override
         public void onResume() {
             super.onResume();
-            final Context context = requireContext();
+            final Context context = getActivity();
 
             if (!SoundCase.getPiezoSpkState()) {
                 // the stock page has neither entry without a sound case
-                requireActivity().finish();
+                getActivity().finish();
                 return;
             }
             // stock initSmartCoverSettings(): the saved choice is shown and applied again
@@ -106,18 +120,18 @@ public class AccessarySettingsActivity extends CollapsingToolbarBaseActivity {
             context.registerReceiver(mCaseReceiver,
                     new IntentFilter(SoundCase.ACTION_BACK_COVER_PIEZO_SPK_STATE),
                     Context.RECEIVER_NOT_EXPORTED);
+            mRegistered = true;
         }
 
         @Override
         public void onPause() {
             super.onPause();
-            final Context context = requireContext();
+            if (mRegistered) {
+                final Context context = getActivity();
 
-            SoundCase.getOracle(context).unregisterOnSharedPreferenceChangeListener(this);
-            try {
+                SoundCase.getOracle(context).unregisterOnSharedPreferenceChangeListener(this);
                 context.unregisterReceiver(mCaseReceiver);
-            } catch (IllegalArgumentException e) {
-                // not registered: the page closed itself in onResume()
+                mRegistered = false;
             }
         }
 
@@ -131,12 +145,12 @@ public class AccessarySettingsActivity extends CollapsingToolbarBaseActivity {
 
         private void updateSwitch() {
             mUsePiezo.setChecked("1".equalsIgnoreCase(
-                    SoundCase.getValue(requireContext(), SoundCase.KEY_USE_PIEZO, "1")));
+                    SoundCase.getValue(getActivity(), SoundCase.KEY_USE_PIEZO, "1")));
         }
 
         /** stock help dialog: the title, two texts and their two pictures (black drawings) */
         private void showHelpDialog() {
-            final Context light = new ContextThemeWrapper(requireContext(),
+            final Context light = new ContextThemeWrapper(getActivity(),
                     android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
             final View body = LayoutInflater.from(light).inflate(R.layout.help_dialog, null);
             final String[] text = getResources().getStringArray(R.array.tip_setting_dialog_text);
