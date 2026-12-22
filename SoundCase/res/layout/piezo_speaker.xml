@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- stock FlipCaseAgent.apk res/layout/piezo_speaker.xml -->
+<!-- stock FlipCaseAgent.apk res/layout/piezo_speaker.xml: the picture, the description and the
+     option "Use Vibrating Speaker" with its check box, with the stock sizes. The stock layout
+     gives the text block a fixed 167dp; the platform's dialog leaves the body less room than the
+     Pantech one did and the option was cut off, so the text takes what it needs and the picture
+     gives way when the dialog is short of room. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:padding="0dp">
@@ -12,53 +16,44 @@
         android:layout_width="@dimen/image_bumper_width"
         android:layout_height="@dimen/image_bumper_height"
         android:layout_marginTop="@dimen/image_bumper_margin_top"
+        android:layout_weight="1"
         android:src="@drawable/popup_img_icon_speaker" />
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/txtDescription"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/popup_piezo_body_height">
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="@dimen/desc_padding_side"
+        android:layout_marginTop="@dimen/piezo_desc_margin_top"
+        android:layout_marginRight="@dimen/desc_padding_side"
+        android:lineSpacingExtra="@dimen/desc_line_spacing"
+        android:text="@string/sound_desc"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/desc_text_size" />
 
-        <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="@dimen/piezo_desc_margin_top"
-            android:layout_marginBottom="@dimen/check_option_margin_bottom">
+    <RelativeLayout
+        android:id="@+id/option1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="@dimen/check_option_margin_left"
+        android:layout_marginRight="@dimen/check_option_margin_right"
+        android:layout_marginBottom="@dimen/check_option_margin_bottom">
 
-            <TextView
-                android:id="@+id/txtDescription"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="@dimen/desc_padding_side"
-                android:layout_marginRight="@dimen/desc_padding_side"
-                android:lineSpacingExtra="@dimen/desc_line_spacing"
-                android:text="@string/sound_desc"
-                android:textSize="@dimen/desc_text_size" />
+        <TextView
+            android:id="@+id/txtCheckDesc1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentLeft="true"
+            android:layout_centerVertical="true"
+            android:text="@string/check_use_speaker"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/piezo_option_text_size" />
 
-            <RelativeLayout
-                android:id="@+id/option1"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_alignParentBottom="true"
-                android:layout_marginLeft="@dimen/check_option_margin_left"
-                android:layout_marginRight="@dimen/check_option_margin_right">
-
-                <TextView
-                    android:id="@+id/txtCheckDesc1"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentLeft="true"
-                    android:layout_centerVertical="true"
-                    android:text="@string/check_use_speaker"
-                    android:textSize="@dimen/piezo_option_text_size" />
-
-                <CheckBox
-                    android:id="@+id/chkOption1"
-                    android:layout_width="@dimen/checkbox_width"
-                    android:layout_height="@dimen/checkbox_width"
-                    android:layout_alignBaseline="@id/txtCheckDesc1"
-                    android:layout_alignParentRight="true"
-                    android:layout_centerVertical="true" />
-            </RelativeLayout>
-        </RelativeLayout>
-    </LinearLayout>
+        <CheckBox
+            android:id="@+id/chkOption1"
+            android:layout_width="@dimen/checkbox_width"
+            android:layout_height="@dimen/checkbox_width"
+            android:layout_alignParentRight="true"
+            android:layout_centerVertical="true" />
+    </RelativeLayout>
 </LinearLayout>
