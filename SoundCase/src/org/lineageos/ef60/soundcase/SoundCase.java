@@ -17,8 +17,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.os.RemoteException;
+import android.os.ServiceManager;
 import android.service.quicksettings.TileService;
 import android.util.Log;
+
+import com.android.internal.statusbar.IStatusBarService;
 
 import java.io.FileReader;
 import java.io.IOException;
@@ -155,6 +159,29 @@ final class SoundCase {
 
         if (pm.getComponentEnabledSetting(page) != wanted) {
             pm.setComponentEnabledSetting(page, wanted, PackageManager.DONT_KILL_APP);
+        }
+    }
+
+    /**
+     * stock SystemUI EasySetting: the "Vibrating speaker" button is there, in front, while a sound
+     * case is attached, and gone without one.
+     */
+    static void updateQuickSetting(Context context) {
+        final IStatusBarService statusBar = IStatusBarService.Stub.asInterface(
+                ServiceManager.getService(Context.STATUS_BAR_SERVICE));
+        final ComponentName tile = new ComponentName(context, PiezoTileService.class);
+
+        if (statusBar == null) {
+            return;
+        }
+        try {
+            if (getPiezoSpkState()) {
+                statusBar.addTile(tile);
+            } else {
+                statusBar.remTile(tile);
+            }
+        } catch (RemoteException e) {
+            Log.e(TAG, "updateQuickSetting failed", e);
         }
     }
 

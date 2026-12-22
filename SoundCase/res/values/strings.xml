@@ -24,7 +24,9 @@
     <string name="close">Close</string>
 
     <!-- Settings: accessory settings -->
+    <string name="accessary_title">Accessory</string>
     <string name="category_soundcover">Sound Case</string>
+    <string name="prev">Prev</string>
     <string name="use_piezo">Use Vibrating Speaker</string>
     <string name="use_piezo_summary">Use Vibrating Speaker to amplify sound</string>
     <string name="tip_setting">Tips</string>

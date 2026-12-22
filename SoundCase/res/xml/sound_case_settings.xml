@@ -12,10 +12,10 @@
             android:persistent="false"
             android:title="@string/use_piezo"
             android:summary="@string/use_piezo_summary" />
-
-        <Preference
-            android:key="tip_setting"
-            android:persistent="false"
-            android:title="@string/tip_setting" />
     </PreferenceCategory>
+
+    <Preference
+        android:key="tip_setting"
+        android:persistent="false"
+        android:title="@string/tip_setting" />
 </PreferenceScreen>

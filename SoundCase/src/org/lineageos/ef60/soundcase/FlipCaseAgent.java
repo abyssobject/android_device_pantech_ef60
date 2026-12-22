@@ -195,7 +195,8 @@ public class FlipCaseAgent extends Activity {
             default:
                 description.setText(
                         getString(R.string.removed_desc, getString(R.string.removed_sound)));
-                body.findViewById(R.id.option1).setVisibility(View.GONE);
+                mCheck1.setVisibility(View.GONE);
+                checkDescription.setVisibility(View.GONE);
                 mCheck1 = null;
                 return body;
         }

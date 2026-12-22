@@ -53,6 +53,7 @@
             android:id="@+id/chkOption1"
             android:layout_width="@dimen/checkbox_width"
             android:layout_height="@dimen/checkbox_width"
+            android:layout_alignBaseline="@id/txtCheckDesc1"
             android:layout_alignParentRight="true"
             android:layout_centerVertical="true" />
     </RelativeLayout>

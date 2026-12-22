@@ -1,41 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The stock help dialog (Settings HelpDialogFactory) shows its pages, a picture and a text
-     each, one at a time; here both are in one scrolling dialog. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- stock Settings.apk res/layout/help_dialog_layout.xml (HelpDialogFactory): one page at a time,
+     the text above its picture, and the buttons below. The stock button bar is drawn with the
+     platform's dialog button style. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:id="@+id/mainScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_weight="7">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/help_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="17dp"
+                android:layout_marginTop="17dp"
+                android:layout_marginRight="17dp"
+                android:lineSpacingExtra="6dp"
+                android:minHeight="80dp"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="14dp" />
+
+            <ImageView
+                android:id="@+id/help_image"
+                android:layout_width="280dp"
+                android:layout_height="340dp"
+                android:layout_marginBottom="5dp" />
+        </LinearLayout>
+    </ScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:padding="@dimen/desc_padding_side">
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/help_prev"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/prev" />
 
         <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:src="@drawable/popup_img_icon_speaker_02" />
+            android:id="@+id/help_divider"
+            android:layout_width="2px"
+            android:layout_height="48dp" />
 
-        <TextView
-            android:id="@+id/help_text_1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="@dimen/desc_text_size" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:src="@drawable/popup_img_icon_speaker_back" />
-
-        <TextView
-            android:id="@+id/help_text_2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="@dimen/desc_text_size" />
+        <Button
+            android:id="@+id/help_next"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/next" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

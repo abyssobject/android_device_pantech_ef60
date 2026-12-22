@@ -1,6 +1,7 @@
 /*
- * Sound case for the ef60: stock Settings VEGAAccessarySettings, the entries its page keeps when
- * a sound case is attached: the category "Sound Case" with "Use Vibrating Speaker" and "Tips".
+ * Sound case for the ef60: stock Settings VEGAAccessarySettings ("Accessory"), the entries its
+ * page keeps when a sound case is attached: the category "Sound Case" with "Use Vibrating
+ * Speaker", and "Tips" below it.
  * A framework PreferenceFragment, as the stock page.
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -22,6 +23,9 @@ import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toolbar;
 
@@ -56,8 +60,16 @@ public class AccessarySettingsActivity extends Activity {
         private static final String KEY_USE_PIEZO = "use_piezo";
         private static final String KEY_TIP_SETTING = "tip_setting";
 
+        private static final String KEY_HELP_PAGE = "help_page";
+        private static final int[] HELP_IMAGES = {
+                R.drawable.popup_img_icon_speaker_02,
+                R.drawable.popup_img_icon_speaker_back,
+        };
+
         private SwitchPreference mUsePiezo;
         private boolean mRegistered;
+        private AlertDialog mHelpDialog;
+        private int mHelpPage;
 
         /** stock VEGAAccessarySettings$1: the case comes or goes while the page is open */
         private final BroadcastReceiver mCaseReceiver = new BroadcastReceiver() {
@@ -96,7 +108,7 @@ public class AccessarySettingsActivity extends Activity {
             tip.setSummary(getString(R.string.tip_setting_summary,
                     getString(R.string.category_soundcover)));
             tip.setOnPreferenceClickListener(preference -> {
-                showHelpDialog();
+                showHelpDialog(0);
                 return true;
             });
         }
@@ -151,20 +163,78 @@ public class AccessarySettingsActivity extends Activity {
                     SoundCase.getValue(getActivity(), SoundCase.KEY_USE_PIEZO, "1")));
         }
 
-        /** stock help dialog: the title, two texts and their two pictures (black drawings) */
-        private void showHelpDialog() {
+        /**
+         * stock HelpDialogFactory: two pages (a text and its picture, black drawings). "Prev" is
+         * not on the first page, "Next" reads "Done" on the last one and closes the dialog.
+         */
+        private void showHelpDialog(int firstPage) {
             final Context light = new ContextThemeWrapper(getActivity(),
                     android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
             final View body = LayoutInflater.from(light).inflate(R.layout.help_dialog, null);
             final String[] text = getResources().getStringArray(R.array.tip_setting_dialog_text);
-
-            ((TextView) body.findViewById(R.id.help_text_1)).setText(text[0]);
-            ((TextView) body.findViewById(R.id.help_text_2)).setText(text[1]);
-            new AlertDialog.Builder(light)
+            final ScrollView scroll = body.findViewById(R.id.mainScroll);
+            final TextView message = body.findViewById(R.id.help_text);
+            final ImageView image = body.findViewById(R.id.help_image);
+            final Button prev = body.findViewById(R.id.help_prev);
+            final View divider = body.findViewById(R.id.help_divider);
+            final Button next = body.findViewById(R.id.help_next);
+            final AlertDialog dialog = new AlertDialog.Builder(light)
                     .setTitle(R.string.tip_setting_dialog_title)
                     .setView(body)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
+                    .create();
+            final Runnable showPage = () -> {
+                final boolean first = mHelpPage == 0;
+
+                message.setText(text[mHelpPage]);
+                image.setImageResource(HELP_IMAGES[mHelpPage]);
+                prev.setVisibility(first ? View.GONE : View.VISIBLE);
+                divider.setVisibility(first ? View.GONE : View.VISIBLE);
+                next.setText(mHelpPage == text.length - 1 ? R.string.done : R.string.next);
+                scroll.setScrollY(0);
+            };
+
+            mHelpPage = firstPage;
+            mHelpDialog = dialog;
+            showPage.run();
+            prev.setOnClickListener(v -> {
+                mHelpPage--;
+                showPage.run();
+            });
+            next.setOnClickListener(v -> {
+                if (mHelpPage >= text.length - 1) {
+                    dialog.dismiss();
+                } else {
+                    mHelpPage++;
+                    showPage.run();
+                }
+            });
+            dialog.show();
+        }
+
+        @Override
+        public void onSaveInstanceState(Bundle outState) {
+            super.onSaveInstanceState(outState);
+            // stock mHelpDialogPage: an open help dialog comes back on the same page
+            if (mHelpDialog != null && mHelpDialog.isShowing()) {
+                outState.putInt(KEY_HELP_PAGE, mHelpPage);
+            }
+        }
+
+        @Override
+        public void onActivityCreated(Bundle savedInstanceState) {
+            super.onActivityCreated(savedInstanceState);
+            if (savedInstanceState != null && savedInstanceState.containsKey(KEY_HELP_PAGE)) {
+                showHelpDialog(savedInstanceState.getInt(KEY_HELP_PAGE));
+            }
+        }
+
+        @Override
+        public void onDestroy() {
+            if (mHelpDialog != null) {
+                mHelpDialog.dismiss();
+                mHelpDialog = null;
+            }
+            super.onDestroy();
         }
     }
 }

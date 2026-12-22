@@ -18,6 +18,7 @@ public class SmartCoverReceiver extends BroadcastReceiver {
 
         if (caseEvent || boot) {
             SoundCase.updateSettingsEntry(context);
+            SoundCase.updateQuickSetting(context);
         }
 
         if (SoundCase.ACTION_SOUND_SETTING.equals(action)

@@ -23,7 +23,9 @@
     <string name="close">닫기</string>
 
     <!-- Settings: accessory settings -->
+    <string name="accessary_title">액세서리</string>
     <string name="category_soundcover">사운드 케이스</string>
+    <string name="prev">이전</string>
     <string name="use_piezo">진동형 스피커 사용</string>
     <string name="use_piezo_summary">진동으로 소리를 증폭시키는 진동형 스피커를 사용합니다.</string>
     <string name="tip_setting">도움말</string>
