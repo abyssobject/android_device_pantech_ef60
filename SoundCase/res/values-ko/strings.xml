@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Korean strings of the stock firmware (IM-A900S S0223237), unchanged. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- FlipCaseAgent -->
+    <string name="title_sound">사운드 케이스</string>
+    <string name="title_done">설정 완료</string>
+    <string name="title_cancel">취소</string>
+    <string name="title_removed">케이스 제거</string>
+    <string name="item_sound">사운드 케이스</string>
+    <string name="removed_sound">사운드 케이스가</string>
+    <string name="sound_desc">사운드 케이스를 체결하고 후면을 진동할 수 있는 박스나 물건에 올려 놓으면 소리를 크게 키울 수 있습니다.</string>
+    <string name="check_use_speaker">진동형 스피커 사용</string>
+    <string name="done_desc"><xliff:g id="item">%s</xliff:g> 설정이 완료되었습니다.</string>
+    <string name="cancel_desc" formatted="false"><xliff:g id="item">%s</xliff:g> 설정을 취소 하시겠습니까?</string>
+    <string name="removed_desc"><xliff:g id="item">%s</xliff:g> 제거되었습니다.</string>
+    <string name="check_dismiss" formatted="false"><xliff:g id="item">%s</xliff:g> 설정화면 다시보지 않기</string>
+    <string name="exit_toast_msg">케이스 설정이 중단되었습니다.</string>
+    <string name="cancel">취소</string>
+    <string name="next">다음</string>
+    <string name="done">완료</string>
+    <string name="yes">예</string>
+    <string name="no">아니요</string>
+    <string name="close">닫기</string>
+
+    <!-- Settings: accessory settings -->
+    <string name="category_soundcover">사운드 케이스</string>
+    <string name="use_piezo">진동형 스피커 사용</string>
+    <string name="use_piezo_summary">진동으로 소리를 증폭시키는 진동형 스피커를 사용합니다.</string>
+    <string name="tip_setting">도움말</string>
+    <string name="tip_setting_summary"><xliff:g id="item">%s</xliff:g>의 도움말을 확인합니다.</string>
+    <string name="tip_setting_dialog_title">사운드 케이스</string>
+    <string-array name="tip_setting_dialog_text">
+        <item>케이스 뒷면에 붙어있는 원형의 진동형 스피커는 자체 울림을 다른 물체에 전달해 소리를 증폭시켜줍니다.</item>
+        <item>진동할 수 있는 얇고 평평한 박스, 또는 물건 위에 휴대폰을 올려놓으면 증폭된 소리로 풍부한 음감을 느낄 수 있습니다.\n\n진동형 스피커를 사용할 경우 배터리가 빨리 소모될 수 있으니 주의하십시오.</item>
+    </string-array>
+    <string name="notification_piezo_text">진동형 스피커 사용중</string>
+    <string name="notification_piezo_subtext">설정으로 진입하려면 터치하세요.</string>
+
+    <!-- SystemUI: quick setting -->
+    <string name="easy_setting_piezo_setting">진동형 스피커</string>
+</resources>

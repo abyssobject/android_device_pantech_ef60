@@ -1,0 +1,4 @@
+# Sound case (SoundCase/, system uid): whether the case is attached is the state of the kernel
+# switch, /sys/class/switch/sub_smart_cover2_detection/state (stock: DevicePolicyManager
+# .getPiezoSpkState(), which read the same file in the system server).
+r_dir_file(system_app, sysfs_switch)

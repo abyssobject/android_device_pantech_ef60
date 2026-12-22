@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- stock FlipCaseAgent.apk values/dimens.xml (the ones its sound case popups use) -->
+<resources>
+    <dimen name="image_bumper_width">245dp</dimen>
+    <dimen name="image_bumper_height">245dp</dimen>
+    <dimen name="image_bumper_margin_top">33dp</dimen>
+    <dimen name="desc_text_size">18dp</dimen>
+    <dimen name="desc_line_spacing">9dp</dimen>
+    <dimen name="desc_padding_side">10dp</dimen>
+    <dimen name="popup_piezo_body_height">167dp</dimen>
+    <dimen name="piezo_desc_margin_top">23dp</dimen>
+    <dimen name="checkbox_width">36dp</dimen>
+    <dimen name="check_option_margin_left">32dp</dimen>
+    <dimen name="check_option_margin_right">39dp</dimen>
+    <dimen name="check_option_margin_bottom">13dp</dimen>
+    <dimen name="piezo_option_text_size">18dp</dimen>
+    <dimen name="check_box_margin_left">10dp</dimen>
+    <dimen name="check_desc_margin_left">7dp</dimen>
+    <dimen name="option_text_size">13dp</dimen>
+    <dimen name="popup_vertical_margin">44dp</dimen>
+</resources>

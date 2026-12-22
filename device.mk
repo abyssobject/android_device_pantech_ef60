@@ -93,6 +93,12 @@ PRODUCT_PACKAGES += \
     Ef60DynamicVibration \
     Ef60StereoSpeaker
 
+# Sound case (the stock back cover with a piezo speaker): the popup, the setting and the audio
+# switch of the stock firmware (SoundCase/). Detection: kernel switch + framework observer
+# (patches/frameworks/base), routing: audio HAL ("piezo_spk").
+PRODUCT_PACKAGES += \
+    Ef60SoundCase
+
 # ---- Sensors (accelerometer, gyroscope, magnetometer, proximity, light behind the ADSP):
 #      registry service for the ADSP (sensors/regd) + AIDL HAL talking QMI over QRTR (sensors/hal) ----
 PRODUCT_PACKAGES += \

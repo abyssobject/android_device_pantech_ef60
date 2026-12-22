@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The strings of the stock firmware (IM-A900S S0223237), under their stock resource names:
+     FlipCaseAgent.apk, Settings.apk (accessory settings) and SystemUI.apk (quick setting). -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- FlipCaseAgent -->
+    <string name="title_sound">Sound Case</string>
+    <string name="title_done">Complete</string>
+    <string name="title_cancel">Cancel</string>
+    <string name="title_removed">Remove Case</string>
+    <string name="item_sound">Sound Case</string>
+    <string name="removed_sound">Sound Case</string>
+    <string name="sound_desc">Put your smartphone on the vibratile box. You can amplify sound.</string>
+    <string name="check_use_speaker">Use Vibrating Speaker</string>
+    <string name="done_desc">Setting <xliff:g id="item">%s</xliff:g> is complete</string>
+    <string name="cancel_desc" formatted="false">Do you want to cancel setting?</string>
+    <string name="removed_desc"><xliff:g id="item">%s</xliff:g> is removed</string>
+    <string name="check_dismiss" formatted="false">Do not show again</string>
+    <string name="exit_toast_msg">Flip case setting is stopped</string>
+    <string name="cancel">Cancel</string>
+    <string name="next">Next</string>
+    <string name="done">Done</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="close">Close</string>
+
+    <!-- Settings: accessory settings -->
+    <string name="category_soundcover">Sound Case</string>
+    <string name="use_piezo">Use Vibrating Speaker</string>
+    <string name="use_piezo_summary">Use Vibrating Speaker to amplify sound</string>
+    <string name="tip_setting">Tips</string>
+    <string name="tip_setting_summary">Show <xliff:g id="item">%s</xliff:g> help</string>
+    <string name="tip_setting_dialog_title">Sound Case</string>
+    <string-array name="tip_setting_dialog_text">
+        <item>The Vibrating Speaker will amplify sound via transmitting vibration</item>
+        <item>Put your smartphone on the vibratile box. You can feel a richer sound using Sound Case.\n\nBattery can be discharge rapidly. Please pay attention to the battery life.</item>
+    </string-array>
+    <string name="notification_piezo_text">Vibrating Speaker running</string>
+    <string name="notification_piezo_subtext">Touch to enter into settings</string>
+
+    <!-- SystemUI: quick setting (the stock label breaks the line between the two words) -->
+    <string name="easy_setting_piezo_setting">Vibrating speaker</string>
+</resources>

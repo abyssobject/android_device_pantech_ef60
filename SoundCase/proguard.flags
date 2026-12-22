@@ -1,0 +1,5 @@
+# Preferences are created by name from res/xml/sound_case_settings.xml.
+-keep class androidx.preference.Preference { *; }
+-keep class androidx.preference.PreferenceCategory { *; }
+-keep class androidx.preference.SwitchPreferenceCompat { *; }
+-keep class org.lineageos.ef60.soundcase.** { *; }

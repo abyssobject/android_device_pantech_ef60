@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- stock Settings.apk res/xml/vega_accessary_settings_cover_category.xml, the entries the stock
+     page keeps for the sound case: the switch and the tips. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <PreferenceCategory
+        android:key="category_smartcover"
+        android:title="@string/category_soundcover">
+
+        <SwitchPreferenceCompat
+            android:key="use_piezo"
+            android:persistent="false"
+            android:title="@string/use_piezo"
+            android:summary="@string/use_piezo_summary" />
+
+        <Preference
+            android:key="tip_setting"
+            android:persistent="false"
+            android:title="@string/tip_setting" />
+    </PreferenceCategory>
+</PreferenceScreen>

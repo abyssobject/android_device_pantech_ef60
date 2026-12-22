@@ -1,0 +1,25 @@
+// Sound case for the ef60: the framework side of the stock "sound case", the back cover with a
+// piezo speaker. What the stock firmware spreads over FlipCaseAgent (the popup when the case is
+// attached), Settings (VEGASmartCoverReceiver / VEGAAccessarySettings: the audio switch, the
+// "Use Vibrating Speaker" setting, the notification) and SystemUI (the quick setting) is one
+// package here. The detection is in the framework (BackCoverObserver, patches/frameworks/base),
+// the routing in the primary audio HAL (audio/audio_hw.c, "piezo_spk"), the switch and the
+// amplifier in the kernel.
+android_app {
+    name: "Ef60SoundCase",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "SettingsLib",
+        "androidx.preference_preference",
+    ],
+    // SettingsLib is large: keep only what the page uses
+    optimize: {
+        enabled: true,
+        shrink: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}

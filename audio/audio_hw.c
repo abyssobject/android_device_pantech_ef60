@@ -201,6 +201,36 @@ static const struct route_ctl stereo_speaker_off[] = {
     { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
 };
 
+/* Sound case (stock back cover with a piezo speaker; an amplifier behind the codec line outputs,
+ * switched by the kernel with the lineout PAs). The two stock mixer paths, control by control:
+ *   "piezo-speaker":     SLIM RX1 MUX = AIF1_PB, SLIM_0_RX Channels = One, RX5 MIX1 INP1 = RX1,
+ *                        RDAC7 MUX = DEM5_INV, LINEOUT2 Volume = 20, LINEOUT4 Volume = 20
+ *   "speaker-and-piezo": the same plus RX7 MIX1 INP1 = RX1 (the loudspeaker leg)
+ * RX5 feeds LINEOUT2 and, inverted through RDAC7, LINEOUT4. "SLIM_0_RX Channels" does not exist
+ * here: as on the speaker route the left/right mix is done on the samples. The values the off
+ * tables put back are those of the stock file's initial section (RX5 MIX1 INP1 ZERO, LINEOUT
+ * volumes 13; RX5 Digital Volume 84 is its initial value too) and, for RDAC7 MUX, which that
+ * section does not list, the codec default. The loudspeaker leg uses this HAL's speaker
+ * values. */
+static const struct route_ctl piezo_speaker_on[] = {
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 1 },
+    { "SLIM RX1 MUX", "AIF1_PB", 0 },
+    { "RX5 MIX1 INP1", "RX1", 0 },
+    { "RDAC7 MUX", "DEM5_INV", 0 },
+    { "RX5 Digital Volume", NULL, 84 },
+    { "LINEOUT2 Volume", NULL, 20 },
+    { "LINEOUT4 Volume", NULL, 20 },
+};
+
+static const struct route_ctl piezo_speaker_off[] = {
+    { "RX5 MIX1 INP1", "ZERO", 0 },
+    { "RDAC7 MUX", "DEM6", 0 },
+    { "LINEOUT2 Volume", NULL, 13 },
+    { "LINEOUT4 Volume", NULL, 13 },
+    { "SLIM RX1 MUX", "ZERO", 0 },
+    { "SLIMBUS_0_RX Audio Mixer MultiMedia1", NULL, 0 },
+};
+
 /* Handset (main) microphone: ADC3 -> DEC4 -> SLIM TX7/TX8 -> MultiMedia2. */
 static const struct route_ctl mic_on[] = {
     { "MultiMedia2 Mixer SLIMBUS_0_TX", NULL, 1 },
@@ -289,7 +319,22 @@ enum out_route {
     OUT_ROUTE_SPEAKER_AND_HEADPHONES,
     OUT_ROUTE_BT_SCO,
     OUT_ROUTE_STEREO_SPEAKER,      /* never requested: what the speaker route becomes */
+    OUT_ROUTE_PIEZO_SPEAKER,       /* never requested: sound case, stock "piezo-speaker" */
+    OUT_ROUTE_SPEAKER_AND_PIEZO,   /* never requested: sound case, stock "speaker-and-piezo" */
 };
+
+/* Sound case: the stock primary HAL parameter "piezo_spk" and what it keeps for each value
+ * ("piezo_speaker_no"; anything else is kept as 0). Bit 0 turns a speaker-only output into the
+ * piezo speaker, bit 1 into loudspeaker + piezo speaker, while the mode is neither IN_CALL nor
+ * IN_COMMUNICATION; 4 and 0 leave the loudspeaker. Not kept over a restart, as in the stock
+ * HAL: the framework side sends it again at boot. */
+#define PARAM_PIEZO_SPK              "piezo_spk"
+#define PIEZO_SPK_VALUE_PIEZO        "piezo_on"
+#define PIEZO_SPK_VALUE_BOTH         "enclosure_piezo_on"
+#define PIEZO_SPK_VALUE_SPEAKER      "enclosure_speaker_on"
+#define PIEZO_SPK_PIEZO              1
+#define PIEZO_SPK_BOTH               2
+#define PIEZO_SPK_SPEAKER            4
 
 /* Stereo speaker: "ef60_stereo_speaker=1|0" (Settings > Sound), kept in a property so that it
  * survives a restart of the audio server and a reboot. */
@@ -341,6 +386,7 @@ struct ef60_audio_device {
     struct ef60_stream_in *in;     /* the (single) primary input, or NULL */
     audio_mode_t mode;
     bool stereo_spk;               /* the Settings switch */
+    int piezo_spk;                 /* sound case: PIEZO_SPK_* or 0 */
     bool mic_mute;
     audio_patch_handle_t next_patch_handle;
     audio_patch_handle_t out_patch; /* patch currently routing the output */
@@ -557,6 +603,10 @@ static const char *route_name(enum out_route route)
         return "speaker+headphones";
     case OUT_ROUTE_STEREO_SPEAKER:
         return "stereo speaker (earpiece+speaker)";
+    case OUT_ROUTE_PIEZO_SPEAKER:
+        return "piezo speaker";
+    case OUT_ROUTE_SPEAKER_AND_PIEZO:
+        return "speaker+piezo speaker";
     case OUT_ROUTE_SPEAKER:
     default:
         return "speaker";
@@ -610,6 +660,21 @@ static void out_route_apply(struct mixer *mixer, enum out_route route, bool on)
             mixer_apply_route(mixer, stereo_speaker_on, ARRAY_LEN(stereo_speaker_on));
         else
             mixer_apply_route(mixer, stereo_speaker_off, ARRAY_LEN(stereo_speaker_off));
+        break;
+    case OUT_ROUTE_PIEZO_SPEAKER:
+        if (on)
+            mixer_apply_route(mixer, piezo_speaker_on, ARRAY_LEN(piezo_speaker_on));
+        else
+            mixer_apply_route(mixer, piezo_speaker_off, ARRAY_LEN(piezo_speaker_off));
+        break;
+    case OUT_ROUTE_SPEAKER_AND_PIEZO:
+        if (on) {
+            mixer_apply_route(mixer, piezo_speaker_on, ARRAY_LEN(piezo_speaker_on));
+            mixer_apply_route(mixer, speaker_leg_on, ARRAY_LEN(speaker_leg_on));
+        } else {
+            mixer_apply_route(mixer, speaker_leg_off, ARRAY_LEN(speaker_leg_off));
+            mixer_apply_route(mixer, piezo_speaker_off, ARRAY_LEN(piezo_speaker_off));
+        }
         break;
     case OUT_ROUTE_SPEAKER:
     default:
@@ -856,6 +921,17 @@ static void voice_select(struct ef60_audio_device *adev, enum out_route route, e
 static enum out_route out_effective_route(const struct ef60_audio_device *adev,
                                           enum out_route route)
 {
+    /* Sound case in use (stock platform_get_output_snd_device()): speaker only, mode neither
+     * IN_CALL nor IN_COMMUNICATION. It comes before the stereo speaker, which the stock firmware
+     * does not have: while the piezo speaker is selected the route is the stock one, and the
+     * stereo speaker is back as soon as it is not. */
+    if (route == OUT_ROUTE_SPEAKER && !adev->voice_active &&
+        adev->mode != AUDIO_MODE_IN_CALL && adev->mode != AUDIO_MODE_IN_COMMUNICATION) {
+        if (adev->piezo_spk & PIEZO_SPK_PIEZO)
+            return OUT_ROUTE_PIEZO_SPEAKER;
+        if (adev->piezo_spk & PIEZO_SPK_BOTH)
+            return OUT_ROUTE_SPEAKER_AND_PIEZO;
+    }
     if (route == OUT_ROUTE_SPEAKER && adev->stereo_spk &&
         adev->mode == AUDIO_MODE_NORMAL && !adev->voice_active)
         return OUT_ROUTE_STEREO_SPEAKER;
@@ -1187,6 +1263,8 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
     if (ret == 0 && adev->mode == AUDIO_MODE_NORMAL && !adev->voice_active)
         vib_usable = out->active_route == OUT_ROUTE_SPEAKER ||
                      out->active_route == OUT_ROUTE_STEREO_SPEAKER ||
+                     out->active_route == OUT_ROUTE_PIEZO_SPEAKER ||
+                     out->active_route == OUT_ROUTE_SPEAKER_AND_PIEZO ||
                      out->active_route == OUT_ROUTE_HEADPHONES ||
                      out->active_route == OUT_ROUTE_SPEAKER_AND_HEADPHONES;
     pthread_mutex_unlock(&adev->lock);
@@ -1207,7 +1285,9 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
                 src += n * OUT_CHANNELS;
                 left -= n;
             }
-        } else if (out->active_route == OUT_ROUTE_SPEAKER) {
+        } else if (out->active_route == OUT_ROUTE_SPEAKER ||
+                   out->active_route == OUT_ROUTE_PIEZO_SPEAKER ||
+                   out->active_route == OUT_ROUTE_SPEAKER_AND_PIEZO) {
             /* The loudspeaker is fed from one SLIMbus slot (SLIM RX1) while the stream and the
              * back end are stereo; the vendor kernel made the back end mono there so that the
              * DSP mixed left and right. Here the mix is done before the write, in both
@@ -1737,6 +1817,27 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         }
         pthread_mutex_unlock(&adev->lock);
     }
+    /* Sound case (stock platform_set_audio_parameters()): the value is kept and, for the three
+     * known ones, the playback route is selected again; an unknown value is kept as 0 and
+     * nothing else is done. */
+    if (str_parms_get_str(parms, PARAM_PIEZO_SPK, value, sizeof(value)) >= 0) {
+        int piezo = 0;
+
+        if (strcmp(value, PIEZO_SPK_VALUE_PIEZO) == 0)
+            piezo = PIEZO_SPK_PIEZO;
+        else if (strcmp(value, PIEZO_SPK_VALUE_BOTH) == 0)
+            piezo = PIEZO_SPK_BOTH;
+        else if (strcmp(value, PIEZO_SPK_VALUE_SPEAKER) == 0)
+            piezo = PIEZO_SPK_SPEAKER;
+
+        pthread_mutex_lock(&adev->lock);
+        if (piezo != adev->piezo_spk)
+            ALOGI("piezo_spk %s (%d)", value, piezo);
+        adev->piezo_spk = piezo;
+        if (piezo)
+            out_recheck_route(adev);
+        pthread_mutex_unlock(&adev->lock);
+    }
     dynvib_set_parameters(parms);
     str_parms_destroy(parms);
     return 0;
@@ -1754,6 +1855,18 @@ static char *adev_get_parameters(const struct audio_hw_device *dev, const char *
             pthread_mutex_lock(&adev->lock);
             str_parms_add_int(reply, PARAM_STEREO_SPK, adev->stereo_spk);
             pthread_mutex_unlock(&adev->lock);
+        }
+        /* stock platform_get_audio_parameters(): the value's name, empty for 0 */
+        if (str_parms_has_key(query, PARAM_PIEZO_SPK)) {
+            int piezo;
+
+            pthread_mutex_lock(&adev->lock);
+            piezo = adev->piezo_spk;
+            pthread_mutex_unlock(&adev->lock);
+            str_parms_add_str(reply, PARAM_PIEZO_SPK,
+                              (piezo & PIEZO_SPK_PIEZO) ? PIEZO_SPK_VALUE_PIEZO :
+                              (piezo & PIEZO_SPK_BOTH) ? PIEZO_SPK_VALUE_BOTH :
+                              (piezo & PIEZO_SPK_SPEAKER) ? PIEZO_SPK_VALUE_SPEAKER : "");
         }
         dynvib_get_parameters(query, reply);
         str = str_parms_to_str(reply);
