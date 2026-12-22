@@ -1042,7 +1042,12 @@ static int out_start(struct ef60_audio_device *adev, struct ef60_stream_out *out
         .period_size = OUT_PERIOD_SIZE,
         .period_count = OUT_PERIOD_COUNT,
         .format = PCM_FORMAT_S16_LE,
-        /* thresholds left at 0: tinyalsa defaults, as used by tinyplay */
+        /*
+         * Start with the whole ring queued. The DSP takes two periods as soon as it runs; with
+         * tinyalsa's default (start at half the ring, two periods) the ring was empty a few
+         * milliseconds after every start and each playback began with an underrun.
+         */
+        .start_threshold = OUT_PERIOD_SIZE * OUT_PERIOD_COUNT,
     };
 
     struct mixer *mixer = adev_mixer_get(adev);
