@@ -17,6 +17,9 @@ genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/wakeup u:object_r:sysfs_wa
 genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/f9964000.spi/spi_master/spi0/spi0.0/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/f9928000.i2c/i2c-6/6-0028/wakeup u:object_r:sysfs_wakeup:s0
+# the sound case switch (kernel e7976e1eb: wakes the system as the stock driver; 18 denials per
+# boot of the suspend service without this)
+genfscon sysfs /devices/platform/sound-case-detect/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/ef60_charge_mode u:object_r:ef60_sysfs_charge_mode:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_start_threshold u:object_r:ef60_sysfs_charge_limit:s0
 genfscon sysfs /devices/platform/i2c-smb/i2c-0/0-0006/power_supply/smb347-usb/charge_control_end_threshold u:object_r:ef60_sysfs_charge_limit:s0
