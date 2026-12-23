@@ -18,6 +18,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
@@ -128,11 +129,14 @@ public class FlipCaseAgent extends Activity {
 
     /* The stock popup takes the Home key itself (a window flag of the Pantech framework): a
      * toast, the result so far is sent, and it closes. The platform reports Home to the activity
-     * it leaves this way. */
+     * it leaves this way. It also reports it for a popup that is started while the display is
+     * off (the pause is then the device sleeping, not Home): that popup stays and is put up
+     * again when the display comes on. */
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (mExiting || isFinishing() || mPopupStep < 0) {
+        if (mExiting || isFinishing() || mPopupStep < 0
+                || !getSystemService(PowerManager.class).isInteractive()) {
             return;
         }
         Toast.makeText(this, R.string.exit_toast_msg, Toast.LENGTH_SHORT).show();
