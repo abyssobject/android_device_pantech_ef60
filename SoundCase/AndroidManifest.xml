@@ -82,7 +82,7 @@
                 android:value="com.android.settings.category.ia.homepage" />
             <meta-data
                 android:name="com.android.settings.group_key"
-                android:value="top_level_system_info_category" />
+                android:value="top_level_system_category" />
             <meta-data
                 android:name="com.android.settings.title"
                 android:resource="@string/accessary_title" />
