@@ -13,6 +13,7 @@ package org.lineageos.ef60.soundcase;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
@@ -130,13 +131,15 @@ public class FlipCaseAgent extends Activity {
     /* The stock popup takes the Home key itself (a window flag of the Pantech framework): a
      * toast, the result so far is sent, and it closes. The platform reports Home to the activity
      * it leaves this way. It also reports it for a popup that is started while the display is
-     * off (the pause is then the device sleeping, not Home): that popup stays and is put up
-     * again when the display comes on. */
+     * off or behind the lock screen, as at boot with the case attached (the pause is then the
+     * device sleeping or locked, not Home): that popup stays and is put up again when it can
+     * be seen. */
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         if (mExiting || isFinishing() || mPopupStep < 0
-                || !getSystemService(PowerManager.class).isInteractive()) {
+                || !getSystemService(PowerManager.class).isInteractive()
+                || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
             return;
         }
         Toast.makeText(this, R.string.exit_toast_msg, Toast.LENGTH_SHORT).show();
