@@ -482,10 +482,51 @@ static bool is_media_fe_ctl(const char *name)
            strncmp(name, "MultiMedia", 10) == 0;
 }
 
+/*
+ * A call and a media stream run over the same SLIMbus ports and share codec
+ * controls. Taking one of them away under a running port (SLIM RX1 MUX -> ZERO
+ * for one) stops the codec from draining it ("overflow error on RX port 0"),
+ * even if it is put back right after. So while a route is released, the
+ * controls of the routes that stay in use are left alone (adev->lock held).
+ */
+#define ROUTE_KEEP_MAX 8
+
+static struct {
+    const struct route_ctl *ctl;
+    size_t count;
+    bool voice; /* a call's route: without the MultiMedia front end mixers */
+} route_keep[ROUTE_KEEP_MAX];
+static size_t route_keep_count;
+
+static void route_keep_add(const struct route_ctl *ctl, size_t count, bool voice)
+{
+    if (route_keep_count >= ROUTE_KEEP_MAX)
+        return;
+    route_keep[route_keep_count].ctl = ctl;
+    route_keep[route_keep_count].count = count;
+    route_keep[route_keep_count].voice = voice;
+    route_keep_count++;
+}
+
+static bool route_keeps(const char *name)
+{
+    for (size_t k = 0; k < route_keep_count; k++) {
+        if (route_keep[k].voice && is_media_fe_ctl(name))
+            continue;
+        for (size_t i = 0; i < route_keep[k].count; i++) {
+            if (strcmp(route_keep[k].ctl[i].name, name) == 0)
+                return true;
+        }
+    }
+    return false;
+}
+
 static void mixer_apply_route(struct mixer *mixer, const struct route_ctl *route, size_t count)
 {
     for (size_t i = 0; i < count; i++) {
         if (route_skip_media_fe && is_media_fe_ctl(route[i].name))
+            continue;
+        if (route_keeps(route[i].name))
             continue;
         mixer_apply_ctl(mixer, &route[i]);
     }
@@ -739,6 +780,47 @@ static void mic_route_apply(struct mixer *mixer, enum in_mic mic, bool on)
 /* Voice call (adev->lock held everywhere)                             */
 /* ------------------------------------------------------------------ */
 
+/* Adds a route that stays in use to route_keep (adev->lock held). */
+static void out_route_keep(enum out_route route, bool voice)
+{
+    switch (route) {
+    case OUT_ROUTE_BT_SCO:
+        break; /* front end mixer only */
+    case OUT_ROUTE_EARPIECE:
+        route_keep_add(earpiece_on, ARRAY_LEN(earpiece_on), voice);
+        break;
+    case OUT_ROUTE_HEADPHONES:
+        route_keep_add(headphones_on, ARRAY_LEN(headphones_on), voice);
+        break;
+    case OUT_ROUTE_SPEAKER_AND_HEADPHONES:
+        route_keep_add(headphones_on, ARRAY_LEN(headphones_on), voice);
+        route_keep_add(speaker_leg_on, ARRAY_LEN(speaker_leg_on), voice);
+        break;
+    case OUT_ROUTE_STEREO_SPEAKER:
+        route_keep_add(stereo_speaker_on, ARRAY_LEN(stereo_speaker_on), voice);
+        break;
+    case OUT_ROUTE_PIEZO_SPEAKER:
+        route_keep_add(piezo_speaker_on, ARRAY_LEN(piezo_speaker_on), voice);
+        break;
+    case OUT_ROUTE_SPEAKER_AND_PIEZO:
+        route_keep_add(piezo_speaker_on, ARRAY_LEN(piezo_speaker_on), voice);
+        route_keep_add(speaker_leg_on, ARRAY_LEN(speaker_leg_on), voice);
+        break;
+    case OUT_ROUTE_SPEAKER:
+    default:
+        route_keep_add(speaker_on, ARRAY_LEN(speaker_on), voice);
+        break;
+    }
+}
+
+static void mic_route_keep(enum in_mic mic, bool voice)
+{
+    if (mic == IN_MIC_HEADSET)
+        route_keep_add(headset_mic_on, ARRAY_LEN(headset_mic_on), voice);
+    else if (mic != IN_MIC_BT_SCO)
+        route_keep_add(mic_on, ARRAY_LEN(mic_on), voice);
+}
+
 /* The q6voice mixers: downlink to the SCO or the SLIMbus port, uplink from
  * the SCO or the SLIMbus port. */
 static void voice_fe_apply(struct mixer *mixer, enum out_route route, enum in_mic mic, bool on)
@@ -840,7 +922,12 @@ static void voice_stop(struct ef60_audio_device *adev)
         return;
     /* q6voice stops the DSP path when the first of the two PCMs closes */
     voice_close_pcms(adev);
+    if (adev->out && adev->out->route_active)
+        out_route_keep(adev->out->active_route, false);
+    if (adev->in && adev->in->route_active)
+        mic_route_keep(adev->in->active_mic, false);
     voice_route_apply(adev, false);
+    route_keep_count = 0;
     adev->voice_active = false;
 
     /* the call route also cleared controls that an active media stream uses */
@@ -901,14 +988,28 @@ static void voice_select(struct ef60_audio_device *adev, enum out_route route, e
         voice_start(adev);
         return;
     }
-    /* codec controls only: the DSP session stays up */
-    route_skip_media_fe = true;
-    out_route_apply(adev->mixer, adev->voice_active_route, false);
-    mic_route_apply(adev->mixer, adev->voice_active_mic, false);
-    route_skip_media_fe = false;
+    /* codec controls only: the DSP session stays up. The new route first, then
+     * what only the old one used: the ports are never left without a path. */
+    const enum out_route old_route = adev->voice_active_route;
+    const enum in_mic old_mic = adev->voice_active_mic;
+
     adev->voice_active_route = route;
     adev->voice_active_mic = mic;
     voice_route_apply(adev, true);
+
+    out_route_keep(route, true);
+    mic_route_keep(mic, true);
+    if (adev->out && adev->out->route_active)
+        out_route_keep(adev->out->active_route, false);
+    if (adev->in && adev->in->route_active)
+        mic_route_keep(adev->in->active_mic, false);
+    route_skip_media_fe = true;
+    if (old_route != route)
+        out_route_apply(adev->mixer, old_route, false);
+    if (old_mic != mic)
+        mic_route_apply(adev->mixer, old_mic, false);
+    route_skip_media_fe = false;
+    route_keep_count = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1025,7 +1126,10 @@ static void out_do_standby(struct ef60_audio_device *adev, struct ef60_stream_ou
     }
 
     if (out->route_active) {
+        if (adev->voice_active)
+            out_route_keep(adev->voice_active_route, true);
         out_route_apply(adev->mixer, out->active_route, false);
+        route_keep_count = 0;
         adev_mixer_put(adev);
         out->route_active = false;
         ALOGI("output standby (%s route reset)", route_name(out->active_route));
@@ -1413,7 +1517,10 @@ static void in_do_standby(struct ef60_audio_device *adev, struct ef60_stream_in 
 
     if (in->route_active) {
         /* Only the capture controls: the playback route may be in use. */
+        if (adev->voice_active)
+            mic_route_keep(adev->voice_active_mic, true);
         mic_route_apply(adev->mixer, in->active_mic, false);
+        route_keep_count = 0;
         adev_mixer_put(adev);
         in->route_active = false;
         ALOGI("input standby (%s route reset)", mic_name(in->active_mic));
