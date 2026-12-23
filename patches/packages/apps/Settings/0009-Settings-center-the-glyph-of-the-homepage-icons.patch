@@ -1,0 +1,467 @@
+From d77c83d8bee0b959fab419e04c4575539a69554f Mon Sep 17 00:00:00 2001
+From: ef60-port <ef60-port@localhost>
+Date: Wed, 23 Dec 2026 14:11:00 +0900
+Subject: [PATCH] Settings: center the glyph of the homepage icons
+
+The homepage icons place the glyph with start/top = 8dp, which centers a
+24dp glyph only on a 40dp circle. Personalizations/res overrides
+dashboard_tile_image_size to 42dp, so every glyph sat 1dp above and to the
+left of the middle of its circle. Center it with gravity instead, which holds
+for any circle size and leaves both sizes as they are.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ res/drawable/ic_event.xml                        | 3 +--
+ res/drawable/ic_homepage_about.xml               | 3 +--
+ res/drawable/ic_homepage_accessibility.xml       | 3 +--
+ res/drawable/ic_homepage_accounts.xml            | 3 +--
+ res/drawable/ic_homepage_accounts_and_backup.xml | 3 +--
+ res/drawable/ic_homepage_apps.xml                | 3 +--
+ res/drawable/ic_homepage_battery.xml             | 3 +--
+ res/drawable/ic_homepage_connected_device.xml    | 3 +--
+ res/drawable/ic_homepage_data_usage.xml          | 3 +--
+ res/drawable/ic_homepage_device.xml              | 3 +--
+ res/drawable/ic_homepage_display.xml             | 3 +--
+ res/drawable/ic_homepage_emergency.xml           | 3 +--
+ res/drawable/ic_homepage_hub_mode.xml            | 3 +--
+ res/drawable/ic_homepage_location.xml            | 3 +--
+ res/drawable/ic_homepage_modes.xml               | 3 +--
+ res/drawable/ic_homepage_network.xml             | 3 +--
+ res/drawable/ic_homepage_night_display.xml       | 3 +--
+ res/drawable/ic_homepage_notification.xml        | 3 +--
+ res/drawable/ic_homepage_personalization.xml     | 3 +--
+ res/drawable/ic_homepage_privacy.xml             | 3 +--
+ res/drawable/ic_homepage_safety_center.xml       | 3 +--
+ res/drawable/ic_homepage_security.xml            | 3 +--
+ res/drawable/ic_homepage_sound.xml               | 3 +--
+ res/drawable/ic_homepage_storage.xml             | 3 +--
+ res/drawable/ic_homepage_supervision.xml         | 3 +--
+ res/drawable/ic_homepage_support.xml             | 3 +--
+ res/drawable/ic_homepage_system_dashboard.xml    | 3 +--
+ res/drawable/ic_homepage_vpn.xml                 | 3 +--
+ res/drawable/ic_homepage_wallpaper.xml           | 3 +--
+ res/drawable/ic_homepage_wifi_tethering.xml      | 3 +--
+ res/drawable/ic_screen_rotation.xml              | 3 +--
+ res/drawable/ic_timelapse.xml                    | 3 +--
+ 32 files changed, 32 insertions(+), 64 deletions(-)
+
+diff --git a/res/drawable/ic_event.xml b/res/drawable/ic_event.xml
+index 1bc8f2c..b508924 100644
+--- a/res/drawable/ic_event.xml
++++ b/res/drawable/ic_event.xml
+@@ -28,7 +28,6 @@ Copyright (C) 2018 The Android Open Source Project
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_event_shape" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_about.xml b/res/drawable/ic_homepage_about.xml
+index 838526a..74e6686 100644
+--- a/res/drawable/ic_homepage_about.xml
++++ b/res/drawable/ic_homepage_about.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_about_device_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_accessibility.xml b/res/drawable/ic_homepage_accessibility.xml
+index cad8a65..67f4b56 100644
+--- a/res/drawable/ic_homepage_accessibility.xml
++++ b/res/drawable/ic_homepage_accessibility.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_accessibility_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_accounts.xml b/res/drawable/ic_homepage_accounts.xml
+index 5fa3fc5..ec69fb3 100644
+--- a/res/drawable/ic_homepage_accounts.xml
++++ b/res/drawable/ic_homepage_accounts.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_passwords_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_accounts_and_backup.xml b/res/drawable/ic_homepage_accounts_and_backup.xml
+index 990e227..ff2b01d 100644
+--- a/res/drawable/ic_homepage_accounts_and_backup.xml
++++ b/res/drawable/ic_homepage_accounts_and_backup.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_accounts_and_backup_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_apps.xml b/res/drawable/ic_homepage_apps.xml
+index 9ebfdf0..bf2f69f 100644
+--- a/res/drawable/ic_homepage_apps.xml
++++ b/res/drawable/ic_homepage_apps.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_apps_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_battery.xml b/res/drawable/ic_homepage_battery.xml
+index d9b5658..fe92d2d 100644
+--- a/res/drawable/ic_homepage_battery.xml
++++ b/res/drawable/ic_homepage_battery.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_battery_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_connected_device.xml b/res/drawable/ic_homepage_connected_device.xml
+index 42947ed..b66886e 100644
+--- a/res/drawable/ic_homepage_connected_device.xml
++++ b/res/drawable/ic_homepage_connected_device.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_devices_other_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_data_usage.xml b/res/drawable/ic_homepage_data_usage.xml
+index 6d1227b..fca8e35 100644
+--- a/res/drawable/ic_homepage_data_usage.xml
++++ b/res/drawable/ic_homepage_data_usage.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_data_usage" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_device.xml b/res/drawable/ic_homepage_device.xml
+index 5e873cd..81f1cc2 100644
+--- a/res/drawable/ic_homepage_device.xml
++++ b/res/drawable/ic_homepage_device.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_device_expressive" />
+ </layer-list>
+\ No newline at end of file
+diff --git a/res/drawable/ic_homepage_display.xml b/res/drawable/ic_homepage_display.xml
+index 175bd4d..67b6eca 100644
+--- a/res/drawable/ic_homepage_display.xml
++++ b/res/drawable/ic_homepage_display.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_display_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_emergency.xml b/res/drawable/ic_homepage_emergency.xml
+index a18b738..4015e6e 100644
+--- a/res/drawable/ic_homepage_emergency.xml
++++ b/res/drawable/ic_homepage_emergency.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_emergency_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_hub_mode.xml b/res/drawable/ic_homepage_hub_mode.xml
+index d887a7a..23f53cf 100644
+--- a/res/drawable/ic_homepage_hub_mode.xml
++++ b/res/drawable/ic_homepage_hub_mode.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ia_settings_communal_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_location.xml b/res/drawable/ic_homepage_location.xml
+index 13cb0e6..d0a15dd 100644
+--- a/res/drawable/ic_homepage_location.xml
++++ b/res/drawable/ic_homepage_location.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_location_expressive"/>
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_modes.xml b/res/drawable/ic_homepage_modes.xml
+index 47f0cdb..d6d23be 100644
+--- a/res/drawable/ic_homepage_modes.xml
++++ b/res/drawable/ic_homepage_modes.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_zen_priority_modes_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_network.xml b/res/drawable/ic_homepage_network.xml
+index adf717f..333c66d 100644
+--- a/res/drawable/ic_homepage_network.xml
++++ b/res/drawable/ic_homepage_network.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_wireless_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_night_display.xml b/res/drawable/ic_homepage_night_display.xml
+index bfd6269..b7d938c 100644
+--- a/res/drawable/ic_homepage_night_display.xml
++++ b/res/drawable/ic_homepage_night_display.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_night_display_white" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_notification.xml b/res/drawable/ic_homepage_notification.xml
+index 7723d21..4fb9966 100644
+--- a/res/drawable/ic_homepage_notification.xml
++++ b/res/drawable/ic_homepage_notification.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_notifications_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_personalization.xml b/res/drawable/ic_homepage_personalization.xml
+index 22c9131..c757e6d 100644
+--- a/res/drawable/ic_homepage_personalization.xml
++++ b/res/drawable/ic_homepage_personalization.xml
+@@ -11,7 +11,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_cogs_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_privacy.xml b/res/drawable/ic_homepage_privacy.xml
+index d0df6d6..a7046d4 100644
+--- a/res/drawable/ic_homepage_privacy.xml
++++ b/res/drawable/ic_homepage_privacy.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_privacy_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_safety_center.xml b/res/drawable/ic_homepage_safety_center.xml
+index 8621058..0aeb4ac 100644
+--- a/res/drawable/ic_homepage_safety_center.xml
++++ b/res/drawable/ic_homepage_safety_center.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_safety_center_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_security.xml b/res/drawable/ic_homepage_security.xml
+index c9df4ad..4400fdd 100644
+--- a/res/drawable/ic_homepage_security.xml
++++ b/res/drawable/ic_homepage_security.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_security_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_sound.xml b/res/drawable/ic_homepage_sound.xml
+index f1ee284..0c065ee 100644
+--- a/res/drawable/ic_homepage_sound.xml
++++ b/res/drawable/ic_homepage_sound.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_volume_up_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_storage.xml b/res/drawable/ic_homepage_storage.xml
+index 4182e9f..ee64482 100644
+--- a/res/drawable/ic_homepage_storage.xml
++++ b/res/drawable/ic_homepage_storage.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_storage_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_supervision.xml b/res/drawable/ic_homepage_supervision.xml
+index 4db57c0..b2f283f 100644
+--- a/res/drawable/ic_homepage_supervision.xml
++++ b/res/drawable/ic_homepage_supervision.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_account_child_invert_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_support.xml b/res/drawable/ic_homepage_support.xml
+index ea4d12b..5eba07c 100644
+--- a/res/drawable/ic_homepage_support.xml
++++ b/res/drawable/ic_homepage_support.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_help_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_system_dashboard.xml b/res/drawable/ic_homepage_system_dashboard.xml
+index 77038d2..c921806 100644
+--- a/res/drawable/ic_homepage_system_dashboard.xml
++++ b/res/drawable/ic_homepage_system_dashboard.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_system_dashboard_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_vpn.xml b/res/drawable/ic_homepage_vpn.xml
+index d1fba0e..f2efc87 100644
+--- a/res/drawable/ic_homepage_vpn.xml
++++ b/res/drawable/ic_homepage_vpn.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_wireless" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_wallpaper.xml b/res/drawable/ic_homepage_wallpaper.xml
+index 96280ba..2df8e18 100644
+--- a/res/drawable/ic_homepage_wallpaper.xml
++++ b/res/drawable/ic_homepage_wallpaper.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_settings_wallpaper_expressive" />
+ </layer-list>
+diff --git a/res/drawable/ic_homepage_wifi_tethering.xml b/res/drawable/ic_homepage_wifi_tethering.xml
+index fd4c051..287d269 100644
+--- a/res/drawable/ic_homepage_wifi_tethering.xml
++++ b/res/drawable/ic_homepage_wifi_tethering.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_wifi_tethering" />
+ </layer-list>
+diff --git a/res/drawable/ic_screen_rotation.xml b/res/drawable/ic_screen_rotation.xml
+index f1bde27..590d5fa 100644
+--- a/res/drawable/ic_screen_rotation.xml
++++ b/res/drawable/ic_screen_rotation.xml
+@@ -27,7 +27,6 @@
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_screen_rotation_24dp" />
+ </layer-list>
+diff --git a/res/drawable/ic_timelapse.xml b/res/drawable/ic_timelapse.xml
+index 8bf1488..511807c 100644
+--- a/res/drawable/ic_timelapse.xml
++++ b/res/drawable/ic_timelapse.xml
+@@ -28,7 +28,6 @@ Copyright (C) 2018 The Android Open Source Project
+     <item
+         android:width="@dimen/dashboard_tile_foreground_image_size"
+         android:height="@dimen/dashboard_tile_foreground_image_size"
+-        android:start="@dimen/dashboard_tile_foreground_image_inset"
+-        android:top="@dimen/dashboard_tile_foreground_image_inset"
++        android:gravity="center"
+         android:drawable="@drawable/ic_timelapse_shape" />
+ </layer-list>
+-- 
+2.34.1
+
